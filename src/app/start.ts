@@ -3,17 +3,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { varysPluginOn } from "../agents/claude-plugin.js";
-import type { AgentKind } from "../agents/kind.js";
-import {
-  agentKinds,
-  agentLabel,
-  agentShortLabel,
-  allSessionAgents,
-  loginAdvice,
-  noAgentId,
-} from "../agents/kinds.js";
+import { allSessionAgents } from "../agents/kinds.js";
 import { accessibilityAdvice, appRunningVarys, hasAccessibility } from "../agents/mac-access.js";
-import { createRunQueue } from "../agents/run-queue.js";
 import { createCensus } from "../chats/census.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
 import { createMomentJudge } from "../chats/moment-judge.js";
@@ -29,7 +20,7 @@ import { guardProcess } from "../core/last-resort.js";
 import { type Output, UsageError } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
 import { processAlive, processTable } from "../core/processes.js";
-import type { Agent, DeviceListener } from "../core/providers.js";
+import type { DeviceListener } from "../core/providers.js";
 import { createTraceFile } from "../core/trace-file.js";
 import { errorMessage } from "../core/unknown.js";
 import { createDayBook, dayBookFile } from "../memory/day-session.js";
@@ -50,7 +41,6 @@ import {
   keepCastSpeaker,
   keepSatelliteNews,
   loadConfig,
-  type parseAppConfig,
   savePlaceChoice,
 } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
@@ -74,8 +64,9 @@ import { parseVisionConfig } from "../vision/config.js";
 import { closingTone } from "../voice/chime.js";
 import { spokenLanguage } from "../voice/config.js";
 import { followAddedDevices } from "./added-devices.js";
+import { checkOwnAgent, createAgents } from "./agents.js";
 import { type App, createApp, type Device } from "./app.js";
-import { agentsNeedingLogin, recordLogin } from "./login-state.js";
+import { recordLogin } from "./login-state.js";
 import { repairModels } from "./repair-models.js";
 import { startComputerScreen } from "./screen.js";
 import { startSight } from "./sight.js";
@@ -120,31 +111,6 @@ export function parseStartArgs(args: string[]): StartOptions {
     throw new UsageError("--port must be a number between 1 and 65535");
   }
   return { port, verbose: values.verbose };
-}
-
-/** The agents Varys runs in `cwd`, by id: its own folder, or a project's for a task started there. */
-function agents(
-  config: ReturnType<typeof parseAppConfig>,
-  kinds: readonly AgentKind[],
-  cwd: string,
-  language: string | undefined,
-): Record<string, Agent> {
-  const shared = { maxUnaskedRunsPerHour: config.agent.maxUnaskedRunsPerHour };
-  const cli = defaultCliCommand();
-  return Object.fromEntries(
-    kinds.map((kind) => [
-      kind.id,
-      createRunQueue(
-        kind.create({
-          cwd,
-          cli,
-          settings: config.agent.settings[kind.id] ?? {},
-          language,
-        }),
-        shared,
-      ),
-    ]),
-  );
 }
 
 /**
@@ -403,12 +369,9 @@ async function runVarys(
 
   // The language the user speaks with Varys: answers and the live voice use it too.
   const language = spokenLanguage(raw)?.name;
-  // The built-in agents and any the user added in config.json.
-  const kinds = agentKinds(config.agent.custom);
-  const agentMap = agents(config, kinds, paths.agent, language);
-  const defaultAgent = agentMap[config.agent.default];
-  // With `agent.default: "none"` Varys starts no agent: the user's own sessions use its tools.
-  const ownAgent = config.agent.default === noAgentId ? undefined : config.agent.default;
+  // The built-in agents and any the user added in config.json, in Varys's folder or a project's.
+  const agents = createAgents(config, paths.agent, language);
+  const { kinds } = agents;
   // The folders the user works in, from Claude Code's history: requests about one run there.
   const projects = createProjects({
     file: join(paths.agent, "projects.md"),
@@ -432,10 +395,7 @@ async function runVarys(
     visibleChats: async () =>
       (await varysPluginOn(env)) || (await hookStatus(hookLocations(env))).claude,
     app: () => app,
-    agentIn: (folder) =>
-      (folder === paths.agent ? agentMap : agents(config, kinds, folder, language))[
-        config.agent.default
-      ],
+    agentIn: (folder) => agents.in(folder),
     home: paths.agent,
     // One conversation a day in Varys General, which a restart carries on.
     day: createDayBook({
@@ -466,10 +426,7 @@ async function runVarys(
     conductor,
     bus,
     tasks,
-    agent:
-      ownAgent === undefined
-        ? undefined
-        : { label: agentLabel(ownAgent, kinds), shortLabel: agentShortLabel(ownAgent, kinds) },
+    agent: agents.ownLabels,
     language,
     sight,
     app: () => app,
@@ -491,24 +448,15 @@ async function runVarys(
   /** Whether the user can talk to Varys, so today's conversation is worth starting ahead. */
   const talks = voice.listener !== undefined;
 
-  if (ownAgent === undefined) {
-    traceFile.write(`  agent: none, folder ${paths.agent}`);
-    status.answers.push("no agent of its own: your sessions use Varys's tools");
-  } else {
-    const agentModel = config.agent.settings[ownAgent]?.model;
-    traceFile.write(
-      `  agent: ${ownAgent}, model ${agentModel ?? "its default"}, folder ${paths.agent}`,
-    );
-    const availability = await defaultAgent?.available();
-    const needsLogin = await agentsNeedingLogin(paths.state);
-    if (availability?.ok && needsLogin[ownAgent] !== undefined) {
-      warn(`${loginAdvice(ownAgent, kinds)} (its last run failed to log in).`);
-    } else if (availability?.ok) {
-      status.answers.push(`${agentLabel(ownAgent, kinds)} ready`);
-    } else {
-      warn(`${agentLabel(ownAgent, kinds)}: ${availability?.reason ?? "not configured"}`);
-    }
-  }
+  await checkOwnAgent({
+    agents,
+    config,
+    home: paths.agent,
+    state: paths.state,
+    trace: (line) => traceFile.write(line),
+    ready: (line) => status.answers.push(line),
+    warn,
+  });
 
   // The console on this computer streams as its own device, which is never in the paired list.
   const physicalDevices = (): Device[] => [
@@ -525,12 +473,10 @@ async function runVarys(
 
   // Varys General judges when the user hears what a chat says unasked, with a run of its own
   // so it never waits behind a conversation or a routine.
-  const judgeAgent =
-    ownAgent === undefined ? undefined : agents(config, kinds, paths.agent, language)[ownAgent];
+  const judgeAgent = agents.apart();
   // A wait to see something asks about a camera frame with a run of its own too, so a busy
   // camera never holds up judging when to speak.
-  const sightAgent =
-    ownAgent === undefined ? undefined : agents(config, kinds, paths.agent, language)[ownAgent];
+  const sightAgent = agents.apart();
   const frameFile = async (deviceId: string) => {
     const { frame, release } = await attachFrame(vision.look, {
       frames: server.frames,
@@ -611,7 +557,7 @@ async function runVarys(
       );
     },
     listeners,
-    agents: agentMap,
+    agents: agents.all,
     sounds,
     people: () => sight.people.names(),
     attachFrame: frameFile,
