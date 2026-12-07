@@ -12,7 +12,7 @@ import type { ReadSessionLists } from "../chats/census.js";
 import type { JudgedLine, Moment } from "../chats/moment-judge.js";
 import { onScreen, type ScreenSignals } from "../chats/on-screen.js";
 import { resumeCommand } from "../chats/resume.js";
-import { createSwitchboard, type Switchboard } from "../chats/switchboard.js";
+import { createSwitchboard, type Switchboard, whoTalked } from "../chats/switchboard.js";
 import { retryFilePath } from "../control/control-protocol.js";
 import type { ControlHandlers } from "../control/control-server.js";
 import { type Conductor, createConductor } from "../conversation/conductor.js";
@@ -88,8 +88,8 @@ const keptQuestion =
 const answerLater =
   "(no answer yet. If the user answers in the next minute or so, Varys passes it to this chat as a new message. End your turn now, saying in your reply what you're waiting for.)";
 /**
- * How long nobody has talked in a place before a line nobody asked for is said there: about ten
- * seconds, longer than a pause between sentences. Someone talking is the surest sign a person
+ * How long the user hasn't talked in a place before a line nobody asked for is said there: about
+ * ten seconds, longer than a pause between sentences. Someone talking is the surest sign a person
  * can't be interrupted (Fogarty et al., 2005), and most such spells end within a minute or two.
  */
 const quietMs = 10_000;
@@ -359,11 +359,17 @@ export function createApp(parts: AppParts): App {
     },
     sees: async (agent) =>
       parts.screenSignals === undefined ? undefined : onScreen(await parts.screenSignals(agent)),
-    // A line nobody asked for doesn't cut into people talking there.
-    quiet: (deviceId) => {
+    // A line nobody asked for doesn't cut into the user talking there. Once Varys knows their
+    // voice, other voices, such as a TV, don't hold it; until then any speech does.
+    heard: (deviceId) => {
       const target = placeFor(deviceId);
-      const quiet = target === undefined ? undefined : parts.quietFor?.(target);
-      return quiet === undefined || quiet >= quietMs;
+      if (target === undefined) return undefined;
+      const since = now().getTime() - quietMs;
+      const voice = parts.listeners.reduce<{ you: boolean } | undefined>(
+        (sofar, listener) => sofar ?? listener.yourVoice?.(target, since),
+        undefined,
+      );
+      return whoTalked(voice, voice === undefined ? parts.quietFor?.(target) : undefined, quietMs);
     },
     // A message playing by itself isn't a conversation.
     talking: (deviceId) => {

@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { InboxResult } from "../../src/agents/session-inbox.js";
 import { createAgentRegistry } from "../../src/chats/agent-registry.js";
 import type { JudgedLine } from "../../src/chats/moment-judge.js";
-import { createSwitchboard, type SwitchboardParts } from "../../src/chats/switchboard.js";
+import {
+  createSwitchboard,
+  type SwitchboardParts,
+  whoTalked,
+} from "../../src/chats/switchboard.js";
 import {
   bundle,
   doneLine,
@@ -577,7 +581,7 @@ describe("switchboard", () => {
     });
   });
 
-  it("keeps an update until nobody talks in its place, and says it there once it is quiet", async () => {
+  it("keeps an update while the user talks in its place, and says it there once they stop", async () => {
     const said: { text: string; deviceId: string | undefined }[] = [];
     let officeQuiet = false;
     const switchboard = createSwitchboard({
@@ -587,7 +591,7 @@ describe("switchboard", () => {
         said.push({ text, deviceId });
       },
       busy: () => false,
-      quiet: (deviceId) => deviceId !== "office" || officeQuiet,
+      heard: (deviceId) => (deviceId !== "office" || officeQuiet ? undefined : "user"),
       log: () => {},
       bundleMs: 1,
       retryMs: 1,
@@ -607,9 +611,33 @@ describe("switchboard", () => {
     });
   });
 
+  it("counts only the user's voice once it knows it, and any speech until then", () => {
+    expect(whoTalked({ you: true }, undefined, 10_000)).toBe("user");
+    // A TV talking, once Varys knows the user's voice.
+    expect(whoTalked({ you: false }, 0, 10_000)).toBeUndefined();
+    expect(whoTalked(undefined, 2000, 10_000)).toBe("someone");
+    expect(whoTalked(undefined, 12_000, 10_000)).toBeUndefined();
+    expect(whoTalked(undefined, undefined, 10_000)).toBeUndefined();
+  });
+
+  it("waits only a few minutes for a voice it can't tell from the user's", async () => {
+    const { switchboard, spoken, tick } = setup(undefined, {
+      heard: () => "someone",
+      bundleMs: 1,
+      retryMs: 1,
+      unsureWaitMs: 180_000,
+    });
+    await switchboard.deliver({ id: "web", name: "tester" }, "Deployed", "update");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual([]);
+    tick(180_000);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual(["tester says: Deployed."]);
+  });
+
   it("doesn't wait for quiet to answer the user, or to tell them what they missed", async () => {
     const { switchboard, spoken } = setup(undefined, {
-      quiet: () => false,
+      heard: () => "user",
       bundleMs: 1,
       retryMs: 1,
     });

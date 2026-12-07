@@ -48,6 +48,22 @@ export type Urgency = "reply" | "update" | "fyi";
  */
 export type Delivered = "said" | "busy" | "pause" | "away" | "asked" | "back";
 
+/** Who talked: the user, or someone Varys can't tell from them. */
+export type Talker = "user" | "someone";
+
+/**
+ * Who talked lately, from whether it was in the user's voice (undefined while Varys doesn't know
+ * it) and how long ago any speech was heard: other voices count only until Varys knows the user's.
+ */
+export function whoTalked(
+  voice: { you: boolean } | undefined,
+  speechAgoMs: number | undefined,
+  lately: number,
+): Talker | undefined {
+  if (voice !== undefined) return voice.you ? "user" : undefined;
+  return speechAgoMs !== undefined && speechAgoMs < lately ? "someone" : undefined;
+}
+
 export interface SwitchboardParts {
   agents: AgentRegistry;
   /** The agents Varys works with, config.json's too: what each one's sessions are told. */
@@ -67,10 +83,12 @@ export interface SwitchboardParts {
    */
   talking?: (deviceId?: string) => boolean;
   /**
-   * Whether nobody has talked in the device's place for a while, so a line nobody asked for
-   * doesn't cut into people talking. Undefined, or a place Varys can't hear, counts as quiet.
+   * Who talked in the device's place a moment ago, so a line nobody asked for doesn't cut into
+   * the user talking: the user, in their voice, or someone Varys can't tell from them. Undefined
+   * for nobody, only other voices such as a TV once Varys knows the user's, or a place it can't
+   * hear.
    */
-  quiet?: (deviceId?: string) => boolean;
+  heard?: (deviceId?: string) => Talker | undefined;
   /**
    * Whether the user sees a session's answer on screen as its turn ends: its window in front and
    * them facing it. Undefined when Varys can't tell, and the turn's length decides.
@@ -106,6 +124,8 @@ export interface SwitchboardParts {
    * likely left its screen by then.
    */
   longTurnMs?: number;
+  /** How long updates wait at most while someone talks whom Varys can't tell from the user. */
+  unsureWaitMs?: number;
   now?: () => number;
 }
 
@@ -246,6 +266,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const answerMs = parts.answerMs ?? 30 * 60_000;
   const replyWaitMs = parts.replyWaitMs ?? 2 * 60_000;
   const longTurnMs = parts.longTurnMs ?? 60_000;
+  const unsureWaitMs = parts.unsureWaitMs ?? 3 * 60_000;
   /**
    * When each session last gave the user an answer out loud through Varys, by id: a line said
    * as a reply. Progress said as an update or kept as an fyi isn't its outcome, which is still
@@ -390,6 +411,16 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     timer.unref?.();
   };
 
+  /** Whether talking in the place holds back its waiting updates. */
+  const holds = (deviceId: string | undefined) => {
+    const talker = parts.heard?.(deviceId);
+    if (talker !== "someone") return talker === "user";
+    const oldest = Math.min(
+      ...waiting.filter((message) => message.deviceId === deviceId).map((message) => message.at),
+    );
+    return now() - oldest < unsureWaitMs;
+  };
+
   /** Says the waiting updates, each place's together and in that place, once free and quiet. */
   const flush = (preface = "") => {
     if (waiting.length === 0 || away) return;
@@ -404,9 +435,10 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         }
         continue;
       }
-      // Waits while the user talks with Varys, or people talk in the room. Someone walking back
-      // in hears what they missed at once.
-      if (preface === "" && (parts.busy(deviceId) || parts.quiet?.(deviceId) === false)) {
+      // Waits while the user talks with Varys, or talks in the room; for a voice Varys can't
+      // tell from theirs, only a few minutes. Someone walking back in hears what they missed at
+      // once.
+      if (preface === "" && (parts.busy(deviceId) || holds(deviceId))) {
         schedule(retryMs);
         continue;
       }
