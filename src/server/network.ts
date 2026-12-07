@@ -1,6 +1,6 @@
-import { execFile } from "node:child_process";
 import { isIPv4, isIPv6 } from "node:net";
 import { hostname, type NetworkInterfaceInfo, networkInterfaces } from "node:os";
+import { runProgram } from "../core/run.js";
 
 type Interfaces = NodeJS.Dict<NetworkInterfaceInfo[]>;
 
@@ -82,13 +82,11 @@ export function isLoopbackAddress(address: string | undefined): boolean {
 
 const DNS_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 
-function macLocalHostName(): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    execFile("scutil", ["--get", "LocalHostName"], { timeout: 2_000 }, (error, stdout) =>
-      resolve(error === null ? stdout.trim() : undefined),
-    );
-  });
-}
+const macLocalHostName = () =>
+  runProgram("scutil", ["--get", "LocalHostName"], { timeout: 2_000 }).then(
+    (name) => name.trim(),
+    () => undefined,
+  );
 
 /**
  * This computer's name on the local network, the one Bonjour (mDNS) answers for, e.g.

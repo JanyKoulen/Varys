@@ -20,6 +20,13 @@ describe("this computer's name on the local network", () => {
     );
   });
 
+  it.skipIf(process.platform === "darwin")(
+    "falls back to the host name where the Mac's own tool isn't there",
+    async () => {
+      expect(await localName("darwin", "Anns-Mac.local")).toBe("anns-mac.local");
+    },
+  );
+
   it("is none for a name that can't be one", async () => {
     expect(await localName("linux", "")).toBeUndefined();
     expect(await localName("linux", "ann's mac")).toBeUndefined();
