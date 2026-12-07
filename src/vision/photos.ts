@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { FrameSource, JpegBytes, Photo } from "../core/providers.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
 import { jpegSize } from "../sensors/jpeg-size.js";
-import { downscaleJpeg } from "./capture.js";
+import { sharedPictures } from "./pictures.js";
 
 // A photo the user asked for ("take a picture and send it to my sister"): one full-quality still
 // from the camera, saved as a file where the user keeps pictures, so an agent can send or attach
@@ -58,11 +58,11 @@ async function save(folder: string, jpeg: JpegBytes, at: Date): Promise<string> 
   }
 }
 
-function previewOf(preview: JpegBytes): JpegBytes {
+async function previewOf(preview: JpegBytes): Promise<JpegBytes> {
   const size = jpegSize(preview);
   if (size === undefined || Math.max(size.width, size.height) <= PREVIEW_MAX_SIDE) return preview;
   try {
-    return downscaleJpeg(preview, PREVIEW_SIDE, PREVIEW_QUALITY).jpeg;
+    return (await sharedPictures().shrink(preview, PREVIEW_SIDE, PREVIEW_QUALITY)).jpeg;
   } catch {
     return preview;
   }
@@ -93,7 +93,7 @@ export async function takePhoto(options: PhotoOptions): Promise<SavedPhoto> {
   return {
     path,
     ...size,
-    preview: previewOf(photo.preview),
+    preview: await previewOf(photo.preview),
     instead,
   };
 }
@@ -130,8 +130,8 @@ export async function takeStill(
     return { jpeg: photo.jpeg };
   }
   try {
-    return { jpeg: downscaleJpeg(photo.jpeg, STILL_SIDE, STILL_QUALITY).jpeg };
+    return { jpeg: (await sharedPictures().shrink(photo.jpeg, STILL_SIDE, STILL_QUALITY)).jpeg };
   } catch {
-    return { jpeg: previewOf(photo.preview) };
+    return { jpeg: await previewOf(photo.preview) };
   }
 }

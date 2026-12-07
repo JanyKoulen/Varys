@@ -5,14 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameSource } from "../../src/core/providers.js";
 import {
   attachFrame,
-  downscaleJpeg,
   framesFolder,
   removeLeftoverFrames,
   removeOldPictures,
   withAttachedFrame,
 } from "../../src/vision/capture.js";
 import { parseVisionConfig } from "../../src/vision/config.js";
-import { decodeJpeg, encodeJpeg } from "../../src/vision/image.js";
+import { decodeJpeg, downscaleJpeg, encodeJpeg } from "../../src/vision/image.js";
 import { gradientImage } from "./fixtures.js";
 
 /** Runs once just before the next file is written, as another run could in between. */

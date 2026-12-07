@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { FrameSource, JpegBytes } from "../core/providers.js";
+import type { FrameSource } from "../core/providers.js";
 import { errorCode } from "../core/unknown.js";
 import type { LookConfig } from "./config.js";
-import { decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "./image.js";
+import { sharedPictures } from "./pictures.js";
 
 // Pictures handed to agents. A routine run gets the latest camera frame as a file in its working
 // folder, removed when the run ends; `varys look` and `varys watch` leave pictures for an agent to
@@ -32,24 +32,13 @@ export interface AttachOptions {
   workDir: string;
 }
 
-/**
- * Re-encodes a frame no larger than `maxSize` on its longest side. Re-encoding also drops any
- * metadata the camera may have embedded.
- */
-export function downscaleJpeg(
-  frame: JpegBytes,
-  maxSize: number,
-  quality: number,
-): { jpeg: Uint8Array; width: number; height: number } {
-  const image = decodeJpeg(frame);
-  const size = fitWithin(image.width, image.height, maxSize, maxSize);
-  const resized = resizeRgb(image, size.width, size.height);
-  return { jpeg: encodeJpeg(resized, quality), ...size };
-}
-
 async function saveFrame(config: LookConfig, options: AttachOptions): Promise<FileFrame> {
   const frame = await options.frames.latestFrame(options.deviceId);
-  const { jpeg, width, height } = downscaleJpeg(frame, config.maxSize, config.quality);
+  const { jpeg, width, height } = await sharedPictures().shrink(
+    frame,
+    config.maxSize,
+    config.quality,
+  );
   const dir = join(options.workDir, framesFolder);
   const name = `frame-${randomUUID()}.jpg`;
   const path = join(dir, name);

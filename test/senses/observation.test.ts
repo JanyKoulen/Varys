@@ -12,6 +12,7 @@ import {
 import { jpegSize } from "../../src/sensors/jpeg-size.js";
 import { encodeJpeg, type RgbImage } from "../../src/vision/image.js";
 import { thumbnail } from "../../src/vision/key-frames.js";
+import { picturesHere } from "../../src/vision/pictures.js";
 
 const width = 64;
 const height = 36;
@@ -379,6 +380,7 @@ describe("watching a big screen", () => {
           idleMs: async () => undefined,
         },
         pictures: {
+          ...picturesHere,
           look: async () => {
             throw new Error(
               "the picture is 10240 × 4320, more than the 24 megapixels Varys can look at",

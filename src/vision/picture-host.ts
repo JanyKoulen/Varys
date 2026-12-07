@@ -1,12 +1,20 @@
 import type { JpegBytes } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { jpegSize, MAX_DECODE_MEGAPIXELS } from "../sensors/jpeg-size.js";
-import { type DecodeLimits, decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "./image.js";
+import {
+  type DecodeLimits,
+  decodeJpeg,
+  downscaleJpeg,
+  encodeJpeg,
+  fitWithin,
+  resizeRgb,
+  type Shrunk,
+} from "./image.js";
 import { thumbnail } from "./key-frames.js";
 
 // The work of the picture thread (pictures.ts): a JPEG decoded and made into the tiny grey
 // picture watches and waits compare (key-frames.ts), and made smaller when it is too big to send
-// an agent. These are the messages between the two.
+// an agent; or a photo or frame made smaller to hand on. These are the messages between the two.
 
 export interface LookOptions {
   /** How big a picture may be decoded; a camera's frames keep the default limits. */
@@ -15,10 +23,9 @@ export interface LookOptions {
   fit?: { side: number; quality: number };
 }
 
-export interface PictureRequest extends LookOptions {
-  id: number;
-  jpeg: JpegBytes;
-}
+export type PictureRequest =
+  | ({ id: number; jpeg: JpegBytes } & LookOptions)
+  | { id: number; jpeg: JpegBytes; shrink: { side: number; quality: number } };
 
 /** What Varys makes of a picture. */
 export interface PictureLook {
@@ -28,7 +35,10 @@ export interface PictureLook {
   smaller?: Uint8Array;
 }
 
-export type PictureAnswer = ({ id: number } & PictureLook) | { id: number; error: string };
+export type PictureAnswer =
+  | ({ id: number } & PictureLook)
+  | { id: number; shrunk: Shrunk }
+  | { id: number; error: string };
 
 /** The side of a message channel the picture thread answers on. */
 export interface PicturePort {
@@ -59,6 +69,11 @@ export function lookAtPicture(jpeg: JpegBytes, options: LookOptions = {}): Pictu
 export function servePictures(port: PicturePort): void {
   port.on("message", (request) => {
     try {
+      if ("shrink" in request) {
+        const { side, quality } = request.shrink;
+        port.postMessage({ id: request.id, shrunk: downscaleJpeg(request.jpeg, side, quality) });
+        return;
+      }
       const { id, jpeg, ...options } = request;
       port.postMessage({ id, ...lookAtPicture(jpeg, options) });
     } catch (error) {

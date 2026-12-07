@@ -73,6 +73,7 @@ function harness(answers: boolean[] = []) {
     trace: (line) => traced.push(line),
     now: () => clock,
     pictures: {
+      ...picturesHere,
       look: (jpeg) => {
         decoded += 1;
         return picturesHere.look(jpeg);

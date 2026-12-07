@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
 import { defined } from "../core/defined.js";
 import type { JpegBytes } from "../core/providers.js";
+import { downscaleJpeg, type Shrunk } from "./image.js";
 import {
   type LookOptions,
   lookAtPicture,
@@ -15,7 +16,8 @@ import {
 // phone's 640 x 360 frame, 130 ms at 1280 x 720 and 250 ms for a 1600 px picture of the screen.
 // A watch or a wait does it every few seconds, a camera watch four times a second, and on
 // Varys's main thread each one would hold up its voice. So it is done in a thread of its own
-// (picture-worker.ts, picture-host.ts), shared by every watch and wait.
+// (picture-worker.ts, picture-host.ts), shared by every watch and wait. A photo or frame made
+// smaller to hand on, which takes up to 2 s for a 12 megapixel photo, is made there too.
 
 export interface Pictures {
   /**
@@ -23,6 +25,11 @@ export interface Pictures {
    * thread; rejects with why when it doesn't decode.
    */
   look(jpeg: JpegBytes, options?: LookOptions): Promise<PictureLook>;
+  /**
+   * A photo or frame re-encoded no larger than `side` on its long side, made in the picture
+   * thread; rejects with why when it doesn't decode.
+   */
+  shrink(jpeg: JpegBytes, side: number, quality: number): Promise<Shrunk>;
 }
 
 /** What the client needs of the picture thread; a `Worker`, or a fake in tests. */
@@ -42,7 +49,7 @@ export function createPictureThread(start: () => PictureThread): Pictures {
   let nextId = 0;
   const pending = new Map<
     number,
-    { resolve: (look: PictureLook) => void; reject: (error: Error) => void }
+    { resolve: (answer: PictureAnswer) => void; reject: (error: Error) => void }
   >();
 
   const connect = (): PictureThread => {
@@ -61,22 +68,34 @@ export function createPictureThread(start: () => PictureThread): Pictures {
       pending.delete(answer.id);
       if (pending.size === 0) started.unref?.();
       if ("error" in answer) waiter.reject(new Error(answer.error));
-      else waiter.resolve(defined({ thumb: answer.thumb, smaller: answer.smaller }));
+      else waiter.resolve(answer);
     });
     started.on("error", lost);
     started.on("exit", (code) => lost(new Error(`The picture thread stopped (exit code ${code})`)));
     return started;
   };
 
+  /** Sends the thread what `request` makes, given its id, and resolves with its answer. */
+  const ask = (request: (id: number) => PictureRequest) => {
+    const current = connect();
+    const id = nextId++;
+    return new Promise<PictureAnswer>((resolve, reject) => {
+      pending.set(id, { resolve, reject });
+      current.ref?.();
+      current.postMessage(request(id));
+    });
+  };
+
   return {
-    look(jpeg, options = {}) {
-      const current = connect();
-      const id = nextId++;
-      return new Promise<PictureLook>((resolve, reject) => {
-        pending.set(id, { resolve, reject });
-        current.ref?.();
-        current.postMessage({ id, jpeg, ...options });
-      });
+    async look(jpeg, options = {}) {
+      const answer = await ask((id) => ({ id, jpeg, ...options }));
+      if (!("thumb" in answer)) throw new Error("The picture thread answered something else");
+      return defined({ thumb: answer.thumb, smaller: answer.smaller });
+    },
+    async shrink(jpeg, side, quality) {
+      const answer = await ask((id) => ({ id, jpeg, shrink: { side, quality } }));
+      if (!("shrunk" in answer)) throw new Error("The picture thread answered something else");
+      return answer.shrunk;
     },
   };
 }
@@ -84,14 +103,15 @@ export function createPictureThread(start: () => PictureThread): Pictures {
 /** Pictures looked at right here, on the thread that asks. */
 export const picturesHere: Pictures = {
   look: async (jpeg, options) => lookAtPicture(jpeg, options),
+  shrink: async (jpeg, side, quality) => downscaleJpeg(jpeg, side, quality),
 };
 
 const workerFile = new URL("./picture-worker.js", import.meta.url);
 let shared: Pictures | undefined;
 
 /**
- * The picture thread every watch and wait shares. Run from the TypeScript sources, as the tests
- * are, there is no built worker to start, and pictures are looked at right here.
+ * The picture thread every watch, wait and photo shares. Run from the TypeScript sources, as the
+ * tests are, there is no built worker to start, and pictures are looked at right here.
  */
 export function sharedPictures(): Pictures {
   shared ??= existsSync(fileURLToPath(workerFile))

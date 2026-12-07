@@ -105,6 +105,17 @@ describe("looking at pictures in a thread of their own", () => {
     stop();
   });
 
+  it("makes a photo smaller there, as here", async () => {
+    const { thread, stop } = channelThread();
+    const pictures = createPictureThread(() => thread);
+    const there = await pictures.shrink(picture(), 80, 80);
+    expect([there.width, there.height]).toEqual([80, 45]);
+    expect(jpegSize(there.jpeg)).toEqual({ width: 80, height: 45 });
+    expect(await picturesHere.shrink(picture(), 80, 80)).toEqual(there);
+    await expect(pictures.shrink(Uint8Array.from([1, 2, 3]), 80, 80)).rejects.toThrow();
+    stop();
+  });
+
   it("looks at pictures here when run from the sources, with no built thread to start", async () => {
     expect(sharedPictures()).toBe(picturesHere);
   });

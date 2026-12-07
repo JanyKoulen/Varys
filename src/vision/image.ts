@@ -46,6 +46,24 @@ export function encodeJpeg(image: RgbImage, quality: number): Uint8Array {
   return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 }
 
+/** A picture made smaller, and its size. */
+export interface Shrunk {
+  jpeg: Uint8Array;
+  width: number;
+  height: number;
+}
+
+/**
+ * Re-encodes a frame no larger than `maxSize` on its longest side. Re-encoding also drops any
+ * metadata the camera may have embedded.
+ */
+export function downscaleJpeg(frame: JpegBytes, maxSize: number, quality: number): Shrunk {
+  const image = decodeJpeg(frame);
+  const size = fitWithin(image.width, image.height, maxSize, maxSize);
+  const resized = resizeRgb(image, size.width, size.height);
+  return { jpeg: encodeJpeg(resized, quality), ...size };
+}
+
 /** Largest size with the same aspect ratio that fits in the box, never upscaling. */
 export function fitWithin(
   width: number,
