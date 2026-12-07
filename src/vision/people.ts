@@ -87,7 +87,7 @@ export function createPeople(options: PeopleOptions): People {
   let people: Person[] = [];
   for (const stored of options.people ?? []) {
     const key = personKey(stored.name);
-    if (key === undefined || people.some((each) => each.key === key)) continue;
+    if (people.some((each) => each.key === key)) continue;
     people.push(person(stored.name, key, stored.samples));
   }
 
@@ -105,7 +105,7 @@ export function createPeople(options: PeopleOptions): People {
 
   const byName = (name: string) => {
     const key = personKey(name);
-    return key === undefined ? undefined : people.find((each) => each.key === key);
+    return people.find((each) => each.key === key);
   };
 
   return {
@@ -124,7 +124,6 @@ export function createPeople(options: PeopleOptions): People {
     },
     lesson(name) {
       const key = personKey(name);
-      if (key === undefined) throw new Error("Give the name in Latin letters, e.g. Anna.");
       if (byName(name) === undefined && people.length >= maxPeople) {
         throw new Error(
           `Varys already remembers ${maxPeople} people's faces: forget one before learning another.`,
@@ -187,12 +186,10 @@ export function createArrivals(): Arrivals {
 }
 
 /** The event for someone arriving in a place, e.g. `anna_arrived` with "Anna, 82% sure". */
-export function arrivalEvent(face: NamedFace, place: string, at: number): CustomEvent | undefined {
-  const name = personArrivedEvent(face.name);
-  if (name === undefined) return undefined;
+export function arrivalEvent(face: NamedFace, place: string, at: number): CustomEvent {
   return {
     type: "custom",
-    name,
+    name: personArrivedEvent(face.name),
     source: "camera",
     deviceId: place,
     data: personSighting(face.name, face.score),

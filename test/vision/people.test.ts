@@ -44,6 +44,14 @@ describe("createPeople", () => {
     expect(people.find("anna")).toBe("Anna");
   });
 
+  it("learns and finds someone whose name is in another script", () => {
+    const people = createPeople({ file: "people.json", now, save });
+    expect(teach(people, "李娜", 4)).toBe(true);
+    expect(people.find("李娜")).toBe("李娜");
+    expect(people.match(faceOf(4))?.name).toBe("李娜");
+    expect(people.forget("李娜")).toBe(true);
+  });
+
   it("names the one a face is most like", () => {
     const people = createPeople({ file: "people.json", now, save });
     teach(people, "Anna", 2);

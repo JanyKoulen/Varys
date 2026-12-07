@@ -217,8 +217,7 @@ export async function startSight(parts: SightParts): Promise<Sight> {
         faces?.saw(deviceId, detection.faces ?? [], at);
         // Unlike things, always: the user named these few people to know when they come.
         for (const face of arrivals.observe(deviceId, faces?.named(deviceId, at) ?? [], at)) {
-          const event = arrivalEvent(face, deviceId, at);
-          if (event !== undefined) parts.bus.publish(event);
+          parts.bus.publish(arrivalEvent(face, deviceId, at));
         }
         // The detector measured the picture's brightness while it had it decoded.
         if (detection.brightness !== undefined) lights.observe(deviceId, detection.brightness);

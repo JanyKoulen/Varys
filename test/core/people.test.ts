@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { customEventNameProblem } from "../../src/core/events.js";
 import {
   personArrivedEvent,
   personEventText,
@@ -17,9 +18,14 @@ describe("personKey", () => {
     expect(personKey("O'Brien")).toBe("o_brien");
   });
 
-  it("has none for a name in another script", () => {
-    expect(personKey("Аня")).toBeUndefined();
-    expect(personKey("李")).toBeUndefined();
+  it("goes by a short hash of a name in another script, the same for any spelling of it", () => {
+    expect(personKey("李娜")).toMatch(/^p_[0-9a-f]{6}$/);
+    expect(personKey("Аня")).toMatch(/^p_[0-9a-f]{6}$/);
+    expect(personKey("李娜")).not.toBe(personKey("王芳"));
+    expect(personKey("АНЯ ")).toBe(personKey("Аня"));
+    // The Latin part alone would give both the same key.
+    expect(personKey("李 Li")).toMatch(/^li_[0-9a-f]{6}$/);
+    expect(personKey("李 Li")).not.toBe(personKey("Li"));
   });
 });
 
@@ -33,9 +39,11 @@ describe("personNameSchema", () => {
     expect(personNameSchema.safeParse("").success).toBe(false);
     expect(personNameSchema.safeParse("anna_arrived; rm -rf").success).toBe(false);
     expect(personNameSchema.safeParse("2pac").success).toBe(false);
-    expect(personNameSchema.safeParse("Аня").error?.issues[0]?.message).toBe(
-      "write the name in Latin letters, e.g. Anna",
-    );
+  });
+
+  it("takes a name in any script", () => {
+    expect(personNameSchema.parse("李娜")).toBe("李娜");
+    expect(personNameSchema.safeParse("Аня").success).toBe(true);
   });
 });
 
@@ -43,7 +51,13 @@ describe("arrival events", () => {
   it("are named after the person, and say who and how sure", () => {
     expect(personArrivedEvent("Åsa")).toBe("asa_arrived");
     expect(personArrivedEvent("Mary Jane")).toBe("mary_jane_arrived");
-    expect(personArrivedEvent("李")).toBeUndefined();
+    const li = personArrivedEvent("李娜");
+    expect(li).toMatch(/^p_[0-9a-f]{6}_arrived$/);
+    expect(customEventNameProblem(li)).toBeUndefined();
+    expect(personEventText(li, "李娜, 90% sure")).toEqual({
+      text: "saw 李娜 arrive",
+      detail: "90% sure",
+    });
     expect(personSighting("Åsa", 0.816)).toBe("Åsa, 82% sure");
     expect(personEventText("asa_arrived", "Åsa, 82% sure")).toEqual({
       text: "saw Åsa arrive",

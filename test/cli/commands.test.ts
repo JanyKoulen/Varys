@@ -788,9 +788,9 @@ describe("varys commands", () => {
       { what: "face", name: "Anna" },
       { what: "face", name: "Anna", forget: true },
     ]);
-    expect(await exec(["learn", "voice", "--name", "Аня"], { client })).toMatchObject({
+    expect(await exec(["learn", "voice", "--name", "2pac"], { client })).toMatchObject({
       code: 2,
-      err: "! write the name in Latin letters, e.g. Anna",
+      err: "! a name is letters, e.g. Anna",
     });
     expect((await exec(["learn", "--name", "Anna", "--forget", "Ben"], { client })).code).toBe(2);
   });
