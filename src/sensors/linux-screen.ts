@@ -1,6 +1,7 @@
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { defined } from "../core/defined.js";
+import { runProgram } from "../core/run.js";
+import { errorCode, errorMessage } from "../core/unknown.js";
 import {
   type FrontWindow,
   type Modifier,
@@ -18,12 +19,7 @@ import { linuxDisplay } from "./x11.js";
 /** Runs xdotool or another program and resolves with what it printed; a stand-in in tests. */
 export type RunProgram = (program: string, args: readonly string[]) => Promise<string>;
 
-const runProgram: RunProgram = (program, args) =>
-  new Promise((resolve, reject) => {
-    execFile(program, [...args], { timeout: 10_000 }, (error, out, stderr) =>
-      error === null ? resolve(out) : reject(new Error(`${stderr}`.trim() || error.message)),
-    );
-  });
+const defaultRun: RunProgram = (program, args) => runProgram(program, args, { timeout: 10_000 });
 
 /** Keys by the names screen-control.ts uses, as X names them. */
 const keyNames: Record<string, string> = {
@@ -118,7 +114,7 @@ export interface LinuxHandsOptions {
 }
 
 export function createLinuxHands(options: LinuxHandsOptions = {}): ScreenHands {
-  const run = options.run ?? runProgram;
+  const run = options.run ?? defaultRun;
   const env = options.env ?? process.env;
   const processName =
     options.processName ??
@@ -141,13 +137,13 @@ export function createLinuxHands(options: LinuxHandsOptions = {}): ScreenHands {
     try {
       return await run("xdotool", args);
     } catch (error) {
-      if (/ENOENT/.test(String(error))) {
+      if (errorCode(error) === "ENOENT") {
         throw new ScreenError(
           "unsupported",
           "Acting on the screen needs xdotool: install it with the system's package manager.",
         );
       }
-      throw new ScreenError("failed", `xdotool: ${String(error)}`, { cause: error });
+      throw new ScreenError("failed", `xdotool: ${errorMessage(error)}`, { cause: error });
     }
   };
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { runProgram } from "../../src/core/run.js";
 import { createLinuxHands, parseGeometry, xdotoolKeys } from "../../src/sensors/linux-screen.js";
 
 function fakeRun(answers: Record<string, string> = {}) {
@@ -106,10 +107,31 @@ describe("createLinuxHands", () => {
     const missing = createLinuxHands({
       env: x11,
       run: async () => {
-        throw new Error("spawn xdotool ENOENT");
+        throw Object.assign(new Error("spawn xdotool ENOENT"), { code: "ENOENT" });
       },
     });
     await expect(missing.type("a")).rejects.toMatchObject({ code: "unsupported" });
+  });
+
+  it("tells a missing xdotool by its error code, and says other failures in a line", async () => {
+    const missing = createLinuxHands({
+      env: x11,
+      run: (_program, args) => runProgram("varys-no-such-xdotool", args),
+    });
+    await expect(missing.type("a")).rejects.toThrow(/needs xdotool/);
+    const failing = createLinuxHands({
+      env: x11,
+      run: (_program, args) =>
+        runProgram(process.execPath, [
+          "-e",
+          "console.error('Can\\'t open display'); process.exit(1)",
+          ...args,
+        ]),
+    });
+    await expect(failing.type("a")).rejects.toMatchObject({
+      code: "failed",
+      message: "xdotool: Can't open display",
+    });
   });
 
   it("says why it can't switch apps, rather than that none is open", async () => {
@@ -121,7 +143,7 @@ describe("createLinuxHands", () => {
     const missing = createLinuxHands({
       env: x11,
       run: async () => {
-        throw new Error("spawn xdotool ENOENT");
+        throw Object.assign(new Error("spawn xdotool ENOENT"), { code: "ENOENT" });
       },
     });
     await expect(missing.activate("Firefox")).rejects.toThrow(/needs xdotool/);

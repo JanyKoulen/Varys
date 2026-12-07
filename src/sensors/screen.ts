@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { JpegBytes } from "../core/providers.js";
+import { runProgram, runProgramBytes } from "../core/run.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
 import {
   focusScript,
@@ -67,24 +67,11 @@ const inputLookMs = 1000;
 const longSide = 1600;
 const quality = 60;
 
-function runCommand(command: string, args: readonly string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile(command, [...args], { timeout: 2000, maxBuffer: 8 * 1024 * 1024 }, (error, out) =>
-      error === null ? resolve(out) : reject(error),
-    );
-  });
-}
+const runCommand: RunCommand = (command, args) =>
+  runProgram(command, args, { timeout: 2000, maxBuffer: 8 * 1024 * 1024 });
 
-function runBytesCommand(command: string, args: readonly string[]): Promise<Uint8Array> {
-  return new Promise((resolve, reject) => {
-    execFile(
-      command,
-      [...args],
-      { encoding: "buffer", timeout: 5000, maxBuffer: 16 * 1024 * 1024 },
-      (error, out) => (error === null ? resolve(out) : reject(error)),
-    );
-  });
-}
+const runBytesCommand: RunBytes = (command, args) =>
+  runProgramBytes(command, args, { timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
 
 /** Parent process ids from `ps -A -o pid=,ppid=`. */
 export function parseParents(text: string): Map<number, number> {

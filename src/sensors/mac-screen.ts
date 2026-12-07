@@ -1,8 +1,9 @@
-import { type ChildProcess, execFile, spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { defined } from "../core/defined.js";
+import { runProgram } from "../core/run.js";
 import { isRecord } from "../core/unknown.js";
 import { eachLine, stopProcess } from "./helper-process.js";
 import {
@@ -51,12 +52,9 @@ export type StartHelper = () => Promise<ChildProcess>;
 /** Runs `open`; a stand-in in tests. */
 export type OpenCommand = (args: readonly string[]) => Promise<void>;
 
-const openCommand: OpenCommand = (args) =>
-  new Promise((resolve, reject) => {
-    execFile("open", [...args], { timeout: 15_000 }, (error, _out, stderr) =>
-      error === null ? resolve() : reject(new Error(`${stderr}`.trim() || error.message)),
-    );
-  });
+const openCommand: OpenCommand = async (args) => {
+  await runProgram("open", args, { timeout: 15_000 });
+};
 
 export interface MacHandsOptions {
   binDir: string;

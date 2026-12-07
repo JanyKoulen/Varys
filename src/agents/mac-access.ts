@@ -1,8 +1,8 @@
-import { execFile } from "node:child_process";
 import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { errorCode } from "../core/unknown.js";
+import { ProgramError, runProgram } from "../core/run.js";
+import { errorCode, errorMessage } from "../core/unknown.js";
 
 /**
  * What macOS lets Varys's chats do on this Mac. Each switch is for the app Varys runs in: the
@@ -158,17 +158,9 @@ export type RunScript = (
   language?: "JavaScript" | "AppleScript",
 ) => Promise<string>;
 
-const runScript: RunScript = (script, language = "JavaScript") =>
-  new Promise((resolve, reject) => {
-    execFile(
-      "osascript",
-      ["-l", language, "-e", script],
-      // An Automation question waits for the user, so it gets time to be answered.
-      { timeout: 60_000 },
-      (error, stdout, stderr) =>
-        error ? reject(new Error(`${stderr}`.trim() || error.message)) : resolve(stdout.trim()),
-    );
-  });
+const runScript: RunScript = async (script, language = "JavaScript") =>
+  // An Automation question waits for the user, so it gets time to be answered.
+  (await runProgram("osascript", ["-l", language, "-e", script], { timeout: 60_000 })).trim();
 
 /** Reads a little of a file only Full Disk Access opens: "denied" without it. */
 export type ProbeFile = (path: string) => Promise<"read" | "denied" | "missing">;
@@ -307,7 +299,8 @@ export async function askPermission(
     }
   } catch (error) {
     // -1743: the user (or an earlier answer) said no to controlling System Events.
-    if (id === "automation" && /-1743|not authori[sz]ed/i.test(String(error))) return false;
+    const said = error instanceof ProgramError ? error.stderr : errorMessage(error);
+    if (id === "automation" && /-1743|not authori[sz]ed/i.test(said)) return false;
     return undefined;
   }
 }
