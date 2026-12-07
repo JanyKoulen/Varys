@@ -1,5 +1,4 @@
 import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/providers.js";
-import { errorMessage } from "../core/unknown.js";
 import {
   ECHO_TAIL_MS,
   type FrameStats,
@@ -16,8 +15,8 @@ import { createWhereabouts, whereaboutsStaleMs } from "./whereabouts.js";
 // role the user hasn't picked is filled automatically from what is connected; the speaker follows
 // the microphone that heard the user, so Varys answers where it was spoken to. Once Varys knows
 // where the user is (see whereabouts.ts), the speaker beside them speaks, even over one they
-// picked, after they move there. The user picks a device by voice, with `varys use` or in the
-// console. With no microphone picked and several on, a place listens to each and uses the one
+// picked, after they move there. The user picks a device by voice (see use-request.ts), with
+// `varys use` or in the console. With no microphone picked and several on, a place listens to each and uses the one
 // that hears a sound best (see hears-best.ts).
 
 /** What a device does for a place: hears (microphone), sees (camera) or speaks (speaker). */
@@ -237,7 +236,8 @@ function atDevice(deviceId: string): string {
 
 const computerWords = new Set(["this computer", "computer", "mac", "laptop", "desktop", "pc"]);
 
-function normalize(text: string): string {
+/** A name as names are compared: lower case, letters and digits, one space between words. */
+export function normalize(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, " ")
@@ -245,7 +245,7 @@ function normalize(text: string): string {
 }
 
 /** No device has the name or id asked for. */
-class UnknownDeviceError extends Error {}
+export class UnknownDeviceError extends Error {}
 
 /**
  * The devices a name or id could mean: the exact id, else the exact name, else names that
@@ -285,85 +285,6 @@ export function parseRole(word: string): Role | undefined {
   if (/^(cam|cams|camera|cameras|webcam|eyes?)$/.test(text)) return "camera";
   if (/^(speaker|speakers|mouth|voice)$/.test(text)) return "speaker";
   return undefined;
-}
-
-/** Words after a request that don't name the device: "speak from the TV instead". */
-const trailing = /(?: (?:please|instead|now|from now on|for now|again))+$/;
-/**
- * Words that point back at something said before, not at a device: "talk through it" asks the
- * agent to explain. Part of a device's name would match them otherwise ("it" in "Kitchen").
- */
-const pointsBack =
-  /^(?:it|it all|all of it|that|this|that one|this one|these|those|them|there|here|me|us|you|him|her|everything|something|anything)$/;
-
-/**
- * A request such as "use the phone camera", "switch to the kitchen speaker", "use the
- * microphone on my Mac", "speak from the TV" or "listen through my phone". Undefined when the
- * words aren't one. `named` is false when only the verb says it is a speaker or microphone,
- * so the words may mean something else when no device has that name.
- */
-export function parseUseRequest(
-  text: string,
-): { role: Role; device: string; named: boolean } | undefined {
-  const words = normalize(text).replace(/^(please |varys |hey varys )+/, "");
-  const speak =
-    /^(?:speak|talk|answer|reply)(?: to me)? (?:from|through|on|over|via|using) (?:the |my )?(.+)$/.exec(
-      words,
-    );
-  const listen = /^(?:listen|hear me) (?:from|through|on|via|using|with) (?:the |my )?(.+)$/.exec(
-    words,
-  );
-  for (const [match, role] of [
-    [speak, "speaker"],
-    [listen, "microphone"],
-  ] as const) {
-    const device = match?.[1]?.replace(trailing, "").trim();
-    if (device === undefined || device === "" || pointsBack.test(device)) continue;
-    // "Speak through the kitchen speaker": the device's own word for its role names it.
-    const said = new RegExp(` (?:${role === "speaker" ? "speakers?" : "mics?|microphones?"})$`);
-    if (said.test(` ${device}`) && device.split(" ").length > 1) {
-      return { role, device: device.replace(said, ""), named: true };
-    }
-    return { role, device, named: false };
-  }
-  const match =
-    /^(?:use|switch to|change to|listen (?:with|on|through)|talk (?:through|on)) (?:the |my )?(.+?) (mic|microphone|cam|camera|webcam|speaker)(?: please)?$/.exec(
-      words,
-    ) ??
-    /^(?:use|switch to|change to) (?:the |my )?(mic|microphone|cam|camera|webcam|speaker) (?:on|of|from) (?:the |my )?(.+?)(?: please)?$/.exec(
-      words,
-    );
-  if (match === null) return undefined;
-  const [first = "", second = ""] = [match[1], match[2]];
-  const firstRole = parseRole(first);
-  const role = firstRole ?? parseRole(second);
-  const device = firstRole === undefined ? first : second;
-  if (role === undefined || device === "") return undefined;
-  return { role, device, named: true };
-}
-
-/**
- * Answers a spoken "use the phone camera" itself, without the agent. Undefined when the words
- * are something else.
- */
-export async function useByVoice(
-  places: Pick<Places, "choose">,
-  text: string,
-): Promise<string | undefined> {
-  const request = parseUseRequest(text);
-  if (request === undefined) return undefined;
-  const role = request.role;
-  try {
-    const choice = await places.choose(request.role, request.device);
-    const name = choice.device?.name ?? request.device;
-    return choice.ready
-      ? `Using the ${role} of ${name}.`
-      : `I'll use the ${role} of ${name} once it's on.`;
-  } catch (error) {
-    // "Talk on the subject of…" names no device: the words are the agent's.
-    if (!request.named && error instanceof UnknownDeviceError) return undefined;
-    return errorMessage(error);
-  }
 }
 
 /** How a pick is shown: a device's name for its id, when no other device has that name. */

@@ -18,7 +18,8 @@ import {
   screenWords,
   withoutScreenText,
 } from "../sensors/screen-context.js";
-import { type Places, useByVoice } from "../server/places.js";
+import type { Places } from "../server/places.js";
+import { useByVoice } from "../server/use-request.js";
 import type { ConversationLog } from "./conversation-log.js";
 import {
   createRouter,
