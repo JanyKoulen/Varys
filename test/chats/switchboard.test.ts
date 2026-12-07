@@ -485,7 +485,7 @@ describe("switchboard", () => {
     expect(await switchboard.finished(report("waiting") as never, "Tests pass.")).toBe(true);
   });
 
-  it("says a short turn's outcome while the user is talking with Varys", async () => {
+  it("brings up a short turn's outcome in the conversation the user is having with Varys", async () => {
     let clock = 0;
     let talking = true;
     const agents = createAgentRegistry({ now: () => clock });
@@ -505,14 +505,18 @@ describe("switchboard", () => {
     const report = (state: "working" | "waiting") =>
       agents.update({ sessionId: "v", folder: "/code/varys", state, harness: "claude-code" });
 
-    // The user typed it while in a conversation with Varys: they listen, so it is said.
+    // The user typed it while in a conversation with Varys: they listen, so the conversation
+    // brings it up, rather than Varys cutting in between their sentences.
     report("working");
     clock += 20_000;
     const done = report("waiting");
     if (done === undefined) throw new Error("no session");
     expect(await switchboard.finished(done, "Last night put 165 commits on main.")).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(spoken).toEqual(["Your Varys chat says: I'm done. Last night put 165 commits on main."]);
+    expect(spoken).toEqual([]);
+    expect(switchboard.heldNote()).toContain(
+      "Your Varys chat: I'm done. Last night put 165 commits on main.",
+    );
 
     // Without a conversation open, a quick turn is left to its screen.
     talking = false;
@@ -814,6 +818,45 @@ describe("switchboard", () => {
     expect(spoken).toEqual([]);
     expect(switchboard.heldNote()).toContain("tester in web: cache is warm");
     expect(switchboard.heldNote()).toBe("");
+  });
+
+  it("leaves news that comes while the user talks with Varys for the conversation to bring up", async () => {
+    let talking = true;
+    const { switchboard, spoken } = setup(undefined, { bundleMs: 1, talking: () => talking });
+    await switchboard.deliver(
+      { id: "web", name: "tester in web" },
+      "The build is green.",
+      "update",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Not said between the user's sentences.
+    expect(spoken).toEqual([]);
+    const note = switchboard.heldNote();
+    expect(note).toContain('opens like "By the way,"');
+    expect(note).toContain("bringing that chat up on the screen");
+    expect(note).toContain("tester in web: The build is green.");
+    expect(switchboard.heldNote()).toBe("");
+    // Ending the conversation says nothing more: Claude had it.
+    talking = false;
+    switchboard.conversationEnded();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual([]);
+  });
+
+  it("says what the conversation didn't get to once it ends", async () => {
+    let talking = true;
+    const { switchboard, spoken } = setup(undefined, { bundleMs: 1, talking: () => talking });
+    await switchboard.deliver(
+      { id: "web", name: "tester in web" },
+      "The build is green.",
+      "update",
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual([]);
+    talking = false;
+    switchboard.conversationEnded();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(spoken).toEqual(["tester in web says: The build is green."]);
   });
 
   it("bundles lines by agent", () => {

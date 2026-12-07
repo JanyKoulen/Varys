@@ -185,8 +185,10 @@ export interface Switchboard {
    */
   awaitAnswer(agent: AgentStatus, question: string): void;
   /**
-   * What chats said that is kept for when the user checks in or walks in, for Varys General's
-   * background, so "what's new?" hears it: each line once. "" when nothing new is kept.
+   * What chats said that is kept for when the user checks in or walks in, and news that came
+   * while they talk with Varys, for Varys General's background: "what's new?" hears the first,
+   * and the conversation brings up the second at a natural moment. Each line once; "" when
+   * nothing new is kept.
    */
   heldNote(): string;
   stop(): void;
@@ -324,6 +326,11 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const now = parts.now ?? Date.now;
   /** Updates waiting for a pause, and anything said while nobody was in the room. */
   const waiting: Message[] = [];
+  /**
+   * Updates that came while the user talks with Varys: Claude mentions them there at a natural
+   * moment, rather than Varys cutting in between their sentences.
+   */
+  const toMention: Message[] = [];
   const kept: Message[] = [];
   /** Lines kept until the user next walks in. */
   const untilBack: Message[] = [];
@@ -382,6 +389,16 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
   const flush = (preface = "") => {
     if (waiting.length === 0 || away) return;
     for (const deviceId of new Set(waiting.map((message) => message.deviceId))) {
+      // The user talks with Varys there: the conversation brings it up, once they've had their
+      // answer. Someone walking back in hears what they missed at once.
+      if (preface === "" && parts.talking?.(deviceId) === true) {
+        for (const message of waiting.filter((each) => each.deviceId === deviceId)) {
+          waiting.splice(waiting.indexOf(message), 1);
+          keep(toMention, message);
+          parts.log(`kept ${message.agent.name}'s line for the conversation: "${message.text}"`);
+        }
+        continue;
+      }
       // Waits while the user talks with Varys, or people talk in the room. Someone walking back
       // in hears what they missed at once.
       if (preface === "" && (parts.busy(deviceId) || parts.quiet?.(deviceId) === false)) {
@@ -714,6 +731,11 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       const agent = focusedAgent();
       if (agent !== undefined) parts.log(`stopped talking to ${agent.name}`);
       focused = undefined;
+      // What the conversation didn't get to is said at the next quiet pause.
+      if (toMention.length > 0) {
+        waiting.push(...toMention.splice(0));
+        schedule(bundleMs);
+      }
     },
 
     focus: () => focusedAgent()?.name,
@@ -740,15 +762,23 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
           (question) => !given.has(question) && stillAsking(question) !== undefined,
         ),
       ];
-      if (news.length === 0) return "";
-      for (const each of news) given.add(each);
-      const lines = news
-        .sort((a, b) => a.at - b.at)
-        .map(
-          (each) =>
-            `- ${clockTime(each.at)} ${spokenName(each.agent.name)}${"deviceId" in each ? ":" : " asks:"} ${each.text}`,
+      const mention = current(toMention.splice(0));
+      const line = (each: Message | KeptQuestion) =>
+        `- ${clockTime(each.at)} ${spokenName(each.agent.name)}${"deviceId" in each ? ":" : " asks:"} ${each.text}`;
+      const notes: string[] = [];
+      if (mention.length > 0) {
+        notes.push(
+          `News from the user's chats that came while you talk with them, not said out loud yet. Once you have answered what they just said, mention it in one short sentence that opens like "By the way," and offer the next step that fits, such as bringing that chat up on the screen, reading out its question, or passing their answer on with the varys tell tool. Mention each once, and keep it to a word or two more if they are busy with something:\n${mention.map(line).join("\n")}`,
         );
-      return `What the user's chats said that Varys kept for later, not said out loud yet. When they ask what's new or what they missed, tell them in a sentence or two. If the profile doesn't yet say how they want news like this, ask them in a few words whether to keep doing it this way, and note their answer there:\n${lines.join("\n")}`;
+      }
+      if (news.length > 0) {
+        for (const each of news) given.add(each);
+        const lines = news.sort((a, b) => a.at - b.at).map(line);
+        notes.push(
+          `What the user's chats said that Varys kept for later, not said out loud yet. When they ask what's new or what they missed, tell them in a sentence or two. If the profile doesn't yet say how they want news like this, ask them in a few words whether to keep doing it this way, and note their answer there:\n${lines.join("\n")}`,
+        );
+      }
+      return notes.join("\n\n");
     },
 
     stop() {
