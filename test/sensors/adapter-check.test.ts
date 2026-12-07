@@ -12,7 +12,7 @@ import { createInterface } from "node:readline";
 const write = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 const mode = process.argv[2] ?? "good";
 if (mode === "silent") setInterval(() => {}, 1000);
-else write({ type: "hello", protocol: 1 });
+else write({ type: "hello", protocol: { stringy: "2", newer: 2 }[mode] ?? 1 });
 if (mode === "stubborn") setInterval(() => {}, 1000);
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
@@ -20,6 +20,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (mode === "leaky") console.error("my key is " + message.settings.token);
   else console.error("watching for " + message.name);
   write({ type: "status", camera: false, microphone: false, speaker: false, events: ["doorbell_pressed"] });
+  if (mode === "caller") write({ type: "call-offer", callId: 1, sdp: "v=0" });
+  if (mode === "talker") {
+    write({ type: "audio", sampleRate: 16000, speaker: false });
+    const sound = Buffer.alloc(1 + 16000);
+    sound[0] = 2;
+    process.stdout.write(JSON.stringify({ type: "binary", bytes: sound.length }) + "\\n");
+    process.stdout.write(sound);
+  }
+  if (mode === "flood") for (let i = 0; i < 25; i++) process.stdout.write("not json\\n");
   if (mode === "junk") {
     process.stdout.write("not json\\n");
     write({ type: "event", name: "Not A Name" });
@@ -97,7 +106,7 @@ describe("checking an adapter", () => {
       helloMs: 300,
     });
     expect(report.ok).toBe(false);
-    expect(texts(report.lines, "fail")).toEqual(["It didn't say hello within 0.3 s."]);
+    expect(texts(report.lines, "fail")).toEqual(["It didn't say hello within 0.3 seconds."]);
   });
 
   it("fails one that prints its secret, and hides it in what it reports", async () => {
@@ -124,6 +133,52 @@ describe("checking an adapter", () => {
     );
   });
 
+  it("reads what it sends as a running Varys does, so a call offer is not taken", async () => {
+    const report = await checkAdapter(await fake("caller"), {
+      settings: { token: "s3cret-key" },
+      seconds: 0.5,
+    });
+    expect(texts(report.lines, "warn")).toContain(
+      "Wrote 1 message Varys can't read; the first: sent a call-offer message, which Varys doesn't take from an adapter.",
+    );
+  });
+
+  it("says how much sound it sent once it said how it sends it", async () => {
+    const report = await checkAdapter(await fake("talker"), {
+      settings: { token: "s3cret-key" },
+      seconds: 0.5,
+    });
+    expect(report.ok).toBe(true);
+    expect(texts(report.lines, "ok")).toContain("Sent 0.5 s of microphone sound.");
+  });
+
+  it("fails one whose hello Varys can't read, or that speaks a newer protocol", async () => {
+    const stringy = await checkAdapter(await fake("stringy"), {
+      settings: { token: "s3cret-key" },
+      seconds: 0.5,
+      helloMs: 300,
+    });
+    expect(texts(stringy.lines, "fail")).toEqual(["It didn't say hello within 0.3 seconds."]);
+    expect(texts(stringy.lines, "warn")[0]).toMatch(
+      /^Wrote 1 message Varys can't read; the first: said hello wrong \(protocol: /,
+    );
+    const newer = await checkAdapter(await fake("newer"), {
+      settings: { token: "s3cret-key" },
+      seconds: 0.5,
+    });
+    expect(texts(newer.lines, "fail")).toEqual(["It speaks device protocol 2; update Varys."]);
+  });
+
+  it("fails one that keeps writing what Varys can't read, as Varys would start it over", async () => {
+    const report = await checkAdapter(await fake("flood"), {
+      settings: { token: "s3cret-key" },
+      seconds: 2,
+    });
+    expect(texts(report.lines, "fail")).toEqual([
+      "Varys would start it over: it kept writing messages Varys can't read.",
+    ]);
+  });
+
   it("warns about one that keeps running once its input closes", async () => {
     const report = await checkAdapter(await fake("stubborn"), {
       settings: { token: "s3cret-key" },
@@ -140,7 +195,7 @@ describe("checking an adapter", () => {
     const report = await checkAdapter(await fake("good"), { settings: {}, seconds: 0.5 });
     expect(report).toEqual({
       ok: false,
-      lines: [{ level: "fail", text: "It can't start without --token." }],
+      lines: [{ level: "fail", text: "It can't start: it needs --token." }],
       events: [],
     });
   });

@@ -70,7 +70,7 @@ describe("adapter folders", () => {
       adapterSettings(parsed, { name: "Front door", adapter: "doorbell", token: "s3cret" }),
     ).toEqual({ port: 8790, token: "s3cret" });
     expect(() => adapterSettings(parsed, { name: "Front door", adapter: "doorbell" })).toThrow(
-      "needs token",
+      "needs --token",
     );
     expect(secretValues(parsed, { port: 8790, token: "s3cret" })).toEqual(["s3cret"]);
   });

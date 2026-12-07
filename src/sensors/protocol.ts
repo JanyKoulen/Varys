@@ -17,6 +17,15 @@ export const DEVICE_PROTOCOL = 1;
 /** The version a device says it speaks, in `pair` or `hello`. */
 const protocolVersion = z.optional(z.number().check(z.int(), z.gte(1)));
 
+/**
+ * The first message an adapter's program writes: the protocol version it speaks. See
+ * adapter-device.ts.
+ */
+export const adapterHello = z.object({ type: z.literal("hello"), protocol: protocolVersion });
+
+/** Messages a connected device may send that Varys can't read before it is cut off. */
+export const MAX_BAD_MESSAGES = 20;
+
 const token = z.string().check(z.regex(/^[A-Za-z0-9_-]{43}$/));
 
 const deviceName = z.string().check(
@@ -211,6 +220,8 @@ export const sensorServerMessage = z.discriminatedUnion("type", [
     name: z.string(),
     origins,
     protocol: z.optional(z.number()),
+    /** An adapter's settings, from its device's entry in config.json. */
+    settings: z.optional(z.record(z.string(), z.unknown())),
   }),
   z.object({
     type: z.literal("rejected"),

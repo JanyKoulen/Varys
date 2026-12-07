@@ -181,9 +181,7 @@ export function adapterSettings(
     .filter(([key, about]) => about.required === true && settings[key] === undefined)
     .map(([key]) => key);
   if (missing.length > 0) {
-    throw new Error(
-      `needs ${missing.join(" and ")} (varys devices add adapter "<name>" --adapter ${manifest.name} ${missing.map((key) => `--${key} …`).join(" ")})`,
-    );
+    throw new Error(`needs ${missing.map((key) => `--${key}`).join(" and ")}`);
   }
   return settings;
 }
@@ -200,4 +198,9 @@ export function secretValues(
       return typeof value === "string" ? value : JSON.stringify(value);
     })
     .filter((value) => value.length >= 4);
+}
+
+/** Leaves the values of a device's secret settings out of a line, putting *** in their place. */
+export function hiding(secrets: readonly string[]): (text: string) => string {
+  return (text) => secrets.reduce((clean, secret) => clean.split(secret).join("***"), text);
 }

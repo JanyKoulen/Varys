@@ -1,12 +1,24 @@
 import { type ChildProcess, spawn as spawnProcess } from "node:child_process";
 import { z } from "zod";
-import { errorMessage } from "../core/unknown.js";
+import { errorMessage, isRecord } from "../core/unknown.js";
 import { createStreamReader, encodeBinaryMessage, encodeLine } from "./adapter-stream.js";
-import { type Adapter, adapterSettings, findAdapter, secretValues } from "./adapters.js";
+import { type Adapter, adapterSettings, findAdapter, hiding, secretValues } from "./adapters.js";
+import { isUnknownBinary, sensorBinaryMessage } from "./binary.js";
 import { type DeviceKind, type DeviceTools, deviceIdFrom, deviceName } from "./device-kind.js";
-import { createDeviceSession, type DeviceSession } from "./device-session.js";
+import {
+  createDeviceSession,
+  type DeviceSession,
+  type DeviceSessionOptions,
+} from "./device-session.js";
 import { eachLine, stopProcess } from "./helper-process.js";
-import { DEVICE_PROTOCOL } from "./protocol.js";
+import {
+  adapterHello,
+  DEVICE_PROTOCOL,
+  isUnknownMessage,
+  MAX_BAD_MESSAGES,
+  type SensorServerMessage,
+  sensorUpdateMessage,
+} from "./protocol.js";
 import { createRetries } from "./retries.js";
 
 // A device that joins Varys through an adapter: a small program, in a folder of its own, that
@@ -27,9 +39,7 @@ export const adapterDeviceEntry = z
 export type AdapterDeviceSettings = z.infer<typeof adapterDeviceEntry>;
 
 /** How long a program gets to say hello once started. */
-const HELLO_MS = 10_000;
-/** Messages it can't read before Varys starts it over. */
-const MAX_BAD_MESSAGES = 20;
+export const HELLO_MS = 10_000;
 /** Lines of its own a program may put in the log a minute; the rest are left out. */
 const LOG_LINES_A_MINUTE = 20;
 /**
@@ -39,28 +49,158 @@ const LOG_LINES_A_MINUTE = 20;
  */
 const STEADY_MS = 30_000;
 
-/** Leaves the device's secret settings out of a line. */
-function hider(secrets: readonly string[]): (text: string) => string {
-  return (text) => secrets.reduce((clean, secret) => clean.split(secret).join("***"), text);
+/** Starts an adapter's program in its folder. `node` is the Node that runs Varys. */
+export function startProgram(adapter: Adapter, spawn: typeof spawnProcess = spawnProcess) {
+  const [program = "", ...args] = adapter.manifest.run;
+  return spawn(program === "node" ? process.execPath : program, args, {
+    cwd: adapter.folder,
+    stdio: ["pipe", "pipe", "pipe"],
+    windowsHide: true,
+  });
 }
 
-/** A hello: the version a program speaks, or undefined when the message isn't one. */
-function helloOf(message: unknown): { protocol: number } | undefined {
-  if (typeof message !== "object" || message === null) return undefined;
-  const { type, protocol } = message as { type?: unknown; protocol?: unknown };
-  if (type !== "hello") return undefined;
-  return { protocol: typeof protocol === "number" ? protocol : DEVICE_PROTOCOL };
+export interface TalkOptions {
+  /** The device, as the welcome names it, and its settings. */
+  deviceId: string;
+  name: string;
+  settings: Record<string, unknown>;
+  /** Where what it sends goes once welcomed. */
+  sensor: DeviceSessionOptions["sensor"];
+  /** A line for the log, with the device's secrets left out. */
+  log(line: string): void;
+  helloMs: number;
+  /** It said hello in a protocol this Varys speaks, and was welcomed. */
+  welcomed(protocol: number): void;
+  /** It wrote something Varys can't read: "wrote a line that isn't JSON". */
+  misread(reason: string): void;
+  /** It sent a kind of message this Varys doesn't know, which is skipped. */
+  skipped?(kind: string): void;
+  /** Varys stops it, saying why: "it didn't say hello within 10 seconds". */
+  stop(reason: string): void;
 }
 
-/** Runs a device's adapter until closed. */
+export interface Talk {
+  /** Sends it what Varys asks of the device, such as a photo, once it is welcomed. */
+  send(message: SensorServerMessage): void;
+  /** It stopped: its wait for hello and its session end. */
+  end(): void;
+}
+
+const secondsOf = (ms: number) => `${ms / 1000} second${ms === 1000 ? "" : "s"}`;
+
+/** What a zod error says first, as "where: what". */
+function firstIssue(error: { issues: readonly { path: PropertyKey[]; message: string }[] }) {
+  const issue = error.issues[0];
+  return `${issue?.path.join(".") || "it"}: ${issue?.message ?? "wrong"}`;
+}
+
+/** Why Varys can't take a JSON message a device sent once welcomed, for whoever wrote it. */
+function unreadable(message: unknown): string {
+  const type = isRecord(message) && typeof message.type === "string" ? message.type : undefined;
+  const what = type === undefined ? "a message without a type" : `a ${type} message`;
+  const parsed = sensorUpdateMessage.safeParse(message);
+  if (parsed.success) return `sent ${what}, which Varys doesn't take from an adapter`;
+  return `sent ${what} Varys can't read (${firstIssue(parsed.error)})`;
+}
+
+/**
+ * Talks with an adapter's running program as Varys does: waits for its hello, welcomes it with
+ * its device's settings, then hands what it sends to a device session, as a phone's messages
+ * are. A device Varys runs and `varys adapters check` both talk through this, so the check
+ * reads a program exactly as Varys will.
+ */
+export function talkWith(program: ChildProcess, options: TalkOptions): Talk {
+  const { name } = options;
+  let session: DeviceSession | undefined;
+  let ended = false;
+  let bad = 0;
+  const write = (bytes: Buffer) => {
+    if (program.stdin?.writable === true) program.stdin.write(bytes);
+  };
+  const say = (message: SensorServerMessage) => write(encodeLine(message));
+  const hello = setTimeout(
+    () => options.stop(`it didn't say hello within ${secondsOf(options.helloMs)}`),
+    options.helloMs,
+  );
+  const misread = (reason: string) => {
+    bad += 1;
+    options.misread(reason);
+    if (bad === MAX_BAD_MESSAGES) options.stop("it kept writing messages Varys can't read");
+  };
+
+  const welcome = (message: unknown) => {
+    const said = adapterHello.safeParse(message);
+    if (!said.success) {
+      const wrongHello = isRecord(message) && message.type === "hello";
+      misread(
+        wrongHello
+          ? `said hello wrong (${firstIssue(said.error)})`
+          : "wrote something before its hello",
+      );
+      return;
+    }
+    clearTimeout(hello);
+    const protocol = said.data.protocol ?? DEVICE_PROTOCOL;
+    if (protocol > DEVICE_PROTOCOL) {
+      say({ type: "rejected", reason: "unsupported-protocol", protocol: DEVICE_PROTOCOL });
+      options.stop(`it speaks device protocol ${protocol}; update Varys`);
+      return;
+    }
+    const { deviceId, settings } = options;
+    say({ type: "welcome", protocol: DEVICE_PROTOCOL, deviceId, name, settings });
+    session = createDeviceSession({
+      sensor: options.sensor,
+      name,
+      log: options.log,
+      sendBinary: (bytes) => write(encodeBinaryMessage(bytes)),
+      queuedBytes: () => program.stdin?.writableLength ?? 0,
+    });
+    options.welcomed(protocol);
+  };
+
+  const reader = createStreamReader({
+    problem: misread,
+    binary(bytes) {
+      if (session === undefined) misread("sent a picture or sound before its hello");
+      else if (isUnknownBinary(bytes)) options.skipped?.(`binary kind ${bytes[0]}`);
+      else if (!session.binary(bytes)) {
+        misread(
+          sensorBinaryMessage.safeParse(bytes).success
+            ? "sent sound before its audio message"
+            : "sent a binary message that isn't a JPEG picture, sound or photo",
+        );
+      }
+    },
+    json(message) {
+      if (session === undefined) welcome(message);
+      else if (isUnknownMessage(message)) options.skipped?.((message as { type: string }).type);
+      else if (!session.json(message)) misread(unreadable(message));
+    },
+  });
+  program.stdout?.on("data", (chunk: Buffer) => {
+    if (!ended) reader.push(chunk);
+  });
+
+  return {
+    send(message) {
+      if (session !== undefined && !ended) say(message);
+    },
+    end() {
+      ended = true;
+      clearTimeout(hello);
+      session?.close();
+    },
+  };
+}
+
+/** Runs a device's adapter until closed, starting it again when it stops. */
 function runAdapter(
   entry: AdapterDeviceSettings,
   link: Parameters<DeviceKind["start"]>[1],
   tools: DeviceTools,
   deviceId: string,
 ): { close(): void } {
-  const spawn = tools.spawn ?? spawnProcess;
-  const name = entry.name;
+  const { name } = entry;
   const retries = createRetries({
     name,
     words: {
@@ -72,12 +212,17 @@ function runAdapter(
     log: tools.log,
     retryMs: tools.retryMs,
   });
-  const nothing = { camera: false, microphone: false, speaker: false };
   let closed = false;
   let child: ChildProcess | undefined;
+  /** How Varys talks with the program running now. */
+  let talk: Talk | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   /** The lines its programs put in the log this minute, kept across starts. */
   let logged = { minute: 0, lines: 0 };
+  const tryAgain = (reason: string) => {
+    retry = setTimeout(() => void start(), retries.failed(reason));
+  };
+  link.listen((message) => talk?.send(message));
 
   const start = async () => {
     if (closed) return;
@@ -89,46 +234,23 @@ function runAdapter(
     } catch (error) {
       // Tried again now and then, so an adapter put in its folder after the device was added
       // is found without a restart.
-      retry = setTimeout(() => void start(), retries.failed(errorMessage(error)));
+      tryAgain(errorMessage(error));
       return;
     }
     if (closed) return;
-    const hide = hider(secretValues(adapter.manifest, settings));
-    const [program = "", ...args] = adapter.manifest.run;
+    const hide = hiding(secretValues(adapter.manifest, settings));
     let running: ChildProcess;
     try {
-      running = spawn(program === "node" ? process.execPath : program, args, {
-        cwd: adapter.folder,
-        stdio: ["pipe", "pipe", "pipe"],
-        windowsHide: true,
-      });
+      running = startProgram(adapter, tools.spawn);
     } catch (error) {
-      retry = setTimeout(() => void start(), retries.failed(errorMessage(error)));
+      tryAgain(hide(errorMessage(error)));
       return;
     }
     child = running;
-    let session: DeviceSession | undefined;
     let lastSaid: string | undefined;
     let why: string | undefined;
-    let bad = 0;
+    let misreads = 0;
     let steady: ReturnType<typeof setTimeout> | undefined;
-
-    const send = (bytes: Buffer) => {
-      if (running.stdin?.writable === true) running.stdin.write(bytes);
-    };
-    const stop = (reason: string) => {
-      why ??= reason;
-      stopProcess(running);
-    };
-    const hello = setTimeout(
-      () => stop("it didn't say hello within 10 seconds"),
-      tools.helloMs ?? HELLO_MS,
-    );
-    const misread = (reason: string) => {
-      bad += 1;
-      if (bad === 1) tools.log(`${name}: its adapter ${reason}`);
-      if (bad >= MAX_BAD_MESSAGES) stop("it kept writing messages Varys can't read");
-    };
 
     running.stdin?.on("error", () => {});
     eachLine(running.stderr, (line) => {
@@ -138,67 +260,42 @@ function runAdapter(
       logged.lines += 1;
       if (logged.lines <= LOG_LINES_A_MINUTE) tools.log(`${name}: ${lastSaid}`);
     });
-    const reader = createStreamReader({
-      problem: misread,
-      binary(bytes) {
-        if (session === undefined) misread("sent a picture or sound before hello");
-        else if (!session.binary(bytes)) misread("sent a binary message Varys can't read");
-      },
-      json(message) {
-        if (session !== undefined) {
-          if (!session.json(message)) misread(`sent a message Varys can't read`);
-          return;
-        }
-        const said = helloOf(message);
-        if (said === undefined) {
-          misread("wrote something before its hello");
-          return;
-        }
-        clearTimeout(hello);
-        if (said.protocol > DEVICE_PROTOCOL) {
-          send(
-            encodeLine({
-              type: "rejected",
-              reason: "unsupported-protocol",
-              protocol: DEVICE_PROTOCOL,
-            }),
-          );
-          stop(`it speaks device protocol ${said.protocol}; update Varys`);
-          return;
-        }
-        send(encodeLine({ type: "welcome", protocol: DEVICE_PROTOCOL, deviceId, name, settings }));
-        session = createDeviceSession({
-          sensor: link,
-          name,
-          log: (line) => tools.log(hide(line)),
-          sendBinary: (bytes) => send(encodeBinaryMessage(bytes)),
-          queuedBytes: () => running.stdin?.writableLength ?? 0,
-        });
+    const talking = talkWith(running, {
+      deviceId,
+      name,
+      settings,
+      sensor: link,
+      log: (line) => tools.log(hide(line)),
+      helloMs: tools.helloMs ?? HELLO_MS,
+      welcomed() {
         if (!retries.everWorked) retries.working();
         else steady = setTimeout(() => retries.working(), STEADY_MS);
       },
+      misread(reason) {
+        misreads += 1;
+        if (misreads === 1) tools.log(`${name}: its adapter ${hide(reason)}`);
+      },
+      stop(reason) {
+        why ??= reason;
+        stopProcess(running);
+      },
     });
-    running.stdout?.on("data", (chunk: Buffer) => {
-      if (child === running) reader.push(chunk);
-    });
-    link.listen((message) => {
-      if (child === running && session !== undefined) send(encodeLine(message));
-    });
+    talk = talking;
 
     let done = false;
     const ended = (error?: unknown) => {
       if (done) return;
       done = true;
-      clearTimeout(hello);
       clearTimeout(steady);
-      session?.close();
-      if (child === running) child = undefined;
+      talking.end();
+      if (child === running) {
+        child = undefined;
+        talk = undefined;
+      }
       if (closed) return;
-      link.status(nothing);
-      const reason =
-        why ??
-        (error === undefined ? (lastSaid ?? `${program} stopped`) : hide(errorMessage(error)));
-      retry = setTimeout(() => void start(), retries.failed(reason));
+      link.status({ camera: false, microphone: false, speaker: false });
+      const stopped = `${adapter.manifest.run[0]} stopped`;
+      tryAgain(why ?? (error === undefined ? (lastSaid ?? stopped) : hide(errorMessage(error))));
     };
     running.once("error", ended);
     running.once("close", () => ended());

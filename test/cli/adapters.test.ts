@@ -91,7 +91,7 @@ describe("varys adapters", () => {
   it("exits 1 when the check fails, and 2 when called wrongly", async () => {
     const failed = await adapters(["check", "doorbell", "--seconds", "0.5"]);
     expect(failed.code).toBe(1);
-    expect(failed.out).toContain("✗ It can't start without --token.");
+    expect(failed.out).toContain("✗ It can't start: it needs --token.");
     expect((await adapters(["check", "nothing-here"])).code).toBe(1);
     expect((await adapters(["check"])).code).toBe(2);
     expect((await adapters(["check", "doorbell", "--seconds", "soon"])).code).toBe(2);

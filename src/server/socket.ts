@@ -1,5 +1,6 @@
 import type { RawData, WebSocket } from "ws";
 import type * as z from "zod/mini";
+import { MAX_BAD_MESSAGES } from "../sensors/protocol.js";
 
 export function toBuffer(data: RawData): Buffer {
   if (Buffer.isBuffer(data)) return data;
@@ -34,7 +35,10 @@ export function sendJson(socket: WebSocket, message: unknown): void {
 }
 
 /** Closes a socket that keeps sending messages we cannot parse. */
-export function createInvalidMessageLimiter(socket: WebSocket, limit = 20): () => void {
+export function createInvalidMessageLimiter(
+  socket: WebSocket,
+  limit = MAX_BAD_MESSAGES,
+): () => void {
   let count = 0;
   return () => {
     count++;

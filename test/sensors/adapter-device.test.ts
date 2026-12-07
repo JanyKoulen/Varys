@@ -132,7 +132,7 @@ describe("a device that joins through an adapter", () => {
   it("says what is missing, and doesn't start one that can't work", async () => {
     await adapter();
     const missing = start({});
-    await vi.waitFor(() => expect(missing.lines.join("\n")).toContain("needs token"));
+    await vi.waitFor(() => expect(missing.lines.join("\n")).toContain("needs --token"));
     missing.running.close();
 
     await adapter("newer");
@@ -144,7 +144,9 @@ describe("a device that joins through an adapter", () => {
 
     await adapter("silent");
     const silent = start({ token: "s3cret-key" });
-    await vi.waitFor(() => expect(silent.lines.join("\n")).toContain("didn't say hello"));
+    await vi.waitFor(() =>
+      expect(silent.lines.join("\n")).toContain("didn't say hello within 0.3 seconds"),
+    );
     silent.running.close();
   });
 });
