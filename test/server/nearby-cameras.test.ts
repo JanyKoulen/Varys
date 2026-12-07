@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FoundCamera } from "../../src/sensors/onvif-discovery.js";
-import { notAdded } from "../../src/server/start.js";
+import { notAdded } from "../../src/server/device-search.js";
 import { startTestServer } from "./helpers.js";
 
 const porch: FoundCamera = {

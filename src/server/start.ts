@@ -17,7 +17,7 @@ import {
   startCastSpeakers,
 } from "../sensors/cast-speakers.js";
 import { COMPUTER_AUDIO_DEVICE_ID } from "../sensors/computer-audio.js";
-import { type DeviceEntry, type DeviceTools, deviceIdFrom } from "../sensors/device-kind.js";
+import type { DeviceTools } from "../sensors/device-kind.js";
 import {
   type AddedDevice,
   type AddedDevices,
@@ -34,16 +34,16 @@ import {
   type SpeakingSignal,
 } from "../sensors/hub.js";
 import { MAC_AUDIO_DEVICE_ID } from "../sensors/mac-audio.js";
-import { cameraDeviceId } from "../sensors/network-camera.js";
-import { type FoundCamera, findOnvifCameras } from "../sensors/onvif-discovery.js";
+import type { FoundCamera } from "../sensors/onvif-discovery.js";
 import { COMPUTER_DEVICE_NAME } from "../sensors/protocol.js";
 import { OWN_AUDIO, type OwnAudioId, thisComputerDevices } from "../sensors/this-computer.js";
-import { type FoundSatellite, findWyomingSatellites } from "../sensors/wyoming-discovery.js";
+import type { FoundSatellite } from "../sensors/wyoming-discovery.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
-import { type AddedCamera, type CameraNews, cameraNews } from "./camera-addresses.js";
+import type { CameraNews } from "./camera-addresses.js";
 import { credentialsCover, loadOrCreateCertificate } from "./certificate.js";
 import { createConsoleChannel } from "./console-channel.js";
 import { loadOrCreateConsoleKey } from "./console-key.js";
+import { type NearbyDevice, startDeviceSearch } from "./device-search.js";
 import { type DeviceInfo, openDeviceStore } from "./devices.js";
 import { createHttpsServer } from "./https-server.js";
 import { lanNetwork } from "./network.js";
@@ -56,7 +56,7 @@ import {
   type Role,
 } from "./places.js";
 import { portProblem } from "./port-problem.js";
-import { type AddedSatellite, type SatelliteNews, satelliteNews } from "./satellite-addresses.js";
+import type { SatelliteNews } from "./satellite-addresses.js";
 import { createSensorChannel } from "./sensor-channel.js";
 import { localDate, openUsageLog, type UsageLog } from "./usage.js";
 import { type CallAnswerer, createWebRtcCalls } from "./webrtc.js";
@@ -66,6 +66,9 @@ import { type CallAnswerer, createWebRtcCalls } from "./webrtc.js";
 // this computer's own audio, Cast speakers, the devices config.json adds, and the places that
 // decide which device hears, sees and speaks where. `startServer` wires them together and returns
 // what the rest of Varys uses.
+
+/** What `nearby` lists, as the rest of Varys knows it. */
+export type { NearbyDevice } from "./device-search.js";
 
 export const DEFAULT_PORT = 8443;
 
@@ -231,54 +234,8 @@ export interface EventSender {
   events: readonly string[];
 }
 
-/** A device found on the network that Varys can't use until the user adds it. */
-export interface NearbyDevice {
-  /** E.g. "onvif-1a2b3c4d…", from its own id, so it stays when its address changes. */
-  id: string;
-  kind: "camera";
-  name: string;
-  model?: string;
-  address: string;
-}
-
 /** How long after a wake Varys looks again, once the Wi-Fi is back. */
 const AFTER_WAKE_MS = 15_000;
-/** How often Varys looks for cameras on the network. */
-const CAMERA_SEARCH_MS = 5 * 60_000;
-/** How often it looks while a camera config.json adds by its ONVIF id isn't working. */
-const CAMERA_LOST_SEARCH_MS = 60_000;
-
-/** The host a camera entry in config.json reaches, from its address; undefined for a program. */
-function hostOfEntry(entry: DeviceEntry): string | undefined {
-  const url = typeof entry.url === "string" ? entry.url : undefined;
-  if (url === undefined) return undefined;
-  try {
-    return new URL(url).hostname.toLowerCase();
-  } catch {
-    return undefined;
-  }
-}
-
-/** The cameras found that no camera in config.json reaches yet, to offer. */
-export function notAdded(found: readonly FoundCamera[], added: AddedDevices): NearbyDevice[] {
-  const hosts = new Set(
-    Object.values(added).flatMap((entries) => (entries ?? []).map(hostOfEntry)),
-  );
-  // One config.json knows by its ONVIF id is added, wherever it is now.
-  const ids = new Set(
-    (added.cameras ?? []).flatMap((entry) => (typeof entry.id === "string" ? [entry.id] : [])),
-  );
-  return found
-    .filter((camera) => !hosts.has(camera.address.toLowerCase()) && !ids.has(camera.id))
-    .map((camera) => ({
-      id: `onvif-${camera.id}`,
-      kind: "camera" as const,
-      name: camera.name,
-      address: camera.address,
-      model: camera.model,
-    }));
-}
-
 export async function startServer(options: StartOptions = {}): Promise<RunningServer> {
   const home = options.home ?? varysHome();
   const log = options.log ?? ((line: string) => process.stderr.write(`${line}\n`));
@@ -331,103 +288,6 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   /** The devices config.json adds, as they are now. */
   let addedList: readonly AddedDevice[] = listAddedDevices(options.addedDevices ?? {});
   let addedEntries: AddedDevices = options.addedDevices ?? {};
-  // Cameras on the network are looked for now and then, to offer those not added yet, and to
-  // follow one config.json adds to its new address.
-  let foundCameras: FoundCamera[] = [];
-  let camerasSearchedAt = Number.NEGATIVE_INFINITY;
-  /** The cameras config.json adds by an address. */
-  const addedCameras = (): AddedCamera[] =>
-    (addedEntries.cameras ?? []).flatMap((entry) =>
-      typeof entry.name === "string" && typeof entry.url === "string"
-        ? [
-            {
-              name: entry.name,
-              url: entry.url,
-              ...(typeof entry.id === "string" ? { id: entry.id } : {}),
-            },
-          ]
-        : [],
-    );
-  const cameraWorks = (name: string) => hub.status(cameraDeviceId(name))?.camera === true;
-  const lookForCameras = async () => {
-    camerasSearchedAt = Date.now();
-    const find = options.findOnvifCameras ?? (() => findOnvifCameras());
-    foundCameras = await find().catch(() => foundCameras);
-    const news = cameraNews(foundCameras, addedCameras(), cameraWorks);
-    if (news.length === 0 || options.keepCameras === undefined) return;
-    for (const each of news) {
-      if (each.moved !== undefined) {
-        log(
-          `${each.name} is at ${each.moved.to} now, not ${each.moved.from}; Varys follows it there`,
-        );
-      }
-    }
-    await options
-      .keepCameras(news)
-      .catch((error: unknown) =>
-        log(`couldn't keep what Varys learned about the cameras: ${errorMessage(error)}`),
-      );
-  };
-  // Satellites config.json adds are looked for on the network too, to follow one that moved.
-  let satellitesSearchedAt = Number.NEGATIVE_INFINITY;
-  const addedSatellites = (): AddedSatellite[] =>
-    (addedEntries.satellites ?? []).flatMap((entry) =>
-      typeof entry.name === "string" && typeof entry.address === "string"
-        ? [
-            {
-              name: entry.name,
-              address: entry.address,
-              ...(typeof entry.id === "string" ? { id: entry.id } : {}),
-            },
-          ]
-        : [],
-    );
-  const satelliteWorks = (name: string) =>
-    hub.status(deviceIdFrom("satellite", name))?.microphone === true;
-  const lookForSatellites = async () => {
-    const satellites = addedSatellites();
-    if (satellites.length === 0 || options.keepSatellites === undefined) return;
-    satellitesSearchedAt = Date.now();
-    const find = options.findWyomingSatellites ?? (() => findWyomingSatellites());
-    const found = await find().catch((): FoundSatellite[] => []);
-    const news = satelliteNews(found, satellites, satelliteWorks);
-    if (news.length === 0) return;
-    for (const each of news) {
-      if (each.moved !== undefined) {
-        log(
-          `${each.name} is at ${each.moved.to} now, not ${each.moved.from}; Varys follows it there`,
-        );
-      }
-    }
-    await options
-      .keepSatellites(news)
-      .catch((error: unknown) =>
-        log(`couldn't keep what Varys learned about the satellites: ${errorMessage(error)}`),
-      );
-  };
-  const satelliteSearch = setInterval(() => {
-    const since = Date.now() - satellitesSearchedAt;
-    const lost = addedSatellites().some(
-      (satellite) => satellite.id !== undefined && !satelliteWorks(satellite.name),
-    );
-    const again = options.cameraCheckMs ?? CAMERA_LOST_SEARCH_MS;
-    if (since >= CAMERA_SEARCH_MS || (lost && since >= again)) void lookForSatellites();
-  }, options.cameraCheckMs ?? CAMERA_LOST_SEARCH_MS);
-  satelliteSearch.unref();
-  const cameraSearch =
-    options.findCameras === false
-      ? undefined
-      : setInterval(() => {
-          const since = Date.now() - camerasSearchedAt;
-          const lost = addedCameras().some(
-            (camera) => camera.id !== undefined && !cameraWorks(camera.name),
-          );
-          const again = options.cameraCheckMs ?? CAMERA_LOST_SEARCH_MS;
-          if (since >= CAMERA_SEARCH_MS || (lost && since >= again)) {
-            void lookForCameras();
-          }
-        }, options.cameraCheckMs ?? CAMERA_LOST_SEARCH_MS);
-  cameraSearch?.unref();
   /** This computer's own microphones and speakers that are ready, by device id. */
   const localAudio = new Map<OwnAudioId, AudioPeer>();
   const nameOf = (deviceId: string) =>
@@ -438,9 +298,18 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     dlnaSpeakerList().find((speaker) => speaker.id === deviceId)?.name ??
     COMPUTER_DEVICE_NAME;
   const hub = createSensorHub({ log: (deviceId, line) => log(`${nameOf(deviceId)} ${line}`) });
-  // The first look, once the hub can say which cameras and satellites work.
-  if (cameraSearch !== undefined) void lookForCameras();
-  void lookForSatellites();
+  // Cameras and satellites are looked for, once the hub can say which ones work.
+  const search = startDeviceSearch({
+    added: () => addedEntries,
+    status: (deviceId) => hub.status(deviceId),
+    findCameras: options.findCameras,
+    findOnvifCameras: options.findOnvifCameras,
+    keepCameras: options.keepCameras,
+    findWyomingSatellites: options.findWyomingSatellites,
+    keepSatellites: options.keepSatellites,
+    checkMs: options.cameraCheckMs,
+    log,
+  });
   const sensors = createSensorChannel({
     devices,
     pairing,
@@ -719,8 +588,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     void followNetwork();
     castSpeakers.search();
     dlnaSpeakers?.search();
-    if (cameraSearch !== undefined) void lookForCameras();
-    void lookForSatellites();
+    search.search();
   };
   let afterWake: NodeJS.Timeout | undefined;
   const stopWatchingWake = (options.watchForWake ?? watchForWake)((sleptMs) => {
@@ -764,7 +632,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     },
     castSpeakers: castSpeakerList,
     dlnaSpeakers: dlnaSpeakerList,
-    nearby: () => notAdded(foundCameras, addedEntries),
+    nearby: () => search.nearby(),
     sensorStatus: (deviceId) => hub.status(deviceId),
     onDeviceEvent: (listener) =>
       hub.onEvent((deviceId, event) =>
@@ -823,9 +691,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     },
     async close() {
       stopped = true;
-      clearInterval(cameraSearch);
+      search.close();
       clearInterval(networkCheck);
-      clearInterval(satelliteSearch);
       stopWatchingWake();
       clearTimeout(afterWake);
       await new Promise<void>((resolve, reject) => {
