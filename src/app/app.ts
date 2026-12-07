@@ -1,14 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
-import {
-  agentKinds,
-  agentLabel,
-  defaultAgentId,
-  findSessionAgent,
-  noAgentId,
-} from "../agents/kinds.js";
+import { agentKinds, defaultAgentId, findSessionAgent } from "../agents/kinds.js";
 import type { InboxResult, SendToInbox } from "../agents/session-inbox.js";
-import { failureMessage } from "../chats/agent-messages.js";
 import {
   type AgentRegistry,
   type AgentStatus,
@@ -29,17 +22,10 @@ import {
   speakerName,
 } from "../conversation/conversation-log.js";
 import type { EventBus, Unsubscribe } from "../core/event-bus.js";
-import {
-  customEvent,
-  placeOf,
-  timestampNow,
-  type UserSaid,
-  type VarysEvent,
-} from "../core/events.js";
+import { customEvent, timestampNow, type UserSaid, type VarysEvent } from "../core/events.js";
 import type { VarysPaths } from "../core/paths.js";
 import type {
   Agent,
-  AgentProgress,
   AgentReply,
   AudioSink,
   AudioSource,
@@ -50,7 +36,6 @@ import type {
   TokenUsage,
 } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
-import { profileFileName, readProfile } from "../memory/profile.js";
 import { createRecentEvents, describeEvent, type RecentEvents } from "../memory/recent-events.js";
 import {
   createShelf,
@@ -60,12 +45,9 @@ import {
   taskIdPrefix,
 } from "../memory/shelf.js";
 import { recentFileName } from "../memory/workspace.js";
-import { loadRoutines } from "../routines/load.js";
 import { matchRoutines } from "../routines/match.js";
 import type { Routine } from "../routines/routine.js";
-import { createRoutineRunner, type FrameAttacher, type RoutineRun } from "../routines/runner.js";
-import { createScheduler } from "../routines/schedule.js";
-import { createScheduleBook, scheduleBookFile } from "../routines/schedule-book.js";
+import type { FrameAttacher } from "../routines/runner.js";
 import { sightSampleMs } from "../senses/sightings.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
@@ -78,21 +60,16 @@ import { createAsking } from "./asking.js";
 import { createConfigNotice } from "./config-notice.js";
 import { createMissingDevices } from "./missing-devices.js";
 import { createNewDevices, KNOWN_DEVICES_FILE } from "./new-devices.js";
+import { createRoutines } from "./routines.js";
 import { createSessionHooks } from "./session-hooks.js";
 import { createSpeaking } from "./speaking.js";
 import { createWaits } from "./waits.js";
 
 // The running Varys: the one object every part of `varys start` reaches the others through. It
-// loads the routines and sends every event to them and to the recent-events log; everything Varys
+// sends every event to the routines (routines.ts) and to the recent-events log; everything Varys
 // says goes through speaking.ts; agents' requests from the control endpoint (say, ask, approve,
 // when, look, tell) are answered here with the help of asking.ts, approvals.ts, waits.ts and
 // session-hooks.ts. start.ts builds it; nothing below this folder knows it exists.
-
-/** Told to a routine that runs while the user is already talking with Varys. */
-const alreadyTalking =
-  "The user is already talking with Varys right now and has been greeted. Don't greet or " +
-  "welcome them again: say only what is new and worth hearing, briefly, or set ok to false " +
-  "if nothing is.";
 
 /** A pause after a conversation ends, so what Varys says next isn't said over its last words. */
 const AFTER_CONVERSATION_MS = 1500;
@@ -338,8 +315,6 @@ export function createApp(parts: AppParts): App {
   });
   const shelf = createShelf({ file: shelfFile(parts.paths), now: () => now().getTime() });
   const conversation = createConversationLog(() => now().getTime());
-  /** The shelf's id for each routine's run in progress. */
-  const runIds = new Map<string, string>();
   /** Tasks Varys started that are still running, so a permission they ask for marks them. */
   const running = new Map<string, RunningTask>();
   let tasksStarted = 0;
@@ -347,10 +322,7 @@ export function createApp(parts: AppParts): App {
   const cleanups: Unsubscribe[] = [];
   /** Stops reading the agents' lists of open sessions when Varys stops. */
   const reading = new AbortController();
-  let routines: Routine[] = [];
-  let routineProblems = "";
   let unsubscribeBus: Unsubscribe | undefined;
-  let activeRun: { name: string; startedAt: number; sawTool: boolean } | undefined;
   /** Ends every question still waiting, so stopping isn't held up by one. */
 
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
@@ -445,41 +417,6 @@ export function createApp(parts: AppParts): App {
       : text;
   }
 
-  const scheduler = createScheduler({
-    publish: (tick) => parts.bus.publish(tick),
-    book: createScheduleBook({ file: scheduleBookFile(parts.paths), warn: (line) => log(line) }),
-  });
-
-  async function refreshRoutines(): Promise<void> {
-    const loaded = await loadRoutines(parts.paths.routines);
-    // With no agent of Varys's own (`agent.default: "none"`), a routine runs only when it names
-    // one; the rest would fail every time they fire.
-    const agentless =
-      parts.config.agent.default === noAgentId
-        ? loaded.routines.filter((routine) => routine.agent === undefined)
-        : [];
-    const problems = [
-      ...loaded.problems.map((problem) => `${problem.file}: ${problem.errors.join("; ")}`),
-      ...agentless.map(
-        (routine) =>
-          `${routine.name}: names no agent, and Varys starts none (agent.default is "none" in config.json); give it an \`agent:\` line to run it`,
-      ),
-    ].join("\n");
-    if (problems !== routineProblems) {
-      routineProblems = problems;
-      for (const line of problems.split("\n").filter(Boolean)) {
-        log(`routine skipped, ${line}`);
-      }
-    }
-    const before = routines.map((routine) => routine.name).join(",");
-    routines = loaded.routines.filter((routine) => !agentless.includes(routine));
-    const after = routines.map((routine) => routine.name).join(",");
-    if (before !== after) {
-      log(`routines: ${after === "" ? "none" : after.replaceAll(",", ", ")}`);
-    }
-    scheduler.update(routines);
-  }
-
   /**
    * The place the user is in, as far as Varys can tell now: where the signs of them are (the
    * computer they use, the phone in their hand, the microphone that heard them), unless the last
@@ -526,25 +463,6 @@ export function createApp(parts: AppParts): App {
     return camera;
   }
 
-  /**
-   * Where a routine's words go: where the user is, else where its event happened, else the
-   * routine's own place.
-   */
-  function whereFrom(event: VarysEvent, routine: Routine): string | undefined {
-    return nearUser(placeOf(event) ?? routine.place);
-  }
-
-  /** A step of the routine running now, timed from when it fired. */
-  function trace(moment: string): void {
-    if (activeRun === undefined) {
-      return;
-    }
-    const elapsed = ((now().getTime() - activeRun.startedAt) / 1000).toFixed(1);
-    const line = `${activeRun.name} +${elapsed}s ${moment}`;
-    if (parts.traceRoutines) log(line);
-    else record(line);
-  }
-
   const { speak, sayNow, startSpeech, stopSpeaking, saidOn, sayingOn } = createSpeaking({
     listeners: parts.listeners,
     conductor,
@@ -553,87 +471,39 @@ export function createApp(parts: AppParts): App {
     recent,
     speakerFor: placeFor,
     nameOf,
-    trace,
+    trace: (moment) => routines.trace(moment),
     log,
     traceLine,
     now: () => now().getTime(),
   });
 
-  function followProgress(routine: Routine, progress: AgentProgress): void {
-    if (activeRun?.name !== routine.name) {
-      return;
-    }
-    if (progress.type === "started") {
-      trace("agent started");
-      return;
-    }
-    const input = progress.input === undefined ? "" : `: ${progress.input}`;
-    trace(`${activeRun.sawTool ? "tool" : "first tool"} ${progress.name}${input}`);
-    activeRun.sawTool = true;
-  }
-
   /** The user is in a conversation with Varys on some device right now. */
   const talkingNow = () =>
     [...watching.keys()].some((id) => ["talking", "working"].includes(conductor.state(id)));
 
-  const runner = createRoutineRunner({
-    routines: () => routines,
-    agentFor: (name) => parts.agents[name ?? parts.config.agent.default],
-    // Spoken replies are recorded by `speak`.
-    recent: { ...recent, recordSpoken: () => {} },
-    profile: () => readProfile(join(parts.paths.memory, profileFileName)),
-    framesDir: parts.paths.frames,
+  const routines = createRoutines({
+    paths: parts.paths,
+    config: parts.config,
+    kinds,
+    agents: parts.agents,
+    bus: parts.bus,
     frames: parts.sensors.frames,
     attachFrame: parts.attachFrame,
-    onFire: (routine, event) => {
-      activeRun = { name: routine.name, startedAt: now().getTime(), sawTool: false };
-      const runId = `${routine.name}-${activeRun.startedAt}`;
-      runIds.set(routine.name, runId);
-      shelf.task(runId, routine.name, "working");
-      trace("fired");
-      if (routine.greeting !== undefined) {
-        void speak(routine.greeting, whereFrom(event, routine)).then(() =>
-          trace("greeting finished playing"),
-        );
-      }
-    },
-    onStart: (routine, agent) => log(`running ${routine.name} with ${agentLabel(agent, kinds)}…`),
-    situation: () => {
-      const room = parts.room?.() ?? "";
-      const now = room === "" ? "" : `Right now, from Varys's senses:\n${room}`;
-      return [talkingNow() ? alreadyTalking : "", now].filter((each) => each !== "").join("\n\n");
-    },
-    onProgress: followProgress,
+    room: parts.room,
+    talkingNow,
+    recent,
+    shelf,
+    conversation,
+    speak,
+    nearUser,
+    ran,
+    onLogin: parts.onLogin,
+    log,
     record,
-    explainFailure: (reply, agent) => failureMessage(reply, agent, kinds),
-    onRun: (run: RoutineRun) => {
-      const runId = runIds.get(run.routine.name);
-      if (runId !== undefined) {
-        runIds.delete(run.routine.name);
-        shelf.task(runId, run.routine.name, run.reply.ok ? "done" : "failed", run.spoken);
-      }
-      if (run.reply.ok || run.reply.error === undefined) {
-        ran(
-          run.agent,
-          run.reply,
-          `${run.routine.name} finished${run.reply.ok ? "" : " with nothing to say"}`,
-        );
-      } else {
-        log(`${run.routine.name} could not run: ${failureMessage(run.reply, run.agent, kinds)}`);
-      }
-      if (run.reply.error === "auth" || run.reply.ok) {
-        parts.onLogin?.(run.agent, run.reply.ok);
-      }
-      if (run.spoken !== "") {
-        conversation.add("varys", run.spoken);
-        void speak(run.spoken, whereFrom(run.event, run.routine));
-      }
-      trace("finished");
-      if (activeRun?.name === run.routine.name) {
-        activeRun = undefined;
-      }
-    },
+    traceRoutines: parts.traceRoutines,
+    now,
   });
+  const { runner, scheduler } = routines;
 
   async function onEvent(event: VarysEvent): Promise<void> {
     if (event.type !== "schedule_tick") {
@@ -945,14 +815,14 @@ export function createApp(parts: AppParts): App {
     stopSpeaking,
     sayingOn,
     saidOn,
-    routines: () => routines,
+    routines: () => routines.list(),
     nextRuns: () => scheduler.upcoming(),
     waitingFor: () => [
       ...new Set([
         ...waits.events(),
-        ...routines.flatMap((routine) =>
-          routine.trigger.on === "event" ? [routine.trigger.event] : [],
-        ),
+        ...routines
+          .list()
+          .flatMap((routine) => (routine.trigger.on === "event" ? [routine.trigger.event] : [])),
       ]),
     ],
     log,
@@ -999,7 +869,7 @@ export function createApp(parts: AppParts): App {
         at: timestampNow(),
         transcript: words.slice(0, 2000),
       };
-      const phrased = matchRoutines(event, routines).filter(
+      const phrased = matchRoutines(event, routines.list()).filter(
         ({ trigger }) => trigger.on === "user_said" && trigger.phrases !== undefined,
       );
       if (phrased.length === 0) return false;
@@ -1011,7 +881,7 @@ export function createApp(parts: AppParts): App {
       // Sessions from before a restart stay listed until their hooks say more.
       await shelf.load();
       agents.restore(shelf.sessions());
-      await refreshRoutines();
+      await routines.refresh();
       await refreshDevices();
       unsubscribeBus = parts.bus.subscribeAll((event) => onEvent(event));
       const stopDeviceChanges = parts.onDevicesChange?.(() => {
@@ -1022,7 +892,7 @@ export function createApp(parts: AppParts): App {
       if (stopDeviceChanges !== undefined) {
         cleanups.push(stopDeviceChanges);
       }
-      every(parts.routinePollMs ?? 5000, refreshRoutines, "loading routines");
+      every(parts.routinePollMs ?? 5000, () => routines.refresh(), "loading routines");
       every(parts.devicePollMs ?? 3000, refreshDevices, "listing devices");
       if (newDevices !== undefined) {
         every(60_000, () => newDevices.look(), "noting the devices found");
