@@ -1,3 +1,4 @@
+import type { AgentKind } from "../agents/kind.js";
 import { findSessionAgent } from "../agents/kinds.js";
 import { createSentenceSplitter } from "../voice/sentences.js";
 import { type AgentInfo, type AgentStatus, waitNote } from "./agent-registry.js";
@@ -293,26 +294,44 @@ export function handBackNote(away: boolean): string {
 /** How many other sessions the line for an agent names. */
 const maxOtherSessions = 8;
 
-/** Which sessions come first in it: the ones that need the user, then working, then done. */
-const stateOrder: Readonly<Record<string, number>> = { approval: 0, working: 1, waiting: 2 };
+/** How much a session's state is news for the user: lower comes first. */
+export function newsRank(agent: AgentStatus): number {
+  switch (agent.state) {
+    case "approval":
+      return 0;
+    case "working":
+      return 1;
+    case "waiting":
+      return 2;
+    default:
+      return 3;
+  }
+}
+
+/**
+ * The open sessions, the news first: the ones that need the user, then working, then done and
+ * waiting with an answer, then the rest; each group by when it was last active.
+ */
+export function byNews(sessions: readonly AgentStatus[]): AgentStatus[] {
+  return sessions
+    .filter((agent) => agent.state !== "ended")
+    .sort((a, b) => newsRank(a) - newsRank(b) || b.lastActive - a.lastActive);
+}
 
 /**
  * The user's other open sessions, for an agent that calls `now`: which agent each runs, in which
  * folder, and what it does, e.g. `website (Codex in /code/website) is working: fix the login.` So
  * a session knows another works in its folder, or that the user is busy with one that needs
- * them. Empty when there are none.
+ * them. Empty when there are none. `kinds` names the agents, config.json's too.
  */
-export function otherSessionsNote(sessions: readonly AgentStatus[]): string {
-  const open = sessions
-    .filter((agent) => agent.state !== "ended")
-    .sort(
-      (a, b) =>
-        (stateOrder[a.state ?? ""] ?? 3) - (stateOrder[b.state ?? ""] ?? 3) ||
-        b.lastActive - a.lastActive,
-    );
+export function otherSessionsNote(
+  sessions: readonly AgentStatus[],
+  kinds?: readonly AgentKind[],
+): string {
+  const open = byNews(sessions);
   if (open.length === 0) return "";
   const lines = open.slice(0, maxOtherSessions).map((agent) => {
-    const label = agent.harness === undefined ? undefined : findSessionAgent(agent.harness)?.label;
+    const label = findSessionAgent(agent.harness, kinds)?.label;
     const where = agent.folder === undefined ? undefined : `in ${agent.folder}`;
     // Without commas, which would read as the end of the name.
     const about = [label, where].filter((part) => part !== undefined).join(" ");

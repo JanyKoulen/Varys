@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { agentKinds } from "../../src/agents/kinds.js";
 import type { AgentStatus } from "../../src/chats/agent-registry.js";
 import { otherSessionsNote, statusLine } from "../../src/chats/switchboard-words.js";
 
@@ -34,6 +35,15 @@ describe("the user's other sessions, for an agent", () => {
     ).toBe(
       "The user's other agent sessions on this computer: api (Claude Code in /code/api) needs your permission. website (Codex in /code/website) is working: Fix the login. docs is idle.",
     );
+  });
+
+  it("names an agent config.json adds by its label", () => {
+    const aider = agentKinds({
+      aider: { command: "aider", args: [], checkArgs: [], label: "Aider" },
+    });
+    const sessions = [session({ id: "1", name: "game", state: "working", harness: "aider" })];
+    expect(otherSessionsNote(sessions, aider)).toContain("game (Aider) is working.");
+    expect(otherSessionsNote(sessions)).toContain("game is working.");
   });
 
   it("says nothing when there are none, and counts the ones past the first eight", () => {

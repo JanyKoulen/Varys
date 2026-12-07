@@ -1,6 +1,6 @@
 import type { AgentStatus } from "../chats/agent-registry.js";
 import type { Switchboard } from "../chats/switchboard.js";
-import { statusLine } from "../chats/switchboard-words.js";
+import { byNews, newsRank, statusLine } from "../chats/switchboard-words.js";
 import type { ShelfEntry } from "../memory/shelf.js";
 import {
   leadIns,
@@ -129,20 +129,6 @@ function spokenDuration(ms: number): string {
   return `${minutes} minute${minutes === 1 ? "" : "s"}`;
 }
 
-/** How much a session's state is news for the user: lower comes first. */
-function newsRank(agent: AgentStatus): number {
-  switch (agent.state) {
-    case "approval":
-      return 0;
-    case "working":
-      return 1;
-    case "waiting":
-      return 2;
-    default:
-      return 3;
-  }
-}
-
 /**
  * The user's open sessions, one sentence each, for Claude: the ones asking for approval, working
  * or waiting with an answer first, then the rest by when they were last active. Chats that are
@@ -150,12 +136,9 @@ function newsRank(agent: AgentStatus): number {
  * listed: a dozen of those lines would say nothing and push out the ones that matter.
  */
 function chatLines(sessions: readonly AgentStatus[]): { lines: string[]; quiet: number } {
-  const ordered = sessions
-    .filter((agent) => agent.state !== "ended")
-    .sort((a, b) => newsRank(a) - newsRank(b) || b.lastActive - a.lastActive);
   const lines: string[] = [];
   let quiet = 0;
-  for (const agent of ordered) {
+  for (const agent of byNews(sessions)) {
     const line = statusLine(agent, { titled: true, topic: true });
     const nothing =
       newsRank(agent) === 3 &&

@@ -792,7 +792,7 @@ async function runVarys(
         return [
           moment.describe(place, minutes === undefined ? {} : { minutes }),
           read === undefined ? "" : screenWords(read),
-          otherSessionsNote(sessions),
+          otherSessionsNote(sessions, kinds),
           waitingLine(await app.control.watches()),
         ]
           .filter((part) => part !== "")
