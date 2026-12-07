@@ -148,6 +148,11 @@ export interface SensorHub {
   status(deviceId: string): SensorStatus | undefined;
   /** Whether the device's audio call is up, so speech played there is heard. */
   calling(deviceId: string): boolean;
+  /**
+   * Whether the user touched the device since it connected and its audio call is still up: a
+   * phone in their hand, with Varys's page open.
+   */
+  inHand(deviceId: string): boolean;
   /** Whether the device plays whole lines, as a speaker Varys casts to does, not a call. */
   playsLines(deviceId: string): boolean;
   frameStats(deviceId: string): FrameStats | undefined;
@@ -187,6 +192,8 @@ interface Session {
   photos: Map<number, { resolve(photo: Photo): void; reject(error: Error): void }>;
   /** Events it may still send right away, and when it last earned one. */
   events: { left: number; at: number; dropped: boolean };
+  /** The user touched it since it connected: it is in their hand. */
+  touched?: boolean;
 }
 
 /** Compared natively: a camera's frames are large, and every one is compared with the last. */
@@ -526,6 +533,7 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
         },
         inUse() {
           if (!current()) return;
+          session.touched = true;
           const at = now();
           if (at - (lastInUse.get(deviceId) ?? Number.NEGATIVE_INFINITY) < IN_USE_EVERY_MS) return;
           lastInUse.set(deviceId, at);
@@ -565,6 +573,10 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
     calling: (deviceId) => {
       const session = sessions.get(deviceId);
       return session?.peer !== undefined || session?.player !== undefined;
+    },
+    inHand: (deviceId) => {
+      const session = sessions.get(deviceId);
+      return session?.touched === true && session.peer !== undefined;
     },
     frameStats(deviceId) {
       const session = sessions.get(deviceId);

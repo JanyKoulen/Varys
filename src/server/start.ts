@@ -88,6 +88,8 @@ export interface StartOptions {
   steady?: (place: string) => boolean;
   /** Keeps a device picked in the console for the next start. */
   savePlace?: (place: string, role: Role, ref: string | undefined) => Promise<void>;
+  /** Speakers others in the home use too, by name or id; unset means every TV. */
+  sharedSpeakers?: readonly string[];
   log?: (line: string) => void;
   /** Sets up devices' audio calls; WebRTC unless a test swaps it. */
   calls?: CallAnswerer;
@@ -443,6 +445,8 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       role === "camera" ? undefined : OWN_AUDIO.find(({ id }) => localAudio.has(id))?.id,
     status: (deviceId) => hub.status(deviceId),
     calling: (deviceId) => hub.calling(deviceId),
+    shared: options.sharedSpeakers,
+    inHand: (deviceId) => hub.inHand(deviceId),
     // A speaker Varys casts to has no echo canceller that a microphone near it knows of.
     roomSpeaker: (deviceId) => hub.playsLines(deviceId),
     frames: hub.frameSource,

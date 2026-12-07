@@ -48,6 +48,7 @@ function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
       devices: () => devices,
       status: (id) => hub.status(id),
       calling: (id) => hub.calling(id),
+      inHand: (id) => hub.inHand(id),
       roomSpeaker: (id) => hub.playsLines(id),
       frames: hub.frameSource,
       speakers: hub.audioSink,
@@ -61,6 +62,8 @@ function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
       ...more,
     });
     hub.onChange(() => created.refresh());
+    // A phone the user touches is where they are.
+    hub.onInUse((id) => created.userAt(id));
     return created;
   };
   return { hub, played, connect, attached, open, saved, logs };
@@ -556,5 +559,125 @@ describe("the speaker", () => {
     expect(places.device("home", "speaker")).toEqual(computer);
     phoneSensor.call(createFakePeer());
     expect(places.device("home", "speaker")).toEqual(phone);
+  });
+
+  it("speaks from the phone in the user's hand over the speaker config.json picks", async () => {
+    const mini = { id: "cast-mini", name: "Bedroom Mini" };
+    const { connect, open } = pool([phone, computer, mini]);
+    const phoneSensor = connect("p1", { camera: false, microphone: true });
+    connect("computer", { camera: false, microphone: false });
+    connect("cast-mini", { camera: false, microphone: false });
+    let clock = 1000;
+    const places = open(
+      { home: { devices: "all", folders: "all", speaker: "Bedroom Mini" } },
+      undefined,
+      { now: () => clock },
+    );
+    // Connected, but nobody has touched it: it may sit on a shelf.
+    expect(places.device("home", "speaker")).toEqual(mini);
+    phoneSensor.inUse();
+    expect(places.device("home", "speaker")).toEqual(phone);
+    // Long after the last touch, the phone is still in their hand while its page is open.
+    clock += whereaboutsStaleMs + 1000;
+    places.refresh();
+    expect(places.whereabouts()).toBeUndefined();
+    expect(places.device("home", "speaker")).toEqual(phone);
+    // "Talk to me through the Mini" wins over it.
+    await places.choose("speaker", "Bedroom Mini");
+    expect(places.device("home", "speaker")).toEqual(mini);
+    places.close();
+  });
+
+  it("leaves the phone once its page closes, and needs a touch again once it is back", () => {
+    const mini = { id: "cast-mini", name: "Bedroom Mini" };
+    const { connect, open } = pool([phone, computer, mini]);
+    const phoneSensor = connect("p1", { camera: false, microphone: true });
+    connect("computer", { camera: false, microphone: false });
+    connect("cast-mini", { camera: false, microphone: false });
+    let clock = 1000;
+    const places = open(
+      { home: { devices: "all", folders: "all", speaker: "Bedroom Mini" } },
+      undefined,
+      { now: () => clock },
+    );
+    phoneSensor.inUse();
+    clock += whereaboutsStaleMs + 1000;
+    places.refresh();
+    expect(places.device("home", "speaker")).toEqual(phone);
+    phoneSensor.peer.close();
+    expect(places.device("home", "speaker")).toEqual(mini);
+    // It connects again, maybe left on a shelf this time.
+    const again = connect("p1", { camera: false, microphone: true });
+    expect(places.device("home", "speaker")).toEqual(mini);
+    again.inUse();
+    clock += whereaboutsStaleMs + 1000;
+    places.refresh();
+    expect(places.device("home", "speaker")).toEqual(phone);
+    places.close();
+  });
+
+  it("speaks for the user from a shared TV only beside it, or once they pick it until they go elsewhere", async () => {
+    const tv = { id: "tv", name: "Living room TV", model: "TV" };
+    const { connect, open } = pool([tv, computer, phone]);
+    connect("tv", { camera: false, microphone: false });
+    connect("computer", { camera: false, microphone: false });
+    connect("p1", { camera: false, microphone: false });
+    let clock = 1000;
+    const places = open(
+      { home: { devices: "all", folders: "all", speaker: "Living room TV" } },
+      (role) => (role === "camera" ? undefined : "computer"),
+      { now: () => clock },
+    );
+    // config.json picks the TV, but others watch it.
+    expect(places.device("home", "speaker")).toEqual(computer);
+    // "Talk to me through the TV", said at the computer: it holds while they stay.
+    places.userAt("computer");
+    clock += 1000;
+    await places.choose("speaker", "Living room TV");
+    expect(places.device("home", "speaker")).toEqual(tv);
+    clock += 1000;
+    places.userAt("computer");
+    expect(places.device("home", "speaker")).toEqual(tv);
+    // They go elsewhere: the TV is no longer theirs, even after they leave there too.
+    clock += 1000;
+    places.userAt("p1");
+    expect(places.device("home", "speaker")).toEqual(phone);
+    clock += whereaboutsStaleMs + 1000;
+    places.refresh();
+    expect(places.device("home", "speaker")).toEqual(computer);
+    places.close();
+  });
+
+  it("uses a shared speaker when no other is on, and a TV the user says is theirs", () => {
+    const tv = { id: "tv", name: "Living room TV", model: "TV" };
+    const { connect, open } = pool([tv, computer]);
+    connect("tv", { camera: false, microphone: false });
+    const alone = open();
+    expect(alone.device("home", "speaker")).toEqual(tv);
+    alone.close();
+    connect("computer", { camera: false, microphone: false });
+    const config = { home: { devices: "all" as const, folders: "all" as const, speaker: "tv" } };
+    const shared = open(config);
+    expect(shared.device("home", "speaker")).toEqual(computer);
+    shared.close();
+    const theirs = open(config, undefined, { shared: [] });
+    expect(theirs.device("home", "speaker")).toEqual(tv);
+    theirs.close();
+  });
+
+  it("keeps a shared speaker shared once it is known by its id", () => {
+    const den = { id: "cast-abc", name: "Den speaker", namedByDevice: true };
+    const { connect, open } = pool([den, computer]);
+    connect("cast-abc", { camera: false, microphone: false });
+    connect("computer", { camera: false, microphone: false });
+    const places = open(
+      { home: { devices: "all", folders: "all", speaker: "cast-abc" } },
+      undefined,
+      { shared: ["Old den name"] },
+    );
+    expect(places.device("home", "speaker")).toEqual(den);
+    places.keepById("cast-abc", ["Old den name"]);
+    expect(places.device("home", "speaker")).toEqual(computer);
+    places.close();
   });
 });

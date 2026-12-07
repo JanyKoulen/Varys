@@ -192,6 +192,11 @@ const fileSchema = z
   .object({
     agent: agentSchema.prefault({}),
     places: placesConfigSchema,
+    /**
+     * Speakers others in the home use too, such as the family's TV, by name or id: Varys speaks
+     * there only when the user is beside one or picks it. Unset means every TV; [] means none.
+     */
+    sharedSpeakers: z.array(deviceRef).optional(),
     conversation: conversationConfigSchema.prefault({}),
     /**
      * On a Mac, Varys hears and speaks through the Mac's own microphone and speaker, with its
@@ -275,6 +280,8 @@ export type SoundsConfig = z.infer<typeof soundsConfigSchema>;
 export interface AppConfig {
   agent: AgentConfig;
   places: Record<string, PlaceSettings>;
+  /** Speakers others use too, by name or id; undefined means every TV. */
+  sharedSpeakers: string[] | undefined;
   conversation: ConversationConfig;
   macAudio: boolean;
   /** Undefined when it is turned off. */
@@ -349,6 +356,7 @@ export function parseAppConfig(raw: unknown): AppConfig {
       ),
     },
     places: result.data.places,
+    sharedSpeakers: result.data.sharedSpeakers,
     conversation: result.data.conversation,
     macAudio: result.data.macAudio,
     computerAudio:
@@ -603,6 +611,13 @@ export function keepCastSpeaker(path: string, news: CastSpeakerNews): Promise<vo
           return [id, next];
         }),
       );
+    }
+    if (Array.isArray(root.sharedSpeakers)) {
+      root.sharedSpeakers = root.sharedSpeakers.map((ref: unknown) => {
+        if (!named(ref)) return ref;
+        changed = true;
+        return news.deviceId;
+      });
     }
     if (!changed) return undefined;
     try {

@@ -14,17 +14,24 @@ import { createWhereabouts, whereaboutsStaleMs } from "./whereabouts.js";
 //
 // 1. For the speaker, the one beside the user, once they moved there after the speaker was last
 //    picked (see whereabouts.ts for where the user is).
-// 2. The device picked for the role, unless it is a speaker playing something else now.
-// 3. The picked device even so, when no other may take its place.
-// 4. For the microphone, the one that heard the user best, where a place with nothing picked
+// 2. For the speaker, the one the user picked since Varys started, unless it plays something
+//    else now.
+// 3. For the speaker, a phone in the user's hand: one they touched since it connected.
+// 4. The device picked for the role, unless it is a speaker playing something else now.
+// 5. The picked device even so, when no other may take its place.
+// 6. For the microphone, the one that heard the user best, where a place with nothing picked
 //    compares several (see place-microphones.ts).
-// 5. The device preferred for the role, such as this computer's own microphone and speaker.
-// 6. For the speaker, the device the place hears through, so Varys answers where it was spoken to.
-// 7. The device the role uses now, so it doesn't flip between two.
-// 8. The first free device, then the first even if it is busy.
+// 7. The device preferred for the role, such as this computer's own microphone and speaker.
+// 8. For the speaker, the device the place hears through, so Varys answers where it was spoken to.
+// 9. The device the role uses now, so it doesn't flip between two.
+// 10. The first free device, then the first even if it is busy.
 //
-// From 4 on, never a device used only when the user picks it, such as a speaker Varys found on
+// From 6 on, never a device used only when the user picks it, such as a speaker Varys found on
 // the network by itself.
+//
+// A speaker others use too, such as the family's TV, speaks for the user only beside them, or
+// once they pick it and until they go elsewhere: from 3 on, it isn't used even when config.json
+// picks it, unless no other speaker is on at all.
 
 /** What a device does for a place: hears (microphone), sees (camera) or speaks (speaker). */
 export const roles = ["microphone", "camera", "speaker"] as const;
@@ -63,6 +70,16 @@ export interface PoolDevice {
   found?: boolean;
   /** What it is, when it says: "TV", "Google Home Mini". */
   model?: string;
+}
+
+/** Whether a device is a speaker others use too: one `shared` names, else a TV. */
+export function isShared(
+  device: PoolDevice,
+  shared: readonly string[] | undefined,
+  all: readonly PoolDevice[],
+): boolean {
+  if (shared === undefined) return device.model === "TV";
+  return shared.some((ref) => matchDevice(ref, all).some(({ id }) => id === device.id));
 }
 
 export interface PlaceState {
@@ -156,6 +173,16 @@ export interface PlacesOptions {
    * speaker found on the network that config.json doesn't list.
    */
   pickedOnly?: (deviceId: string) => boolean;
+  /**
+   * Speakers others in the home use too, such as the family's TV, by name or id: Varys speaks
+   * there only beside the user, or once they pick one. Unset means every TV.
+   */
+  shared?: readonly string[];
+  /**
+   * Whether the device is in the user's hand: a phone they touched since it connected, whose
+   * audio call is still up. It speaks for them over the speaker config.json picks.
+   */
+  inHand?: (deviceId: string) => boolean;
   /**
    * Whether a speaker plays something for someone else now that Varys's voice would stop, e.g.
    * music cast to a Google Home. The place speaks elsewhere while it is, if it can.
@@ -312,6 +339,8 @@ export function createPlaces(options: PlacesOptions): Places {
    * where they are next seen.
    */
   const pickedAt = new Map<string, { at: number; deviceId?: string }>();
+  /** Speakers others use too, by name or id; unset means every TV. */
+  let sharedRefs = options.shared === undefined ? undefined : [...options.shared];
   /** Looks again once where the user is goes stale. */
   let staleTimer: NodeJS.Timeout | undefined;
 
@@ -366,34 +395,58 @@ export function createPlaces(options: PlacesOptions): Places {
     const own = members(place);
     const able = role === "speaker" ? speakers(own) : own.filter((device) => capable(device, role));
     const busy = (device: PoolDevice) => role === "speaker" && options.busy?.(device.id) === true;
+    const all = options.devices();
+    const shared = (device: PoolDevice) => role === "speaker" && isShared(device, sharedRefs, all);
     const unpicked = (device: PoolDevice) => options.pickedOnly?.(device.id) !== true;
     const free = able.filter((device) => !busy(device));
     /** The free devices Varys may use by its own choice. */
-    const auto = free.filter(unpicked);
+    const auto = free.filter((device) => unpicked(device) && !shared(device));
     const byId = (id: string | undefined) => auto.find((device) => device.id === id);
     const ref = settings.get(place)?.[role];
-    const chosen =
+    const found =
       ref === undefined
         ? undefined
         : matchDevice(ref, own, role).find((device) => able.includes(device));
+    /** Picked since Varys started, rather than kept in config.json from before. */
+    const pickedNow = role === "speaker" && pickedAt.has(place);
+    // A shared speaker config.json kept from before isn't the user's own.
+    const chosen = found !== undefined && shared(found) && !pickedNow ? undefined : found;
+    const inHand =
+      role === "speaker" ? auto.find((device) => options.inHand?.(device.id) === true) : undefined;
     return (
       // 1. Beside the user.
       (role === "speaker" ? besideUser(place, free) : undefined) ??
-      // 2. Picked.
+      // 2. Picked since Varys started.
+      (pickedNow && chosen !== undefined && !busy(chosen) ? chosen : undefined) ??
+      // 3. In the user's hand.
+      inHand ??
+      // 4. Picked.
       (chosen !== undefined && !busy(chosen) ? chosen : undefined) ??
-      // 3. Every speaker is busy: better heard over the music than not at all.
+      // 5. Every speaker is busy: better heard over the music than not at all.
       (auto.length === 0 ? chosen : undefined) ??
-      // 4. Heard the user best.
+      // 6. Heard the user best.
       (role === "microphone" ? byId(microphones.best(place)) : undefined) ??
-      // 5. Preferred.
+      // 7. Preferred.
       byId(options.preferred?.(role)) ??
-      // 6. Where Varys was spoken to.
+      // 8. Where Varys was spoken to.
       (role === "speaker" ? byId(hears?.id) : undefined) ??
-      // 7. In use.
+      // 9. In use.
       byId(using.get(place)?.[role]?.id) ??
-      // 8. The first free one, then the first.
+      // 10. The first free one, then the first.
       auto[0] ??
       able.find(unpicked)
+    );
+  };
+
+  /** Whether the place's picked speaker is one others use too. */
+  const sharedChosen = (place: string): boolean => {
+    const ref = settings.get(place)?.speaker;
+    const all = options.devices();
+    return (
+      ref !== undefined &&
+      matchDevice(ref, members(place), "speaker").some((device) =>
+        isShared(device, sharedRefs, all),
+      )
     );
   };
 
@@ -467,6 +520,10 @@ export function createPlaces(options: PlacesOptions): Places {
     if (here.since === before?.since && here.deviceId === before.deviceId) return;
     // A pick made while Varys didn't know where the user was was made where they are now.
     for (const picked of pickedAt.values()) picked.deviceId ??= here.deviceId;
+    // A shared speaker they picked speaks for them until they go elsewhere.
+    for (const [place, picked] of pickedAt) {
+      if (picked.deviceId !== here.deviceId && sharedChosen(place)) pickedAt.delete(place);
+    }
     if (here.deviceId !== before?.deviceId) {
       const device = options.devices().find(({ id }) => id === here.deviceId);
       log(`the user is at ${device?.name ?? here.deviceId}`);
@@ -558,6 +615,7 @@ export function createPlaces(options: PlacesOptions): Places {
           config.devices = config.devices.map((ref) => (named(ref) ? deviceId : ref));
         }
       }
+      sharedRefs = sharedRefs?.map((ref) => (named(ref) ? deviceId : ref));
       refresh();
     },
     userAt,

@@ -222,6 +222,7 @@ async function runVarys(
     secureConsole: await consoleOverHttps(paths.home),
     port: options.port,
     places: config.places,
+    sharedSpeakers: config.sharedSpeakers,
     savePlace: (place, role, device) => savePlaceChoice(paths.config, place, role, device),
     log: (line) => print(`  server: ${line}`),
     addedDevices: config.addedDevices,

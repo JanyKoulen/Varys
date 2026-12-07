@@ -84,6 +84,7 @@ describe("places in config.json", () => {
       file,
       JSON.stringify({
         castSpeakers: [{ name: "TV speaker" }, { name: "Den", address: "192.168.1.30" }],
+        sharedSpeakers: ["TV speaker", "Den"],
         places: {
           home: { devices: "all", folders: "all", speaker: "tv speaker" },
           garage: {
@@ -108,6 +109,7 @@ describe("places in config.json", () => {
         { name: "TV speaker", id: "0f1e2d" },
         { name: "Den", address: "192.168.1.30" },
       ],
+      sharedSpeakers: ["cast-0f1e2d", "Den"],
       places: {
         home: { devices: "all", folders: "all", speaker: "cast-0f1e2d" },
         garage: {

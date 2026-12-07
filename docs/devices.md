@@ -121,7 +121,7 @@ When the user uses the device itself, such as touching its screen, it may say so
 { "type": "in-use" }
 ```
 
-Varys then counts the user as being at the device: its speaker speaks for the place, even over one the user picked earlier, until the user moves elsewhere or a few minutes pass without a sign of them. Varys hears it at most every two seconds.
+Varys then counts the user as being at the device: its speaker speaks for the place, even over one the user picked earlier, until the user moves elsewhere or a few minutes pass without a sign of them. Varys hears it at most every two seconds. Once the user has touched a device with an audio call, it is in their hand, like a phone: while the call stays up, it speaks for the place even after those minutes, over the speaker `config.json` picks, though not over one the user picks while Varys runs.
 
 ## 7. Microphone and speaker
 
@@ -311,6 +311,12 @@ A speaker listed under `castSpeakers` in `config.json` is one Varys may also spe
 - `address` is for a speaker that can't be found by name, for example on another part of the network.
 
 A place keeps the speaker picked for it by the speaker's device id (`cast-` and its Cast id), not its name, for the same reason. A pick or a place's `devices` that named the speaker by name is changed to its id the first time Varys finds it.
+
+A speaker others in the home use too, such as the family's TV, speaks for you only when you are beside it, or once you pick it ("talk to me through the TV") and until you go elsewhere; it isn't used just because `config.json` picks it, unless no other speaker is on. Every TV counts as one until `sharedSpeakers` in `config.json` lists them by name or id; `[]` means none:
+
+```json
+"sharedSpeakers": ["Living Room TV", "Kitchen display"]
+```
 
 When a speaker stops answering, for example because the computer moved to a phone's hotspot, it stops being a device: the place speaks through its other speaker until Varys finds it again, which it checks every minute.
 
