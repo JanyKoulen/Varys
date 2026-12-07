@@ -12,14 +12,7 @@ import {
   loginAdvice,
   noAgentId,
 } from "../agents/kinds.js";
-import {
-  accessibilityAdvice,
-  accessibilitySettings,
-  appRunningVarys,
-  checkPermission,
-  hasAccessibility,
-  switchAdvice,
-} from "../agents/mac-access.js";
+import { accessibilityAdvice, appRunningVarys, hasAccessibility } from "../agents/mac-access.js";
 import { createRunQueue } from "../agents/run-queue.js";
 import { createCensus } from "../chats/census.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
@@ -50,11 +43,7 @@ import { createSightJudge } from "../senses/sight-judge.js";
 import { waitingLine } from "../senses/watches.js";
 import { startComputerAudio } from "../sensors/computer-audio.js";
 import { startMacAudio } from "../sensors/mac-audio.js";
-import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
-import { createScreen } from "../sensors/screen.js";
-import { createScreenContext, screenWords } from "../sensors/screen-context.js";
-import { createScreenControl, ScreenError } from "../sensors/screen-control.js";
-import { computerScreenHands } from "../sensors/screen-hands.js";
+import { screenWords } from "../sensors/screen-context.js";
 import { thisComputerDevices } from "../sensors/this-computer.js";
 import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
@@ -89,9 +78,9 @@ import { closingTone } from "../voice/chime.js";
 import { spokenLanguage } from "../voice/config.js";
 import { followAddedDevices } from "./added-devices.js";
 import { type App, createApp, type Device } from "./app.js";
-import { watchComputerUse } from "./at-computer.js";
 import { agentsNeedingLogin, recordLogin } from "./login-state.js";
 import { repairModels } from "./repair-models.js";
+import { startComputerScreen } from "./screen.js";
 import { startSight } from "./sight.js";
 import { startSounds } from "./sounds.js";
 import { noSenses, startBanner } from "./start-banner.js";
@@ -100,8 +89,9 @@ import { startVoice } from "./voice.js";
 
 // What `varys start` does, and the best file to read to see how Varys fits together. It reads
 // config.json and starts the server (devices and places), the agents, sight (sight.ts), sounds
-// (sounds.ts) and the voice (voice.ts), builds the running app from them (`createApp`), opens the
-// control endpoint the command line and the MCP server use, and runs until it is stopped.
+// (sounds.ts), the screen (screen.ts) and the voice (voice.ts), builds the running app from them
+// (`createApp`), opens the control endpoint the command line and the MCP server use, and runs
+// until it is stopped.
 
 export interface StartOptions {
   port?: number;
@@ -354,17 +344,6 @@ async function runVarys(
   const status = noSenses();
   /** When Varys last heard the user and stayed quiet, and why, for the terminal view. */
   let stayedQuiet: { at: number; why: string } | undefined;
-  const screen = createScreen();
-  // What the screen shows the user, read as a conversation starts listening, so the turn knows
-  // what "this" is without waiting for it.
-  const onScreen = createScreenContext({
-    focus: () => screen.focus(),
-    idleMs: () => screen.idleMs(),
-  });
-  conductor.onChange((deviceId, state) => {
-    app?.trace(`${app.nameOf(deviceId)} is ${state}`);
-    if (state === "talking") onScreen.refresh();
-  });
 
   const vision = asConfigError(() => parseVisionConfig((raw as { vision?: unknown }).vision ?? {}));
   /** Lessons that learn the user's voice and face on purpose; made once the app is. */
@@ -409,6 +388,21 @@ async function runVarys(
     listeners.push(hearing.listener);
     status.hears.push(...hearing.hears);
   }
+
+  // This computer's screen: what it shows, Varys's hands on it, and the keyboard and mouse.
+  const screen = startComputerScreen({
+    binDir: join(paths.home, "bin"),
+    env,
+    places: server.places,
+    facing: (place, at) => sight.faces()?.watching(place, at),
+    log: (line) => app?.log(line),
+  });
+  defer("the screen helper", () => screen.close());
+  conductor.onChange((deviceId, state) => {
+    app?.trace(`${app.nameOf(deviceId)} is ${state}`);
+    // What the screen shows is read as a conversation starts listening.
+    if (state === "talking") screen.context.refresh();
+  });
 
   // The language the user speaks with Varys: answers and the live voice use it too.
   const language = spokenLanguage(raw)?.name;
@@ -456,7 +450,7 @@ async function runVarys(
     profile: () => readProfile(join(paths.memory, profileFileName)),
     places: server.places,
     room: () => room(),
-    screen: () => onScreen.read(),
+    screen: () => screen.context.read(),
     placeFolders: () =>
       Object.values(config.places).flatMap((place) =>
         place.folders === "all" ? [] : place.folders,
@@ -465,11 +459,6 @@ async function runVarys(
   // The agent kept warm for conversations would outlive Varys, and keep it from exiting.
   defer("the conversations' agents", () => tasks.close());
 
-  // Varys's hands on this computer's screen, for agents doing what the user asks out loud.
-  const screenControl = createScreenControl(
-    computerScreenHands({ binDir: join(paths.home, "bin"), log: (line) => app?.log(line) }),
-  );
-  defer("the screen helper", () => screenControl.close());
   const voice = await startVoice({
     raw,
     env,
@@ -495,7 +484,7 @@ async function runVarys(
     print,
     warn,
     trace: (line) => traceFile.write(line),
-    actedSince: (since) => screenControl.movedSince(since),
+    actedSince: (since) => screen.hands.movedSince(since),
   });
   const { textToSpeech, answers, yourVoice, voiceOff, tape } = voice;
   if (tape !== undefined) defer("the tape", () => tape.close());
@@ -537,16 +526,6 @@ async function runVarys(
   const listPlaces = async (): Promise<Device[]> =>
     server.places.list().map(({ id, name }) => ({ id, name }));
 
-  // The keyboard and mouse in use say the user is at the computer, so it speaks while they are.
-  defer(
-    "watching the keyboard and mouse",
-    watchComputerUse({
-      idleMs: () => screen.idleMs(),
-      userAt: (deviceId, at) => server.places.userAt(deviceId, at),
-      // Varys's own moves on the screen are input too.
-      ownUse: (at) => screenControl.ownInput(at),
-    }),
-  );
   // Varys General judges when the user hears what a chat says unasked, with a run of its own
   // so it never waits behind a conversation or a routine.
   const judgeAgent =
@@ -625,19 +604,7 @@ async function runVarys(
     },
     configMistake: mistake,
     voiceProblem: voice.problem,
-    screenSignals: async (agent) => {
-      // The computer's own camera faces its user; a phone's elsewhere in the room doesn't.
-      const atScreen = server.places
-        .list()
-        .find((place) => place.using.camera?.id === COMPUTER_DEVICE_ID)?.id;
-      const [inFront, idleMs] = await Promise.all([
-        agent.harnessPid === undefined ? undefined : screen.inFront(agent.harnessPid),
-        screen.idleMs(),
-      ]);
-      const camera =
-        atScreen === undefined ? undefined : sight.faces()?.watching(atScreen, Date.now());
-      return { inFront, camera, idleMs };
-    },
+    screenSignals: (agent) => screen.signals(agent),
     onDevicesChange: (listener) => server.devices.onChange(listener),
     activity: (text, detail) => server.activity.add(text, detail),
     usage: (agent, tokens) => server.usage.record(agent, tokens),
@@ -749,16 +716,7 @@ async function runVarys(
       ? {}
       : { hearing: (place: string) => (soundsReady() ? heard.hearing(place) : undefined) }),
     sensed: (since, place) => moment.sensed(since, place),
-    screen: {
-      capture: () => screen.capture(),
-      frontApp: () => screen.frontApp(),
-      idleMs: () => screen.idleMs(),
-      // Without the switch, macOS gives a picture of the desktop alone, or none.
-      refusal: async () =>
-        (await checkPermission("screen")) === false
-          ? `Varys isn't allowed to see the screen: ${switchAdvice(appRunningVarys(), "Screen & System Audio Recording")}, then quit that app and open it again.`
-          : undefined,
-    },
+    screen: screen.watched,
   });
   watcher = observer;
   server.setLive(() => view.live());
@@ -776,7 +734,7 @@ async function runVarys(
       view: () => view.snapshot(),
       now: async ({ place, minutes, caller }) => {
         // The screen and the sessions belong to no place: they come with the picture of every place.
-        const read = place === undefined ? await onScreen.readNow() : undefined;
+        const read = place === undefined ? await screen.context.readNow() : undefined;
         const sessions =
           place === undefined
             ? (await app.control.agents()).filter((agent) => agent.id !== caller)
@@ -811,18 +769,7 @@ async function runVarys(
           : tape.handOff((project, request, sameChat, name) =>
               tasks.handOff(project, request, sameChat, name),
             ),
-      screen: async (steps) => {
-        try {
-          return await screenControl.run(steps);
-        } catch (error) {
-          if (error instanceof ScreenError && error.code === "untrusted") {
-            throw new Error(
-              `macOS doesn't let Varys act on the screen yet: ${accessibilityAdvice(appRunningVarys(env))}. Open that page for the user with \`open "${accessibilitySettings}"\` and tell them in one line.`,
-            );
-          }
-          throw error;
-        }
-      },
+      screen: (steps) => screen.run(steps),
       openChat: async (request) => {
         const opened = await openNewChat(request, paths.agent);
         app?.log(
@@ -874,7 +821,7 @@ async function runVarys(
   // answered by an agent that is already running and knows the day so far.
   if (talks) tasks.warm();
   // So the first "scroll down" doesn't wait for the Mac's screen helper to be built.
-  if (talks) void screenControl.prepare();
+  if (talks) void screen.hands.prepare();
 
   const accessible = await hasAccessibility();
   const version = await versionCheck;
