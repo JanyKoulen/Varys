@@ -3,6 +3,7 @@ import type { FrameStats, SensorStatus, SpeakingSignal } from "../sensors/hub.js
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { isOwnAudio, isThisComputer } from "../sensors/this-computer.js";
 import { createPlaceMicrophones } from "./place-microphones.js";
+import { placeRoutes } from "./place-routes.js";
 import { createWhereabouts, whereaboutsStaleMs } from "./whereabouts.js";
 
 // Places: which device hears, sees and speaks where. Every device belongs to a place ("home"
@@ -478,8 +479,22 @@ export function createPlaces(options: PlacesOptions): Places {
   const roleDevice = (id: string, role: Role): string | undefined =>
     settings.has(id) ? using.get(id)?.[role]?.id : id;
 
-  const missing = (id: string, role: Role) =>
-    new Error(settings.size > 1 ? `No ${role} is on in ${id}.` : `No ${role} is on.`);
+  const routes = placeRoutes({
+    device: roleDevice,
+    missing: (id, role) =>
+      new Error(settings.size > 1 ? `No ${role} is on in ${id}.` : `No ${role} is on.`),
+    *placesSpeakingOn(deviceId) {
+      for (const [place, roleDevices] of using) {
+        const speaker = roleDevices.speaker?.id;
+        if (speaker !== undefined && speaker === deviceId) yield place;
+      }
+    },
+    playingElsewhere: (id) => (settings.has(id) ? busyChosen(id)?.id : undefined),
+    frames: options.frames,
+    speakers: options.speakers,
+    speaking: options.speaking,
+    frameStats: (deviceId) => options.frameStats(deviceId),
+  });
 
   const choose = async (role: Role, ref: string | undefined, place?: string): Promise<Choice> => {
     // Connected or not: a device that can take the role at all, as far as Varys knows now.
@@ -565,64 +580,12 @@ export function createPlaces(options: PlacesOptions): Places {
         members(place).some((device) => device.id === id),
       );
     },
-    frames: {
-      async latestFrame(id) {
-        const camera = roleDevice(id, "camera");
-        if (camera === undefined) throw missing(id, "camera");
-        return options.frames.latestFrame(camera);
-      },
-      async takePhoto(id) {
-        const camera = roleDevice(id, "camera");
-        if (camera === undefined) throw missing(id, "camera");
-        return options.frames.takePhoto?.(camera);
-      },
-    },
-    speakers: {
-      async play(id, audio, signal) {
-        const speaker = roleDevice(id, "speaker");
-        if (speaker === undefined) throw missing(id, "speaker");
-        return options.speakers.play(speaker, audio, signal);
-      },
-      playsLines(id) {
-        const speaker = roleDevice(id, "speaker");
-        return speaker !== undefined && options.speakers.playsLines?.(speaker) === true;
-      },
-    },
+    ...routes,
     microphones: {
       onAudio(id, handler) {
         if (!settings.has(id)) return options.microphones.onAudio(id, handler);
         return microphones.listen(id, handler);
       },
-    },
-    speaking: {
-      isSpeaking(id) {
-        const speaker = roleDevice(id, "speaker");
-        return speaker !== undefined && options.speaking.isSpeaking(speaker);
-      },
-      duck(id, ducked) {
-        const speaker = roleDevice(id, "speaker");
-        if (speaker !== undefined) options.speaking.duck(speaker, ducked);
-      },
-      quieter(id, on) {
-        const speaker = roleDevice(id, "speaker");
-        if (speaker !== undefined) options.speaking.quieter(speaker, on);
-        // The music on the place's own speaker, while Varys speaks elsewhere, goes down too.
-        const playing = settings.has(id) ? busyChosen(id) : undefined;
-        if (playing !== undefined) options.speaking.quieter(playing.id, on);
-      },
-      onSpeaking(handler) {
-        return options.speaking.onSpeaking((deviceId, speaking) => {
-          handler(deviceId, speaking);
-          for (const [place, roleDevices] of using) {
-            const speaker = roleDevices.speaker?.id;
-            if (speaker !== undefined && speaker === deviceId) handler(place, speaking);
-          }
-        });
-      },
-    },
-    frameStats(id) {
-      const camera = roleDevice(id, "camera");
-      return camera === undefined ? undefined : options.frameStats(camera);
     },
     refresh,
     onChange(listener) {
