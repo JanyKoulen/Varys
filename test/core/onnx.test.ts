@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadOnnxModel } from "../../src/vision/onnx.js";
-import { tinyOnnxModel } from "./fixtures.js";
+import { loadOnnxModel } from "../../src/core/onnx.js";
+import { tinyOnnxModel } from "../vision/fixtures.js";
 
 describe("loadOnnxModel", () => {
   it("runs a model with the native runtime", async () => {

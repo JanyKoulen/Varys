@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MessageChannel } from "node:worker_threads";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FloatTensor, ModelRunner } from "../../src/core/onnx.js";
 import { parseVisionConfig } from "../../src/vision/config.js";
 import {
   createThreadDetector,
@@ -15,7 +16,6 @@ import { type DetectorPort, serveDetector } from "../../src/vision/detector-host
 import type { FaceModels } from "../../src/vision/faces.js";
 import { encodeJpeg } from "../../src/vision/image.js";
 import { models } from "../../src/vision/models.js";
-import type { FloatTensor, ModelRunner } from "../../src/vision/onnx.js";
 import { gradientImage, solidImage } from "./fixtures.js";
 
 function fakeRunner(personLogit: number, catLogit = -10) {

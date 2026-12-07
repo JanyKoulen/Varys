@@ -20,7 +20,7 @@ export async function loadOnnxModel(
   model: string | Uint8Array,
   options: OnnxOptions = {},
 ): Promise<ModelRunner> {
-  // Loaded lazily so importing the vision module never pulls in the native runtime.
+  // Loaded lazily so importing a module that may run a model never pulls in the native runtime.
   const ort = await import("onnxruntime-node");
   const sessionOptions: InferenceSession.SessionOptions = {
     executionProviders: ["cpu"],

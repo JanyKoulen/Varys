@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { FloatTensor, ModelRunner } from "../../src/core/onnx.js";
 import {
   alignFace,
   decodeFaces,
@@ -11,7 +12,6 @@ import {
   similarityTransform,
   toFaceDetectorInput,
 } from "../../src/vision/faces.js";
-import type { FloatTensor, ModelRunner } from "../../src/vision/onnx.js";
 import { gradientImage, solidImage } from "./fixtures.js";
 
 const strides = [8, 16, 32] as const;

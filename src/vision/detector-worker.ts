@@ -1,6 +1,6 @@
 import { parentPort, workerData } from "node:worker_threads";
+import { loadOnnxModel } from "../core/onnx.js";
 import { type DetectorPort, serveDetector } from "./detector-host.js";
-import { loadOnnxModel } from "./onnx.js";
 
 // The thread the person check runs in; see detector-host.ts.
 const { model, threads, faces } = workerData as {

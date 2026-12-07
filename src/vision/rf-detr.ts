@@ -1,7 +1,7 @@
 import { objectNames } from "../core/objects.js";
+import type { FloatTensor } from "../core/onnx.js";
 import type { SeenObject } from "../core/providers.js";
 import { type RgbImage, resizeRgb } from "./image.js";
-import type { FloatTensor } from "./onnx.js";
 
 // RF-DETR as exported by onnx-community: a 384x384 RGB input scaled to 0..1 with
 // ImageNet mean/std, and 300 queries each with a box and 91 COCO class logits.

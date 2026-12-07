@@ -1,10 +1,10 @@
+import type { ModelRunner } from "../core/onnx.js";
 import type { SeenFace, SeenObject } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
 import { type FaceModels, seeFaces } from "./faces.js";
 import { decodeJpeg } from "./image.js";
 import { brightness } from "./lights.js";
 import { type GreyCells, greyCells, moved } from "./motion.js";
-import type { ModelRunner } from "./onnx.js";
 import { objectReportScore, personScore, seenObjects, toModelInput } from "./rf-detr.js";
 
 // The person check runs in its own thread: decoding a frame, preparing it and running the

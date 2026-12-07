@@ -1,6 +1,6 @@
+import type { FloatTensor, ModelRunner } from "../core/onnx.js";
 import type { SeenFace } from "../core/providers.js";
 import { type RgbImage, resizeRgb } from "./image.js";
-import type { FloatTensor, ModelRunner } from "./onnx.js";
 
 // Faces in a camera frame, and who they are. Two small models from the OpenCV model zoo:
 // YuNet finds faces with five landmarks each (eyes, nose tip, mouth corners), and SFace turns
