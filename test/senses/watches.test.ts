@@ -209,12 +209,34 @@ describe("watches", () => {
     expect(seenEventName("a package by the front door")).toBe("seen_package_by_front_door");
     expect(seenEventName("The garage door is OPEN!")).toBe("seen_garage_door_open");
     expect(seenEventName("ett paket vid dörren")).toBe("seen_ett_paket_vid_dorren");
-    expect(seenEventName("🚲")).toBe("seen");
+    expect(seenEventName("🚲")).toMatch(/^seen_[0-9a-f]{6}$/);
     const long = seenEventName(
       "the bikes are back in the yard, both of them, leaning on the fence",
     );
     expect(long.length).toBeLessThanOrEqual(64);
     expect(watchEventProblem(long)).toBeUndefined();
+  });
+
+  it("names waits to see things in other scripts apart, and the same words alike", () => {
+    const parcel = seenEventName("посылка у двери");
+    const cat = seenEventName("猫がテーブルに");
+    expect(parcel).toMatch(/^seen_[0-9a-f]{6}$/);
+    expect(cat).toMatch(/^seen_[0-9a-f]{6}$/);
+    expect(parcel).not.toBe(cat);
+    expect(seenEventName("Посылка у  двери")).toBe(parcel);
+    expect(seenEventName("红色 car")).not.toBe(seenEventName("蓝色 car"));
+    expect(seenEventName("红色 car")).toMatch(/^seen_car_[0-9a-f]{6}$/);
+    const long = seenEventName(`${"bicycle ".repeat(12)}自行车`);
+    expect(long.length).toBeLessThanOrEqual(64);
+    for (const name of [parcel, cat, long]) expect(watchEventProblem(name)).toBeUndefined();
+  });
+
+  it("keeps two waits that differ only in what they look for", () => {
+    const { watches } = harness();
+    const ask = (see: string) =>
+      watches.add({ event: "seen", see, place: "hall", say: "Look.", by: "x", withinMs: 60_000 });
+    expect(ask("a cat").id).not.toBe(ask("a dog").id);
+    expect(watches.list()).toHaveLength(2);
   });
 
   it("says what a wait looks for, and tells the session what Varys saw", () => {

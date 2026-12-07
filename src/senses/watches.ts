@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { clockTime } from "../core/clock.js";
 import { customEventNameProblem, happenedIn, type VarysEvent } from "../core/events.js";
 
@@ -77,22 +77,28 @@ const fillerWords = new Set(["a", "an", "the", "some", "is", "are"]);
 
 /**
  * The name a wait to see something goes by, for listing and calling it off, e.g.
- * `seen_package_by_front_door` for "a package by the front door".
+ * `seen_package_by_front_door` for "a package by the front door". Words in other scripts, such as
+ * "посылка у двери", can't be part of a name, so a short hash of the words stands for them:
+ * `seen_3f9a1c`. Two waits to see different things then never share a name, so one's sighting
+ * doesn't fire, or calling it off doesn't stop, the other.
  */
 export function seenEventName(see: string): string {
-  const words = see
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/\p{M}/gu, "")
+  const text = see.toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "").trim();
+  const words = text
     .replace(/[^a-z0-9]+/g, " ")
     .split(" ")
     .filter((word) => word !== "" && !fillerWords.has(word));
+  // Anything but Latin letters, digits, spaces and punctuation was left out of the words.
+  const leftOut = text.replace(/[a-z0-9\s\p{P}]+/gu, "") !== "";
+  const hash = leftOut
+    ? `_${createHash("sha1").update(text.replace(/\s+/g, " ")).digest("hex").slice(0, 6)}`
+    : "";
   let name = "seen";
   for (const word of words) {
-    if (name.length + 1 + word.length > 64) break;
+    if (name.length + 1 + word.length + hash.length > 64) break;
     name += `_${word}`;
   }
-  return name;
+  return `${name}${hash}`;
 }
 
 /** The name a watch waits for that this event goes by, if any. */
@@ -190,6 +196,7 @@ export function createWatches(
       const same = watches.find(
         (watch) =>
           watch.event === request.event &&
+          watch.see === request.see &&
           watch.place === request.place &&
           watch.say === request.say &&
           watch.action === request.action &&
