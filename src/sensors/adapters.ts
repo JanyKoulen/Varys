@@ -1,6 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { errorCode, errorMessage } from "../core/unknown.js";
@@ -109,6 +109,12 @@ export async function readAdapter(folder: string): Promise<Adapter> {
   if (parsed.data.protocol > DEVICE_PROTOCOL) {
     throw new Error(
       `${parsed.data.name} speaks device protocol ${parsed.data.protocol}, newer than this Varys (${DEVICE_PROTOCOL}): update Varys`,
+    );
+  }
+  // Found by its folder's name and listed by its own, so the two must agree.
+  if (parsed.data.name !== basename(folder)) {
+    throw new Error(
+      `${folder}/adapter.json calls it ${parsed.data.name}; name its folder ${parsed.data.name} too`,
     );
   }
   return { manifest: parsed.data, folder };

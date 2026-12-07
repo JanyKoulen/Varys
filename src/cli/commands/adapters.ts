@@ -31,7 +31,8 @@ async function list({ output, paths }: CommandContext): Promise<number> {
   if (adapters.length === 0) output.out("There are no adapters.");
   for (const { manifest, folder } of adapters) {
     const whose = own !== undefined && folder.startsWith(own) ? "yours" : "comes with Varys";
-    output.out(`${manifest.name} ${manifest.version} (${whose}): ${manifest.about}`);
+    const brings = manifest.offers === undefined ? "" : `, brings ${manifest.offers.join(", ")}`;
+    output.out(`${manifest.name} ${manifest.version} (${whose}${brings}): ${manifest.about}`);
     for (const [key, about] of Object.entries(manifest.settings ?? {})) {
       const marked = [about.secret && "secret", about.required && "required"].filter(Boolean);
       const extra = marked.length > 0 ? ` (${marked.join(", ")})` : "";

@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn as spawnProcess } from "node:child_process";
 import { z } from "zod";
-import { errorMessage, isRecord } from "../core/unknown.js";
+import { errorCode, errorMessage, isRecord } from "../core/unknown.js";
 import { createStreamReader, encodeBinaryMessage, encodeLine } from "./adapter-stream.js";
 import { type Adapter, adapterSettings, findAdapter, hiding, secretValues } from "./adapters.js";
 import { isUnknownBinary, sensorBinaryMessage } from "./binary.js";
@@ -11,6 +11,7 @@ import {
   type DeviceSessionOptions,
 } from "./device-session.js";
 import { eachLine, stopProcess } from "./helper-process.js";
+import { failureOf } from "./program-runner.js";
 import {
   adapterHello,
   DEVICE_PROTOCOL,
@@ -294,6 +295,12 @@ function runAdapter(
       }
       if (closed) return;
       link.status({ camera: false, microphone: false, speaker: false });
+      // Trying again won't install it, so that is said once and left, as for a program device.
+      if (errorCode(error) === "ENOENT") {
+        const missing = failureOf(adapter.manifest.run, error, undefined);
+        tools.log(`${name}: ${missing}; install it and start Varys again`);
+        return;
+      }
       const stopped = `${adapter.manifest.run[0]} stopped`;
       tryAgain(why ?? (error === undefined ? (lastSaid ?? stopped) : hide(errorMessage(error))));
     };

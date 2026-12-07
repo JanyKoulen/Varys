@@ -69,7 +69,7 @@ describe("varys adapters", () => {
     expect(result.out).toContain("doorbell 0.2.0 (yours): A test doorbell.");
     expect(result.out).toContain("  --token (secret, required): Its key.");
     expect(result.out).toContain("  --room: Where it is. Unset: hall.");
-    expect(result.out).toMatch(/webhook \S+ \(comes with Varys\)/);
+    expect(result.out).toMatch(/webhook \S+ \(comes with Varys, brings events\)/);
     expect(result.err).toContain("Can't read an adapter:");
     expect(result.code).toBe(1);
   });

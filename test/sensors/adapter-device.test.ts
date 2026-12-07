@@ -1,6 +1,6 @@
-import type { ChildProcess, spawn as spawnProcess } from "node:child_process";
+import { type ChildProcess, spawn as spawnProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -166,6 +166,32 @@ describe("a device that joins through an adapter", () => {
       }
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("says once that its program isn't installed, and doesn't try it again", async () => {
+    await adapter();
+    const manifest = join(dir, "doorbell", "adapter.json");
+    const json = JSON.parse(await readFile(manifest, "utf8"));
+    await writeFile(manifest, JSON.stringify({ ...json, run: ["varys-no-such-program"] }));
+    let starts = 0;
+    const spawn = ((...args: Parameters<typeof spawnProcess>) => {
+      starts += 1;
+      return spawnProcess(...args);
+    }) as typeof spawnProcess;
+    const { lines, running } = start({ token: "s3cret-key" }, { spawn });
+    try {
+      await vi.waitFor(() =>
+        expect(lines).toContain(
+          "Front door: varys-no-such-program isn't installed, or isn't on the PATH; install it and start Varys again",
+        ),
+      );
+      // With a first wait of 20 ms, it would have been tried several times by now.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(starts).toBe(1);
+      expect(lines.filter((line) => line.includes("varys-no-such-program"))).toHaveLength(1);
+    } finally {
+      running.close();
     }
   });
 

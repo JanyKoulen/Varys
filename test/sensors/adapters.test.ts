@@ -62,6 +62,11 @@ describe("adapter folders", () => {
     await expect(readAdapter(join(dir, "b"))).rejects.toThrow("update Varys");
     await write(join(dir, "c"), { ...manifest, settings: { name: { about: "x" } } });
     await expect(readAdapter(join(dir, "c"))).rejects.toThrow("can't be called");
+    // Found by its folder's name and listed by its own, so a folder called otherwise is wrong.
+    await write(join(dir, "bell"), manifest);
+    await expect(readAdapter(join(dir, "bell"))).rejects.toThrow(
+      "calls it doorbell; name its folder doorbell too",
+    );
   });
 
   it("gives a device its settings over the defaults, and names a missing one", () => {

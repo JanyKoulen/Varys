@@ -158,7 +158,7 @@ Browsers make a call instead: `{ "type": "call-offer", "callId": 1, "sdp": "…"
 
 ## 9. Adapters
 
-An adapter is a small program that speaks this same protocol on its input and output, for a device that can't open a socket to Varys itself: a doorbell that only talks to its maker's cloud, a smart-home hub, a sensor on a USB stick. Varys starts it, keeps it running and starts it again when it stops, less often the longer it keeps stopping.
+An adapter is a small program that speaks this same protocol on its input and output, for a device that can't open a socket to Varys itself: a doorbell that only talks to its maker's cloud, a smart-home hub, a sensor on a USB stick. Varys starts it, keeps it running and starts it again when it stops, less often the longer it keeps stopping. When its program isn't installed, Varys says so once and leaves it until Varys starts again.
 
 An adapter is a folder with its code and an `adapter.json`:
 
@@ -180,7 +180,7 @@ An adapter is a folder with its code and an `adapter.json`:
 - `name` is lowercase letters, digits, `_` or `-`, and is the folder's name too.
 - `run` is the program and its arguments, run in the adapter's folder, never through a shell. `node` is the Node that runs Varys, so an adapter in JavaScript needs nothing installed.
 - `settings` are what each device that uses it is given, each with `about`, and `secret`, `required` or a `default` if it has one. A setting can't be called `name`, `adapter`, `run` or `id`.
-- `offers` says what it brings, such as `events`, `camera`, `microphone` or `speaker`.
+- `offers` says what it brings, such as `events`, `camera`, `microphone` or `speaker`; `varys adapters` shows it beside each adapter.
 
 Varys looks for adapters in `~/.varys/adapters/<name>/` first, then among the ones it ships ([adapters/](../adapters)). A device uses one with `varys devices add adapter "Front door" --adapter webhook --token …`, or under `adapters` in `~/.varys/config.json`, where its settings sit beside its name:
 

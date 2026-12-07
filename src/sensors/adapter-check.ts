@@ -7,6 +7,7 @@ import { CALL_SAMPLE_RATE, FRAME_SAMPLES } from "./call-audio.js";
 import type { DeviceSessionOptions } from "./device-session.js";
 import { eachLine } from "./helper-process.js";
 import type { SensorStatus } from "./hub.js";
+import { failureOf } from "./program-runner.js";
 
 // Tries an adapter out before a device uses it (`varys adapters check`): runs its program and
 // talks with it for a few seconds exactly as a running Varys does (adapter-device.ts), and says
@@ -149,7 +150,7 @@ export async function checkAdapter(adapter: Adapter, options: CheckOptions): Pro
     exit ??= { ms: Date.now() - started, how };
     nudge();
   };
-  child.once("error", (error) => ended(hide(errorMessage(error))));
+  child.once("error", (error) => ended(hide(failureOf(adapter.manifest.run, error, undefined))));
   child.once("close", (code, signal) => ended(signal === null ? `code ${code}` : `${signal}`));
 
   /** Why Varys would stop it, once it would. */
