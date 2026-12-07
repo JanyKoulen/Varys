@@ -1,136 +1,73 @@
 # Varys
 
-Varys gives the coding agent you already use (Claude Code first, Codex next) eyes, ears and a voice.
+**The eyes, ears and voice for your AI agents.**
 
-It watches for events from your camera and microphone, such as you walking in or saying "Hey Varys", and hands them to your agent. The agent does the actual work with its own tools and your own subscription. Varys speaks the results back to you.
+Varys connects the agent you already use, like Claude Code or Codex, to your home. It hears you through every microphone, sees through your cameras and your screen, and talks back through the speaker closest to you. Your agent does the thinking and the work. Varys is its senses and its voice.
 
-Varys runs on your computer (macOS, Linux and Windows). A phone on the same Wi-Fi can be added as an extra camera, microphone and speaker.
+## A day with Varys
 
-## Privacy
+- You walk in. Varys knows it's you, and your agent tells you what happened while you were out.
+- From the couch: "Hey Varys, how's the refactor going?" The session at your desk answers out loud.
+- Claude wants to push a branch. Varys asks you in the kitchen, and you say yes.
+- The doorbell rings. Your agent looks at the door camera: "It's a delivery."
+- "Tell me when Anna gets here, and text her the door is open." Nothing runs until Varys sees her face.
+- "Scroll down. Open that one. Summarize this." Your agent works your screen while you lean back.
+- You do a task once while Varys watches, then say "do this every Monday". It's a routine now.
 
-Varys has no server of its own and collects nothing. Wake word detection, person detection and sound detection run on your computer, and so does speech-to-text with local voices. Some features send data to a provider you choose: a voice conversation goes to your voice provider, and a routine that asks your agent to look at a camera frame sends that frame to your agent's model. Keys and settings stay on your machine. A photo you ask for ("take a picture") is saved in `~/Pictures/Varys`, readable only by you. Outside a conversation, clear speech close to a device is turned into text on your computer to decide whether it may be meant for Varys, and only speech that may be (its name, a request or a question) goes on to OpenAI if you use OpenAI transcription; `"conversation": { "attention": false }` in `config.json` turns that off, so only the wake word opens a conversation. To tell your voice from a TV's, Varys learns it on your computer from the times you say "Hey Varys" or call it by name, and keeps it in `~/.varys/your-voice.json` as numbers that describe the voice, never as audio; delete the file to have it learn again, or set `"conversation": { "onlyYourVoice": false }` to turn this off. Once it knows your voice, it learns your face the same way, from the times it hears you while one face looks at a camera, so it can tell you from others in view; it keeps it in `~/.varys/your-face.json` as numbers that describe the face, never as a picture. When you ask it to remember someone else ("this is Anna, remember her face"), it keeps their face the same way in `~/.varys/people.json`, so it can say when Anna is in view, and your routines can act when she arrives (`on: anna_arrived`); "forget Anna" (or `varys learn --forget Anna`) takes her out. Delete the files to have it forget, or set `"vision": { "faces": { "enabled": false } }` to turn this off. Varys keeps a trace of the last seven days in `~/.varys/logs/` (what it heard, what it asked your agent and what the agent did), readable only by you, so you can see what happened. It also keeps a tape of each run for seven days in `~/.varys/tapes/`, readable only by you: when speech was heard, the words made of it, what the voice provider sent and where your words went, never the audio. `npm run replay` plays a tape again in the tests to see how Varys does with it now; `"conversation": { "tapes": false }` records none.
+## Not one device. Your whole home.
 
-What Varys trusts, how it guards the console, paired devices and spoken approvals, and how to report a security problem: [SECURITY.md](SECURITY.md).
+Varys isn't a gadget you buy. It uses what you already have, all at the same time:
 
-## Status
+- your computer's microphone, speakers, webcam and screen
+- phones and tablets, from the browser, no app
+- Google Home, Nest and Chromecast speakers and TVs, found on your network by itself
+- cameras indoors or outdoors, network or USB
+- voice satellites, small boards, and Home Assistant's doorbells and sensors
+- anything else, through a small adapter in any language
 
-Early and experimental. The pieces below work, but expect rough edges.
+Group them into places, like the desk, the kitchen and the garage. Varys's voice follows you from room to room, and a speaker the family shares, like the TV, is only used when you ask.
 
-## Try it
+## Open, all the way
 
-You need Node.js 22 or newer, Chrome, [Claude Code](https://code.claude.com) 2.1.224 or later, signed in with your Claude account (run `claude` once and log in), and an OpenAI API key for the voice.
+Use any agent: Claude Code and Codex get everything, OpenCode, Gemini CLI and Cursor get Varys's tools, and any agent that speaks MCP can join. Use any voice: free ones that run on your computer, OpenAI's or ElevenLabs'. Use any device, any brand.
 
-**1. Install.** Run these, and every `npx varys …` command below, inside the Varys folder. Elsewhere, `npx` looks for a `varys` package on npm and fails with `ENOVERSIONS`.
+Nothing in Varys decides what it's for. You set it up by talking to your agent ("help me set up Varys"), and you teach it routines in plain words. Varys hands your agent what it senses and lets it decide.
+
+## How it works
+
+```
+ microphones ──┐                          ┌── Claude Code
+ cameras ──────┤                          ├── Codex
+ phones ───────┼──▶  Varys  ◀── MCP ───▶  ├── OpenCode, Gemini CLI, Cursor
+ speakers ◀────┤   senses + voice         └── any agent or command
+ your screen ◀─┘
+```
+
+Small models on your computer listen and watch all the time: the wake word, your voice, people and 80 everyday things, the faces you taught it, and sounds like a doorbell or a smoke alarm. When something matters, Varys hands it to your agent as words, a picture or an event.
+
+When you talk, your agent decides where your words go: it answers, passes them to one of your open sessions, or starts a task. The answer is spoken sentence by sentence as it's written. Your agent reaches back through Varys's tools, like `say`, `ask`, `look`, `when`, `now` and `screen`.
+
+## What stays on your computer
+
+| | |
+|---|---|
+| **Always on your computer** | Wake word, people and things on camera, faces, your voice, everyday sounds |
+| **Your choice** | Hearing: on your computer, or OpenAI. Speaking: on your computer, OpenAI or ElevenLabs |
+| **Your agent's provider** | What your agent works on, including pictures it looks at, on your own Claude or ChatGPT plan or API key |
+| **Nowhere else** | Varys has no server and collects nothing |
+
+## Install
 
 ```sh
-git pull                  # first time: git clone https://github.com/JanyKoulen/Varys.git && cd Varys
-npm install
-npm run build
+git clone https://github.com/JanyKoulen/Varys.git && cd Varys
+npm install && npm run build
 npx varys
 ```
 
-**2. Set up.** The first time, `npx varys` runs a short guided setup in the terminal. It checks Claude Code and connects it, asks which voice you want (OpenAI's, or the voices on this computer), takes your OpenAI key in a hidden field and checks it, and asks what Varys should call you. Then it starts Varys, opens a browser tab once so Varys can use the camera, has Varys say hi, asks you to say "Hey Varys" and ask one thing, then shows where that went: today's chat, a normal Claude Code chat, which Enter opens in the Claude app on a Mac that has it. It ends in the live view. Esc skips any step. `npx varys setup` goes through it again and keeps what you set. Without a terminal, or with any option such as `--local`, setup runs straight through as described below.
-
-Varys uses the OpenAI key for its voice and for transcribing what you say. To add the key by hand, get one at [platform.openai.com/api-keys](https://platform.openai.com/api-keys), open `~/.varys/config.json` (setup created it, and only you can read it), and put your key between the empty quotes:
-
-```json
-"openai": { "apiKey": "" },
-```
-
-Setting `OPENAI_API_KEY` in your shell profile works too. Setup and start say which of the two they found, and a missing, placeholder or rejected key shows up as a `!` line with what to do.
-
-**3. Start.** After setup, `npx varys` opens the live view and starts Varys if it isn't running. To run Varys without the view:
+You need Node.js 22 or newer and Claude Code or Codex, signed in. The first run sets everything up in a few minutes, by asking you a few questions. Then:
 
 ```sh
-npx varys start
+varys            # see what Varys hears and sees, and your sessions
+varys pair       # add a phone or another device
+varys doctor     # checks everything and says how to fix it
 ```
-
-To use `varys` from any folder, run `npm link` once inside the Varys folder. After that, `varys start`, `varys say …` and the other commands work everywhere.
-
-**Without a clone.** `npm install -g github:JanyKoulen/Varys` installs Varys as the `varys` command from GitHub (with your own GitHub access while the repository is private), and npm builds it on the way. A file works too: `npm pack` in a Varys folder makes `varys-0.0.0.tgz`, and `npm install -g ./varys-0.0.0.tgz` installs it anywhere. Then run `varys` for the setup. Setup points Claude Code's Varys plugin at that installed copy, so installing a newer one the same way updates every session.
-
-No key? Run `npx varys setup --local` instead, and the voice and transcription run on your computer.
-
-**Other voices.** `config.json` picks the voice and the transcription by name: `"voice": { "textToSpeech": { "provider": "openai" }, "speechToText": { "provider": "openai" } }`. Voices are `openai` (the default), `kokoro` (on your computer) and `elevenlabs`; transcriptions are `openai` (the default) and `parakeet` (on your computer). Each reads its own settings next to it, such as `"textToSpeech": { "provider": "elevenlabs", "elevenlabs": { "voice": "<voice ID>" } }`. For ElevenLabs, put your key in `"elevenlabs": { "apiKey": "" }` or set `ELEVENLABS_API_KEY`; `voice` takes the ID of any of your ElevenLabs voices, and `model` is `eleven_flash_v2_5`, its fastest, unless you set another. A cloud voice is backed up by the voice on your computer, as OpenAI's is. Each provider is one file in `src/voice/text-to-speech/` or `src/voice/speech-to-text/`, listed once in the `providers.ts` beside it, so adding another changes nothing else.
-
-**Your language.** Varys speaks English unless `"voice": { "language": "sv" }` (any language code, such as `de` or `pt-BR`) says otherwise. Then Claude Code or Codex writes its spoken answers in that language, the live voice replies in it, OpenAI's transcription expects it (`voice.speechToText.openai.languages` lists several), and ElevenLabs' voice speaks it. Pick a voice that speaks the language: OpenAI's and ElevenLabs' speak many, the local Kokoro voice mainly English. Varys's own short lines, such as "Sent to website.", and the spoken commands it knows by heart, such as "stop", are still English.
-
-**`varys setup`** creates `~/.varys`, downloads the local models Varys needs to hear and see you (wake word, speech detector, voice recognition and person detector, about 90 MB; with `--local` also the Kokoro voice and Parakeet speech recognition, about 620 MB more) and adds `agent-done.md`, a routine that tells you when an agent finishes or needs you. It connects Varys to Claude Code by installing the Varys plugin, which brings Varys's tools (the varys MCP server), its skill and its hooks to every session. The hooks tell Varys about every session you have, tell each new session that it can reach you out loud while Varys runs, ask you out loud when a session wants permission, and pass on each session's answer. The plugin is in `plugin/`, and this folder is also its marketplace, so Claude Code reads it in place: updating Varys updates the plugin. `claude plugin install varys --marketplace <this folder>` installs the same plugin by hand, and `claude plugin disable varys@varys` turns it off. Codex gets the varys MCP server, the skill and its notify program. Restart open Claude Code sessions afterwards (quit and reopen the desktop app) so they load the plugin. Setup creates `~/Varys General`, the folder for everything you might read or change: your routines, Varys's instructions (`AGENTS.md`) and an empty `memory/profile.md` for Claude to fill in. General requests run there too, so their Claude Code sessions show up under that folder in `claude --resume` and the desktop app. Settings, keys, models and logs stay in `~/.varys`. An older Varys kept routines and the profile in `~/.varys`; setup and start move them over, overwriting nothing. If an older Varys added a `claude` alias to your shell file, setup takes those two lines out, after backing the file up. Everything starts as one place; to add more, see step 6 below. Setup ends by running `varys doctor`. Running it again is safe: it keeps your config, routines and profile, points the plugin at the copy of Varys you ran it from, and takes out the MCP server, hooks and skill copy that an older setup added to Claude Code one by one. The sound detector, face recognition and the turn detector, which hears from how you sound whether you're done talking or only pausing (about 80 MB), download in the background the first time Varys starts, and those features switch on once they're in. With OpenAI's voice, the backup when OpenAI can't be reached is the computer's own voice (`say` on a Mac, `espeak-ng` on Linux if installed), so Varys can still say what's wrong. You should see `Model ready: …` for each model, `✓` lines from the check and `Setup finished.` On Windows, unpacking the models uses the `tar` that ships with Windows 10 and later.
-
-**`varys doctor`** checks each piece and prints a fix for anything wrong: the config, Claude Code's version (2.1.224 or later, for messages to sessions), login and auto mode, whether Claude Code has the Varys plugin from this copy of Varys and nothing left over from an older setup (for Codex: the varys MCP server and its notify program), the OpenAI key (it asks OpenAI whether the key works), your routines and the profile's size. While Varys runs, it also checks that a camera and a microphone are sending, which microphone, camera and speaker each place uses, whether today's audio calls to devices worked, and that each open Claude Code session can take your words (it connects to the session's inbox without sending anything). It changes nothing, so run it whenever something seems off.
-
-**`varys start`** prints where to go and what's on:
-
-```
-Varys is running.
-  Console: http://localhost:8443/console/?key=…  (open it on this computer)
-  Phones:  https://192.168.1.50:8443/sensor/  (pair a phone from the console)
-  Status:  person detection on, openai voice, "Hey Varys" on (openai transcription), Claude Code ready
-Press Ctrl+C to stop.
-```
-
-Any line starting with `!` says what is switched off and why (a missing model, key or login). Typing just `varys` instead opens a live view in the terminal: the voice's state, your agents and sessions and what they need, routines, devices grouped by place, a small picture of what the camera sees, and step by step what Varys sends to agents and what comes back. There is no typing in it; you talk to Varys. Each request Varys starts is listed with the folder it runs in (the general folder or a project's), and turns red when it needs you. Keys: ↑↓ and Enter reopen a session, a request Varys started, or Varys's own conversation in a new Terminal window, `n` and `e` open Claude Code set up to make a routine or change how Varys behaves, `d` opens a devices panel where ↑↓ picks mic, camera or speaker and ←→ picks the device for it (or auto), kept for the next start, `c` switches camera, `p` shows a QR code to pair a phone, `t` changes the colours, Tab shows the log. Enter starts Varys if it isn't running, and Esc quits.
-
-Then:
-
-1. Run `npx varys console` in another terminal: it opens the console in your browser, its key in the link (or open the console link Varys printed). The link carries a key, so another account or program on the computer can't open the console; your browser keeps it after the first visit, and the key stays the same across starts (it is in `~/.varys/console-key`: delete that file and restart for a new one). On this computer it is plain `http://localhost`, which browsers already allow to use the camera and microphone, so there is no certificate warning; once the computer trusts Varys's certificate (setup asks, or `npx varys trust`), it is `https://localhost` with no warning at all. Phones and other computers are sent to `https`. On macOS, if a window asks whether `node` may accept incoming network connections, choose **Allow**: phones get Varys's voice through it.
-2. Under **This computer**, click **Start camera and microphone** and allow access. **Test speaker** should play a sound. Keep the tab open. On a Mac, Varys hears and speaks through the Mac's own microphone and speakers, with the echo cancelling FaceTime uses, so its voice doesn't depend on the Chrome tab. They show up as **Mac speakers and mic**, which follows what the Mac's Sound settings use, while the camera still comes from the console page. Headphones, AirPods, USB and Bluetooth speakers are the Mac's to pick: Varys moves to them when the Mac does, and they don't show up in Varys's device picker on their own. Setup builds a small helper with the Mac's Swift compiler while the models download (`xcode-select --install` if it's missing; about half a minute, once; nothing to download or sign), and macOS asks once, the first time Varys starts, whether your terminal may use the microphone. If setup couldn't build it, the next start tries again. Without the compiler or that permission, Varys says so and uses the console page as before. From macOS 14.2 on, macOS also asks once whether your terminal may record system audio: Varys uses what the Mac plays to keep music and videos out of what it hears (with headphones they never reach the microphone anyway). Without that permission, Varys works as before, and `varys doctor` says how to allow it once Varys notices. `"macAudio": false` in `config.json` always uses the page. On Linux and Windows, Varys does the same with the computer's own microphone and speakers, shown as **Computer speakers and mic**, so no browser tab has to stay open for its voice and a box without a screen works too. On Linux it uses the sound system's own tools. With PulseAudio or PipeWire, as on most desktops (`pactl`, `parec` and `pacat`, in `pulseaudio-utils`), it loads their echo cancelling while it runs, so Varys doesn't hear itself and you can talk over it. With plain ALSA (`arecord` and `aplay`, in `alsa-utils`) there is no echo cancelling, so Varys doesn't listen while it talks; with headphones, or a speakerphone that cancels echo itself, `"computerAudio": { "noEcho": true }` keeps it listening. On Windows the first start builds a small helper with the C# compiler that comes with Windows (a few seconds, once); it has no echo cancelling yet, so the same applies. Like the Mac's, it is whatever the computer's sound settings use. `"computerAudio": { "microphone": "…", "speaker": "…" }` picks the ones used until then by the sound system's names (`pactl list short sources` and `pactl list short sinks` on Linux, the names in Sound settings on Windows), and `"computerAudio": false` always uses the page.
-3. If you picked "Greet me when I sit down" in setup, walk out of the camera's view for about 10 seconds and come back. In the terminal and the console's **Activity** list you should see `someone came in`, then Varys says "Welcome back" straight away, then `running walk-in with Claude Code…`. The agent's reply follows when it finishes.
-4. Say "Hey Varys, what's the weather like today?" ("Hi Varys", "Okay Varys" and "Varys" work too). The log shows `heard Hey Varys on This computer, listening…`, then `handing it to Claude…`, and Varys answers. If nothing is logged, `npx varys start --verbose` prints the microphone level, speech, and wake-word near-misses. A microphone that stays silent warns once.
-5. Optional: **Add a phone** shows a QR code. Scan it with a phone on the same Wi-Fi to use its camera, microphone and speaker too. The phone warns that the connection isn't secure until it trusts Varys's certificate: `npx varys trust` trusts it on this computer (it asks first, and the Mac asks for your password) and lists the few taps that trust it on an iPhone or an Android phone. Like [mkcert](https://github.com/FiloSottile/mkcert), Varys signs its certificates with an authority of its own, made on this computer; unlike mkcert's, it can only vouch for this computer and the local network, never for a site on the internet, so trusting it can't be used against you elsewhere. A phone that trusts it pairs on the computer's name on the network (such as `anns-mac.local`) instead of its address, so it stays paired when the computer's address changes. Anything else that can open a secure WebSocket on the same network, such as a Raspberry Pi with a USB speakerphone or a small board with a microphone, can join the same way without a browser: `npx varys pair` prints a one-time code, and [docs/devices.md](docs/devices.md) describes how a device talks to Varys, with a working example for a Linux board. A camera on the network (an RTSP stream or a picture's address) or a USB camera on a computer without a screen is listed under `cameras` in `config.json` instead, and Varys reads it itself ([Cameras by address](docs/devices.md#cameras-by-address)). A Google Home or another Cast speaker on the network can be Varys's speaker too: Varys finds it by itself, and you pick it like any other device ([Cast speakers](docs/devices.md#cast-speakers)).
-6. Under **Microphone, camera and speaker**, pick which device Varys hears, sees and speaks through, like choosing devices in a video call: the Mac's microphone with the phone's camera, for example. **Automatic** uses one that is on. `npx varys use camera phone` does the same from a terminal, and so does saying "use the phone camera". Everything is one place by default. To keep, say, the garage apart, with its own devices and routines, list places in `config.json`: `"places": { "desk": { "devices": ["This computer"] }, "garage": { "devices": ["Garage phone"] } }`, and give a routine `place: garage`. Or ask Claude "help me set up Varys": the varys skill knows how to add devices, places and routines.
-
-**Conversations.** "Hey Varys" opens a conversation on that device. With an OpenAI key, a live voice (GPT-Live) listens and replies at once: it answers small talk itself and hands everything real to Varys, which decides where your words go:
-
-- "Tell my-app the build is still red" puts them into that open session (see below).
-- "Start a task in my-app, list the files" starts Claude Code in that project's folder.
-- Anything else, "what's running?" and "what time is it?" included, goes to the conversation's own Claude Code, in `~/Varys General`, which is told what is running and the time.
-
-That conversation is one Claude Code chat a day, in `~/Varys General`, called "Varys, Thursday Nov 12". The Claude desktop app lists a Claude Code chat only once it has been opened there, so on a Mac with the desktop app `varys today`, and Enter on a chat in the `varys` view, open the chat itself in it, where it then stays in the list. `varys today` first has Varys let go of the chat, which waits only while Varys is answering there; after that Varys carries the day on in a copy, so the two never write one chat. `VARYS_OPEN_CHATS=terminal` keeps chats in a terminal. When your words go to a project's chat rather than this one, Varys says where in a few words, such as "Sent to website."; "no, that was for you" right after brings them back here, and that chat is told to leave them. When something fails, Varys says so in one plain line, such as "Sorry, Claude Code has hit its usage limit; it works again once the limit resets."; ask "what just happened?" and Claude tells you where your last words went and why it failed, since today's chat is told both.
-
-With `"claudeCode": { "remoteControl": true }` in `config.json` and a Claude subscription, Varys also lists today's chat and the project chats it starts on claude.ai/code and in the Claude phone app, through Claude's Remote Control, where you can read along and type while Varys stays connected; Varys keeps quiet about what you type there. It is off by default, and it doesn't list them in the desktop app.
-
-Claude Code's answer is spoken word for word as it writes it, sentence by sentence, in Varys's one voice; the live voice never rewords it. Before it, Varys says nothing in words: one short soft note means it heard you and is on it, two quiet low ticks mean the work is taking more than a few seconds, and the answer itself comes with no sound before it. `"conversation": { "statusSounds": false }` says words instead, such as "On it." and "Searching the web.". Follow-ups need no wake word: the conversation stays open for three minutes after Varys last answered (`conversation.quietSeconds`, default 180), so "and tomorrow?" keeps its context. It closes, with a soft tone, when you say "that's all" or "thanks Varys", when the camera sees you leave, or when it goes quiet. "Start fresh" forgets what Claude was told. Talking over Varys stops it, while "okay" or "great" lets it go on. "Stop", "cancel that" or "never mind" also stops the work behind the answer, wherever it is said; "wait" or "hold on" only stops the talking. Without a key, local speech-to-text takes the same path, without the instant small-talk replies.
-
-Varys understands requests in any language its speech-to-text knows, but the wake word and the spoken commands it handles itself (such as "stop", "never mind", "use the phone camera", "back to Varys" and yes or no to "Allow?") are English for now; its name, "stop" and the other words a conversation turns on are listed in `src/voice/phrases.ts`. Said in another language, they are passed on like any other request; an answer to "Allow?" that Varys doesn't understand is never taken as yes.
-
-Requests run with your own Claude Code settings: the permission rules, MCP servers and connectors you already use (`agent.conversationTools`, default `[{ "kind": "user" }]`), in Claude Code's auto mode, so most steps go ahead without asking. Claude Code also gets Claude in Chrome, for websites without a connector. Sending, deleting, pushing and paying are asked out loud ("Claude wants to send an email to Sam. Allow?"), also when the user asked for them and also when Claude does them with a script or in a browser, so the same request asks the same way in every Varys chat. When a conversation ends, Claude gets one quiet last turn to note anything lasting it learned, such as who "my sister" is, in its short profile of you (`~/Varys General/memory/profile.md`), which every Varys run reads. Routines with `phrases`, such as "good night", still run when you say them.
-
-Outside a conversation, clear speech close to a device gets Varys's attention without the wake word. Said to it by name, it is answered; a question or request it isn't sure about gets "Was that for me?"; a TV or music across the room is ignored. After you have said "Hey Varys" a few times, Varys knows your voice: from then on only your voice gets its attention or reaches your agent, so a TV as loud as you, a podcast or a guest is left alone, in a conversation too. Whatever Varys hears and doesn't answer is in `varys trace` with the reason. `"conversation": { "attention": false }` turns this off (see [Privacy](#privacy)).
-
-**Tell me when…** "Hey Varys, tell me when someone rings the doorbell", or, to a Claude Code session, "when I'm back at my desk, walk me through the diff". The varys `when` tool waits for something Varys can sense: someone coming in or leaving (`person_entered`, `person_left`), the light coming on, one of the sounds above, an everyday thing coming into view or leaving (`cat_appeared`, `car_gone`), or a custom event. Nothing runs and no tokens are used while it waits. When it happens, Varys says the line it was given, and a session that asked gets a message in its inbox, so it picks up where it left off. A wait can also do something then, such as "when Anna gets here, text her that the door is open": Varys runs your agent once, with your own tools, and says its answer. A message it sends would be asked about then, when you may be out, so Varys can ask you once as the wait is set instead: on your yes, that one message goes out without asking again. Paying, ordering, deleting and pushing are always asked. Each wait fires once and gives up after 12 hours (at most a day). `varys when doorbell --say "Someone's at the door."` (or `--action "<what to do>"`) does the same from a script, and `varys when` lists what Varys is waiting for.
-
-**Answer permission prompts by voice.** When any Claude Code session (terminal, desktop app, IDE, or a run Varys started) shows "Allow?", its `PermissionRequest` hook (`varys approve`) asks you out loud, naming the session and the action: "Claude in backend wants to push the branch to GitHub. Allow?". A spoken yes allows it and a no denies it. If the answer is unclear Varys asks once more, and with no clear answer, or when Varys isn't running, the prompt simply stays on screen. Tapping the prompt on screen also works: Varys sees the session move on and stops asking. Auto mode shows no prompt for a step its check stops, such as sending a message the session wasn't sure you wanted; its `PermissionDenied` hook asks you out loud just the same, and on a yes Claude tries the step again and the `PreToolUse` hook (`varys allowed`) lets that one retry through. After a no, or no answer, Varys doesn't ask about that session's next stopped step until you talk to it again.
-
-**Talk to your open Claude Code sessions.** "Tell my-app …" puts your words into the running session for that folder, in the terminal or the desktop app, and its answer (the last message of its turn) is said out loud with its name. "Tell it …" goes to the session you last talked to, and `varys tell --to my-app …` does the same from a terminal. Varys writes to the session's own inbox, the one Claude Code 2.1.224 and later give every session for [messages from your other sessions](https://code.claude.com/docs/en/cross-session-messaging), so there is no flag or alias to set, and no extra run of an agent in between. It matches a session by its folder or the name it checked in with ("tell the tester…"); when two sessions fit, it asks which one you mean rather than guessing. A message from Varys counts like one from another session: it can't approve a permission prompt, and a session that skips permission prompts holds it until you approve it there. Saying "go ahead" to a session that was stopped makes it try again, and then Varys asks you out loud. Codex sessions (Codex 0.149 and later) take your words through `codex queue`, which hands them to the session as soon as it is free. While the camera sees nobody in the room, what sessions say waits and is said when you come back.
-
-**Hear the house.** A small model on your computer (CED-tiny, 6 MB) listens to each place's microphone for everyday sounds: `doorbell`, `knock`, `smoke_alarm`, `alarm_clock`, `phone_ringing`, `baby_crying`, `dog_barking`, `cat_meowing`, `glass_breaking` and `siren`. Each one it hears is logged (`heard a doorbell (doorbell on Home, 72% sure)`), kept with the last few things that happened, which the live voice gets when a conversation opens, so "Hey Varys, was that the doorbell?" gets an answer, and runs any routine with that `on:`, such as [doorbell.md](plugin/skills/varys/references/examples/doorbell.md), which looks at the camera and says who is there. The live view shows what the microphone hears right now (`♪ speech · music`). It checks two seconds of sound once a second, skips a quiet room and anything Varys says itself, and keeps no audio. While music plays, which can sound like a knock or a cat for a moment, a short sound such as a knock has to be heard more clearly than usual (`72% sure, over music` in the log); breaking glass keeps its usual bar, and so do sounds that go on, such as a smoke alarm or a dog. `"sounds": { "listen": ["doorbell", "smoke_alarm"] }` in `config.json` picks which sounds count, and `"sounds": { "enabled": false }` turns it off.
-
-**See everyday things.** The person detector also knows 79 other everyday things (the COCO kinds: cats, dogs, birds, cars, bicycles, cups, bottles, phones, laptops, books, chairs, tables and more), so no other model runs for them. "Hey Varys, tell me when the cat comes in" or "tell me when a car pulls into the driveway" waits for `cat_appeared` or `car_appeared`; `cell_phone_gone` fires when no frame has shown a phone for ten seconds (`vision.objects.goneAfterSeconds`). A thing counts once most of the last five frames show it, so a single wrong frame doesn't, and what is already there when the camera starts or the wait begins doesn't fire it. `varys now` lists the things in view, and `varys start --verbose` shows them with each camera's line. It knows what is in view, not where, so for "on the table" Claude waits for the thing and then looks. `vision.objects.threshold` (0.5) sets how sure a frame must be.
-
-**See what each session is doing.** Varys learns about every Claude Code session from its hooks (terminal, desktop app, VS Code), and about Codex sessions from Codex's notify program. `varys agents` lists the open ones, named by their folder ("my-app"; a chat in a folder named after Varys is "your Varys chat", and a desktop app chat without a project "your Claude chat", told apart by the name Varys gave a chat it started or the start of the first request), with whether each is working, done and waiting for you, asking for approval or idle, and its last line. `varys agents --hours 5` lists every session active in the last five hours, ended ones too. A session can name itself with the `checkin` tool ("tester in my-app"), and `varys agents rename my-app tester` names one. Sessions without an inbox (Gemini CLI, Cursor, or a Claude Code before 2.1.224) are listed as unable to take messages. Varys also keeps a shelf for the day in `~/.varys/places/home/shelf.json`: the sessions, the tasks Varys started and what you asked, each dropping off a day after it last changed.
-
-`npx varys start --verbose` also shows what Varys heard, camera problems, and a timing line for each routine run: fired, agent started, each tool, each time it speaks, and finished. Without `--verbose` all of that still goes to today's trace in `~/.varys/logs/`, together with the whole prompt and answer of every agent run and why each conversation ended. `npx varys trace` prints the last conversation without your profile or the words of anything Varys heard and ignored (`--private` keeps them in), so you can read it over and paste it into a bug report; `--all` prints the whole day, and `--timing` how fast Varys answered over the last week, step by step (`--timing --since-start` for only since Varys last started, e.g. after an update). If your voice is quiet or the wake word is hard to trigger, `voice.wakeWord` in `config.json` can lower `threshold` (default 0.1), raise `boost` (default 2) or raise `gain` (default 2; `1` leaves the volume unchanged). Routines live in `~/Varys General/routines/` as Markdown files ([format](plugin/skills/varys/references/routine-format.md)). After editing one, run `npx varys check`. Changes apply within a few seconds, without a restart. Your agent can talk too: `npx varys say "The build is green"`, or the `say`, `look` and `ask` tools that the Varys plugin gives Claude Code. A routine speaks during the run with `mcp: varys/say`, and can say a fixed line the moment it fires with `greeting`.
-
-## Accounts and costs
-
-Varys uses the Claude Code or Codex you already have, signed in with your own account, and runs the unmodified `claude` or `codex` command. It never reads or handles their login or tokens, so what the agent does counts toward your own plan or API usage, as if you had typed it. Routines that run often use it up faster. The voice uses your own OpenAI key, billed by OpenAI, unless you choose local voices. Most of that is the live voice: OpenAI charges it for the audio it hears and speaks while a conversation is open (up to three minutes after the last answer, by default), so it costs more than transcription and speech alone; see OpenAI's pricing page for current rates. With local voices there is no live voice and no voice cost. Talking to open sessions uses Claude Code's cross-session messaging; a message you send a session counts toward your usage like a prompt you type.
-
-## Development
-
-Requires Node.js 22 or newer and [gitleaks](https://github.com/gitleaks/gitleaks#installing) on your `PATH`.
-
-```sh
-npm install
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npm run check:secrets
-```
-
-`npm install` sets up a pre-commit hook (lefthook) that scans staged changes for secrets and lints them.
-
-## License
-
-[MIT](LICENSE)

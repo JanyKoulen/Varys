@@ -333,7 +333,7 @@ Some limits to know:
 
 ## The computer itself
 
-On a Mac, Linux or Windows computer, Varys hears and speaks through the computer's own microphone and speakers without any of this; see the README.
+On a Mac, Linux or Windows computer, Varys hears and speaks through the computer's own microphone and speakers without any of this; see the [guide](guide.md).
 
 It looks through the computer's own camera after `varys camera on`, which adds it to `webcams` in config.json:
 
