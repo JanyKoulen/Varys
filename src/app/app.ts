@@ -99,7 +99,8 @@ export interface AppParts {
   /** The places Varys follows; each has its own microphone, camera and speaker. */
   listDevices: () => Promise<Device[]>;
   /** Picks which device hears, sees and speaks in each place. */
-  places?: Pick<Places, "choose" | "list" | "placeOf" | "whereabouts" | "lastSeen">;
+  places?: Pick<Places, "choose" | "list" | "placeOf" | "whereabouts" | "lastSeen"> &
+    Partial<Pick<Places, "share">>;
   /** Devices found on the network that the user hasn't added yet, such as cameras. */
   nearby?: () => NearbyDevice[];
   /**
@@ -684,6 +685,11 @@ export function createApp(parts: AppParts): App {
     use: async (role, device, place) => {
       if (parts.places === undefined) throw new Error("Varys has no devices to pick from yet.");
       return parts.places.choose(role, device, place);
+    },
+    share: async (device, shared) => {
+      const share = parts.places?.share;
+      if (share === undefined) throw new Error("Varys has no speakers to tell apart yet.");
+      return share(device, shared);
     },
     places: async () => parts.places?.list() ?? [],
     nearby: async () => parts.nearby?.() ?? [],

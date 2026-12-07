@@ -72,14 +72,41 @@ export interface PoolDevice {
   model?: string;
 }
 
-/** Whether a device is a speaker others use too: one `shared` names, else a TV. */
+/** Speakers the user said others use too, and speakers they said are their own, by name or id. */
+export interface SpeakerOwners {
+  shared: readonly string[];
+  personal: readonly string[];
+}
+
+/** Whether one of `refs` names the device. */
+function names(refs: readonly string[], device: PoolDevice, all: readonly PoolDevice[]): boolean {
+  return refs.some((ref) => matchDevice(ref, all).some(({ id }) => id === device.id));
+}
+
+/** Whether a device is a speaker others use too: a TV, or one the user said is, unless they said it is theirs. */
 export function isShared(
   device: PoolDevice,
-  shared: readonly string[] | undefined,
+  owners: SpeakerOwners,
   all: readonly PoolDevice[],
 ): boolean {
-  if (shared === undefined) return device.model === "TV";
-  return shared.some((ref) => matchDevice(ref, all).some(({ id }) => id === device.id));
+  if (names(owners.personal, device, all)) return false;
+  return device.model === "TV" || names(owners.shared, device, all);
+}
+
+/** The lists once the user says the device, kept as `ref`, is shared or their own. */
+export function markSpeaker(
+  owners: SpeakerOwners,
+  device: PoolDevice,
+  ref: string,
+  shared: boolean,
+  all: readonly PoolDevice[],
+): SpeakerOwners {
+  const others = (refs: readonly string[]) =>
+    refs.filter((each) => each !== ref && !names([each], device, all));
+  return {
+    shared: [...others(owners.shared), ...(shared ? [ref] : [])],
+    personal: [...others(owners.personal), ...(shared ? [] : [ref])],
+  };
 }
 
 export interface PlaceState {
@@ -95,6 +122,8 @@ export interface PlaceState {
   using: Partial<Record<Role, PoolDevice>>;
   /** Connected devices of this place that could take each role now. */
   options: Record<Role, PoolDevice[]>;
+  /** The ids of its speakers others use too, which speak for the user only beside them or once picked. */
+  shared?: string[];
   /**
    * The place's chosen speaker while it plays something else, such as music, and Varys speaks
    * from another one meanwhile so it isn't cut off.
@@ -133,6 +162,11 @@ export interface Places {
    * after it was renamed, so the place keeps it.
    */
   keepById(deviceId: string, refs: readonly string[]): void;
+  /**
+   * Says a speaker is one others use too, or the user's own. Rejects a device that is unknown or
+   * not clear.
+   */
+  share(ref: string, shared: boolean): Promise<{ device: PoolDevice; shared: boolean }>;
   readonly frames: FrameSource;
   readonly speakers: AudioSink;
   readonly microphones: AudioSource;
@@ -174,10 +208,13 @@ export interface PlacesOptions {
    */
   pickedOnly?: (deviceId: string) => boolean;
   /**
-   * Speakers others in the home use too, such as the family's TV, by name or id: Varys speaks
-   * there only beside the user, or once they pick one. Unset means every TV.
+   * Speakers others in the home use too, such as the family's TV, besides every TV, and those
+   * that are the user's own even so, by name or id. Varys speaks from a shared one only beside
+   * the user, or once they pick it.
    */
-  shared?: readonly string[];
+  owners?: SpeakerOwners;
+  /** Keeps which speakers are shared, e.g. in config.json. */
+  saveOwners?: (owners: SpeakerOwners) => Promise<void>;
   /**
    * Whether the device is in the user's hand: a phone they touched since it connected, whose
    * audio call is still up. It speaks for them over the speaker config.json picks.
@@ -339,8 +376,7 @@ export function createPlaces(options: PlacesOptions): Places {
    * where they are next seen.
    */
   const pickedAt = new Map<string, { at: number; deviceId?: string }>();
-  /** Speakers others use too, by name or id; unset means every TV. */
-  let sharedRefs = options.shared === undefined ? undefined : [...options.shared];
+  let owners: SpeakerOwners = options.owners ?? { shared: [], personal: [] };
   /** Looks again once where the user is goes stale. */
   let staleTimer: NodeJS.Timeout | undefined;
 
@@ -396,7 +432,7 @@ export function createPlaces(options: PlacesOptions): Places {
     const able = role === "speaker" ? speakers(own) : own.filter((device) => capable(device, role));
     const busy = (device: PoolDevice) => role === "speaker" && options.busy?.(device.id) === true;
     const all = options.devices();
-    const shared = (device: PoolDevice) => role === "speaker" && isShared(device, sharedRefs, all);
+    const shared = (device: PoolDevice) => role === "speaker" && isShared(device, owners, all);
     const unpicked = (device: PoolDevice) => options.pickedOnly?.(device.id) !== true;
     const free = able.filter((device) => !busy(device));
     /** The free devices Varys may use by its own choice. */
@@ -444,9 +480,7 @@ export function createPlaces(options: PlacesOptions): Places {
     const all = options.devices();
     return (
       ref !== undefined &&
-      matchDevice(ref, members(place), "speaker").some((device) =>
-        isShared(device, sharedRefs, all),
-      )
+      matchDevice(ref, members(place), "speaker").some((device) => isShared(device, owners, all))
     );
   };
 
@@ -591,12 +625,14 @@ export function createPlaces(options: PlacesOptions): Places {
           able[role] = own.filter((device) => capable(device, role));
         }
         const playing = busyChosen(id);
+        const shared = own.filter((device) => isShared(device, owners, all));
         return {
           id,
           name: nameOf(id),
           chosen,
           using: { ...using.get(id) },
           options: able,
+          ...(shared.length > 0 ? { shared: shared.map((device) => device.id) } : {}),
           playing,
         };
       });
@@ -615,8 +651,23 @@ export function createPlaces(options: PlacesOptions): Places {
           config.devices = config.devices.map((ref) => (named(ref) ? deviceId : ref));
         }
       }
-      sharedRefs = sharedRefs?.map((ref) => (named(ref) ? deviceId : ref));
+      const kept = (refs: readonly string[]) => refs.map((ref) => (named(ref) ? deviceId : ref));
+      owners = { shared: kept(owners.shared), personal: kept(owners.personal) };
       refresh();
+    },
+    async share(ref, shared) {
+      const all = options.devices();
+      const found = findChoice(settings, all, ref, undefined, "speaker", (device) => {
+        const status = options.status(device.id);
+        return status === undefined || capable(device, "speaker");
+      });
+      if (found.device === undefined || found.stored === undefined) {
+        throw new UnknownDeviceError(`No speaker called "${ref}".`);
+      }
+      owners = markSpeaker(owners, found.device, found.stored, shared, all);
+      refresh();
+      await options.saveOwners?.(owners);
+      return { device: found.device, shared };
     },
     userAt,
     userHeard(place, at = now()) {

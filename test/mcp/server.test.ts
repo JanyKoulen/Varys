@@ -93,6 +93,9 @@ function fakeClient(fail = false) {
     async use() {
       return { place: "home", ready: true };
     },
+    async share({ device, shared }) {
+      return { device: { id: "tv", name: device }, shared };
+    },
     async places() {
       return [];
     },

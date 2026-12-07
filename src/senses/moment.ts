@@ -139,15 +139,22 @@ function deviceWords(device: PoolDevice): string {
  * What each role uses in a place and what else could take it now, in one line, so an agent asked
  * to "talk through the TV" knows the devices without looking them up.
  */
-export function devicesLine(place: Pick<PlaceState, "using" | "options" | "playing">): string {
+export function devicesLine(
+  place: Pick<PlaceState, "using" | "options" | "playing" | "shared">,
+): string {
   return deviceRoles
     .map(([role, label]) => {
       const using = place.using[role];
       const playing = role === "speaker" ? place.playing : undefined;
+      // A speaker others use too, so an agent knows why Varys doesn't talk there by itself.
+      const words = (device: PoolDevice) =>
+        role === "speaker" && place.shared?.includes(device.id)
+          ? `${deviceWords(device)} (shared)`
+          : deviceWords(device);
       const others = place.options[role]
         .filter((device) => device.id !== using?.id && device.id !== playing?.id)
-        .map(deviceWords);
-      const now = using === undefined ? "none on" : deviceWords(using);
+        .map(words);
+      const now = using === undefined ? "none on" : words(using);
       const busy =
         playing === undefined ? "" : `, while ${deviceWords(playing)} plays something else`;
       const also = others.length === 0 ? "" : `; also on: ${others.join(", ")}`;

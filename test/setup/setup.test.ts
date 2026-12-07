@@ -64,6 +64,7 @@ describe("config", () => {
       findCameras: true,
       findSpeakers: true,
       sounds: { enabled: true },
+      speakerOwners: { shared: [], personal: [] },
     });
   });
 

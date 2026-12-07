@@ -173,6 +173,11 @@ function fakeClient(
         ? { place: "home", ready: true }
         : { place: "home", device: { id: "p1", name: "Sam's iPhone" }, ready: true };
     },
+    async share(request) {
+      calls.push(["share", request]);
+      check();
+      return { device: { id: "tv", name: "Living room TV" }, shared: request.shared };
+    },
     async nearby() {
       check();
       return [];
@@ -188,8 +193,12 @@ function fakeClient(
           options: {
             microphone: [{ id: "computer", name: "This computer" }],
             camera: [],
-            speaker: [{ id: "cast-living-room-speaker", name: "Living room speaker" }],
+            speaker: [
+              { id: "cast-living-room-speaker", name: "Living room speaker" },
+              { id: "cast-tv", name: "Living room TV", model: "TV" },
+            ],
           },
+          shared: ["cast-tv"],
         },
       ];
     },
@@ -367,8 +376,43 @@ describe("varys commands", () => {
     expect(result.out.split("\n")).toEqual([
       "Microphone: automatic (using This computer)",
       "Camera: Sam's iPhone, not on (none on)",
-      "Speaker: automatic (none on) · also on: Living room speaker",
+      "Speaker: automatic (none on) · also on: Living room speaker, Living room TV (shared)",
     ]);
+  });
+
+  it("says a speaker is shared or the user's own", async () => {
+    const { client, calls } = fakeClient();
+    const shared = await exec(["use", "speaker", "Living", "room", "TV", "--shared"], { client });
+    expect(shared.code).toBe(0);
+    expect(shared.out).toContain("Living room TV is shared");
+    expect(calls).toContainEqual(["share", { device: "Living room TV", shared: true }]);
+    const mine = await exec(["use", "speaker", "TV", "--personal"], { client });
+    expect(mine.out).toContain("Living room TV is yours");
+    for (const wrong of [
+      ["use", "camera", "TV", "--shared"],
+      ["use", "speaker", "--shared"],
+      ["use", "speaker", "TV", "--shared", "--personal"],
+    ]) {
+      expect((await exec(wrong, { client })).code).toBe(2);
+    }
+  });
+
+  it("keeps a shared speaker in config.json while Varys isn't running", async () => {
+    await writeFile(
+      join(home, "config.json"),
+      JSON.stringify({
+        castSpeakers: [{ name: "Kitchen speaker" }],
+        personalSpeakers: ["Kitchen speaker"],
+      }),
+    );
+    const { client } = fakeClient({ failWith: new NotRunningError() });
+    const result = await exec(["use", "speaker", "kitchen", "--shared"], { client });
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("Kitchen speaker is shared");
+    expect(JSON.parse(await readFile(join(home, "config.json"), "utf8"))).toEqual({
+      castSpeakers: [{ name: "Kitchen speaker" }],
+      sharedSpeakers: ["Kitchen speaker"],
+    });
   });
 
   it("keeps a pick in config.json while Varys isn't running", async () => {

@@ -117,6 +117,10 @@ describe("control endpoint", () => {
         if (device === "toaster") throw new Error('No device called "toaster".');
         return { place: place ?? "home", device: { id: "p1", name: "Phone" }, ready: false };
       },
+      async share(device, shared) {
+        calls.push(["share", device, shared]);
+        return { device: { id: "tv", name: "Living room TV", model: "TV" }, shared };
+      },
       async places() {
         return [];
       },
@@ -342,6 +346,15 @@ describe("control endpoint", () => {
       ["use", "camera", "phone", "garage"],
       ["use", "microphone", "toaster", undefined],
     ]);
+  });
+
+  it("says a speaker is shared or the user's own", async () => {
+    const client = createControlClient({ home });
+    expect(await client.share({ device: "TV", shared: false })).toEqual({
+      device: { id: "tv", name: "Living room TV", model: "TV" },
+      shared: false,
+    });
+    expect(calls).toEqual([["share", "TV", false]]);
   });
 
   it("passes handler errors back to the client", async () => {

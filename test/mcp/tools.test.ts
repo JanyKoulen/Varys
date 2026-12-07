@@ -331,4 +331,28 @@ describe("the use tool", () => {
       text: "Picked the microphone of Kitchen phone. It isn't on, so Varys uses it once it is.",
     });
   });
+
+  it("keeps whether others use a speaker too, without picking it", async () => {
+    const asked: unknown[] = [];
+    const client = {
+      use: async () => {
+        throw new Error("picked");
+      },
+      share: async (request: { device: string; shared: boolean }) => {
+        asked.push(request);
+        return { device: { id: "cast:2", name: "Kitchen speaker" }, shared: request.shared };
+      },
+    } as unknown as ControlClient;
+    const result = await callTool(
+      client,
+      "use",
+      { role: "speaker", device: "kitchen", shared: true },
+      userSession,
+    );
+    expect(asked).toEqual([{ device: "kitchen", shared: true }]);
+    expect(result.content[0]).toEqual({
+      type: "text",
+      text: "Kitchen speaker is shared now: Varys talks there only when the user is beside it or picks it.",
+    });
+  });
 });

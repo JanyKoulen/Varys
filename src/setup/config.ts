@@ -18,7 +18,7 @@ import {
 } from "../sensors/cast-speakers.js";
 import { type DeviceEntry, type DeviceKind, deviceIdFrom } from "../sensors/device-kind.js";
 import { type AddedDevices, deviceKinds } from "../sensors/device-kinds.js";
-import { type PlaceSettings, type Role, roles } from "../server/places.js";
+import { type PlaceSettings, type Role, roles, type SpeakerOwners } from "../server/places.js";
 import { type ConnectableAgent, connectableAgents } from "./agents.js";
 
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
@@ -193,10 +193,12 @@ const fileSchema = z
     agent: agentSchema.prefault({}),
     places: placesConfigSchema,
     /**
-     * Speakers others in the home use too, such as the family's TV, by name or id: Varys speaks
-     * there only when the user is beside one or picks it. Unset means every TV; [] means none.
+     * Speakers others in the home use too, besides every TV, by name or id: Varys speaks there
+     * only when the user is beside one or picks it.
      */
-    sharedSpeakers: z.array(deviceRef).optional(),
+    sharedSpeakers: z.array(deviceRef).default([]),
+    /** Speakers that are the user's own even so, such as a TV in their room. */
+    personalSpeakers: z.array(deviceRef).default([]),
     conversation: conversationConfigSchema.prefault({}),
     /**
      * On a Mac, Varys hears and speaks through the Mac's own microphone and speaker, with its
@@ -280,8 +282,8 @@ export type SoundsConfig = z.infer<typeof soundsConfigSchema>;
 export interface AppConfig {
   agent: AgentConfig;
   places: Record<string, PlaceSettings>;
-  /** Speakers others use too, by name or id; undefined means every TV. */
-  sharedSpeakers: string[] | undefined;
+  /** Speakers others use too besides every TV, and speakers that are the user's own even so. */
+  speakerOwners: SpeakerOwners;
   conversation: ConversationConfig;
   macAudio: boolean;
   /** Undefined when it is turned off. */
@@ -356,7 +358,10 @@ export function parseAppConfig(raw: unknown): AppConfig {
       ),
     },
     places: result.data.places,
-    sharedSpeakers: result.data.sharedSpeakers,
+    speakerOwners: {
+      shared: result.data.sharedSpeakers,
+      personal: result.data.personalSpeakers,
+    },
     conversation: result.data.conversation,
     macAudio: result.data.macAudio,
     computerAudio:
@@ -493,6 +498,19 @@ export function savePlaceChoice(
   });
 }
 
+/** Keeps which speakers others use too and which are the user's own; an empty list is left out. */
+export function saveSpeakerOwners(path: string, owners: SpeakerOwners): Promise<void> {
+  return changeConfig(path, (root) => {
+    const next: Record<string, unknown> = { ...root };
+    const lists = { sharedSpeakers: owners.shared, personalSpeakers: owners.personal };
+    for (const [key, refs] of Object.entries(lists)) {
+      if (refs.length === 0) delete next[key];
+      else next[key] = [...refs];
+    }
+    return next;
+  });
+}
+
 /**
  * Keeps what Varys learned about devices config.json adds under `key`, e.g. a camera's ONVIF id
  * and the new address of one that moved, in each one's entry. Leaves the file alone when there
@@ -612,8 +630,10 @@ export function keepCastSpeaker(path: string, news: CastSpeakerNews): Promise<vo
         }),
       );
     }
-    if (Array.isArray(root.sharedSpeakers)) {
-      root.sharedSpeakers = root.sharedSpeakers.map((ref: unknown) => {
+    for (const key of ["sharedSpeakers", "personalSpeakers"]) {
+      const refs = root[key];
+      if (!Array.isArray(refs)) continue;
+      root[key] = refs.map((ref: unknown) => {
         if (!named(ref)) return ref;
         changed = true;
         return news.deviceId;

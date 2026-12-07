@@ -9,18 +9,28 @@ import { listAddedDevices } from "../../sensors/device-kinds.js";
 import { MAC_AUDIO_DEVICE_ID } from "../../sensors/mac-audio.js";
 import { thisComputerDevices } from "../../sensors/this-computer.js";
 import { openDeviceStore } from "../../server/devices.js";
-import { findChoice, type PoolDevice, parseRole, type Role, roles } from "../../server/places.js";
+import {
+  findChoice,
+  markSpeaker,
+  type PoolDevice,
+  parseRole,
+  type Role,
+  roles,
+} from "../../server/places.js";
 import {
   type AppConfig,
   parseAppConfig,
   readConfigFile,
   savePlaceChoice,
+  saveSpeakerOwners,
 } from "../../setup/config.js";
 
 import type { Command } from "../command.js";
 
-const useUsage =
-  "Usage: varys use [<mic|camera|speaker> <device|auto>] [--place <place>], e.g. varys use camera phone";
+const useUsage = [
+  "Usage: varys use [<mic|camera|speaker> <device|auto>] [--place <place>], e.g. varys use camera phone",
+  "       varys use speaker <device> --shared|--personal, e.g. varys use speaker TV --personal",
+].join("\n");
 
 interface UseContext {
   output: Output;
@@ -55,7 +65,11 @@ async function printPlaces({ output, paths, client }: UseContext): Promise<numbe
         // What else could take the role now, so the user sees what there is to pick.
         const others = place.options[role]
           .filter((device) => device.id !== using?.id)
-          .map((device) => device.name);
+          .map((device) =>
+            role === "speaker" && place.shared?.includes(device.id)
+              ? `${device.name} (shared)`
+              : device.name,
+          );
         const also = others.length === 0 ? "" : ` · also on: ${others.join(", ")}`;
         output.out(`${places.length > 1 ? "  " : ""}${roleNames[role]}: ${line}${also}`);
       }
@@ -101,6 +115,47 @@ async function configDevices(config: AppConfig, paths: VarysPaths): Promise<Pool
       namedByDevice: speaker.id !== undefined,
     })),
   ];
+}
+
+/** Says a speaker is one others use too, or the user's own, live when Varys runs. */
+async function share(device: string, shared: boolean, context: UseContext): Promise<number> {
+  const { output, paths, client } = context;
+  const said = (name: string) =>
+    shared
+      ? `${name} is shared: Varys talks there only when you're beside it or pick it.`
+      : `${name} is yours: Varys talks there like any other speaker.`;
+  try {
+    const answer = await client.share({ device, shared });
+    output.out(said(answer.device.name));
+    return 0;
+  } catch (error) {
+    if (!(error instanceof NotRunningError)) {
+      output.err(errorMessage(error));
+      return 1;
+    }
+  }
+  // Varys isn't running: check the name against the devices it knows and keep it.
+  try {
+    const config = parseAppConfig(await readConfigFile(paths.config));
+    const devices = await configDevices(config, paths);
+    const found = findChoice(
+      new Map(Object.entries(config.places)),
+      devices,
+      device,
+      undefined,
+      "speaker",
+    );
+    if (found.device === undefined || found.stored === undefined) throw new Error(useUsage);
+    await saveSpeakerOwners(
+      paths.config,
+      markSpeaker(config.speakerOwners, found.device, found.stored, shared, devices),
+    );
+    output.out(said(found.device.name));
+    return 0;
+  } catch (error) {
+    output.err(errorMessage(error));
+    return 1;
+  }
 }
 
 /** Picks the microphone, camera or speaker for a place, live when Varys runs. */
@@ -167,18 +222,47 @@ export const command: Command = {
       args: "[<mic|camera|speaker> <device|auto>] [--place <place>]",
       summary:
         "Pick the microphone, camera or speaker Varys uses, from any device; alone, show what each uses",
-      details: "auto lets Varys pick. A pick is kept for the next start.",
-      options: [["--place <place>", "Pick for this place"]],
-      examples: ["varys use", "varys use camera phone", "varys use mic auto"],
+      details:
+        "auto lets Varys pick. A pick is kept for the next start. A speaker others use too, such as the family's TV (every TV, unless you say it is yours), speaks for you only when you're beside it or pick it.",
+      options: [
+        ["--place <place>", "Pick for this place"],
+        ["--shared", "Instead of picking: others use this speaker too"],
+        ["--personal", "Instead of picking: this speaker is yours"],
+      ],
+      examples: [
+        "varys use",
+        "varys use camera phone",
+        "varys use mic auto",
+        'varys use speaker "Living room TV" --shared',
+      ],
     },
   ],
   run: async (args, { output, paths, client }) => {
     const { values, positionals } = parseArgs({
       args,
       allowPositionals: true,
-      options: { place: { type: "string" } },
+      options: {
+        place: { type: "string" },
+        shared: { type: "boolean" },
+        personal: { type: "boolean" },
+      },
     });
     const [role, ...device] = positionals;
-    return use(role, device.join(" ").trim(), values.place, { output, paths, client });
+    const context = { output, paths, client };
+    const name = device.join(" ").trim();
+    if (values.shared === true || values.personal === true) {
+      const speaker =
+        values.shared !== values.personal &&
+        role !== undefined &&
+        parseRole(role) === "speaker" &&
+        name !== "" &&
+        !/^(auto|automatic)$/i.test(name);
+      if (!speaker) {
+        output.err(useUsage);
+        return 2;
+      }
+      return share(name, values.shared === true, context);
+    }
+    return use(role, name, values.place, context);
   },
 };

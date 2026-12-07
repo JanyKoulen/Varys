@@ -356,7 +356,7 @@ const use = tool({
     openWorldHint: false,
   },
   description:
-    'Pick the speaker, microphone or camera Varys uses, from the devices now lists, e.g. "talk to me through the TV" is role speaker, device "TV". Takes effect at once and lasts until changed, but a picked speaker only until the user moves elsewhere.',
+    'Pick the speaker, microphone or camera Varys uses, from the devices now lists, e.g. "talk to me through the TV" is role speaker, device "TV". Takes effect at once and lasts until changed, but a picked speaker only until the user moves elsewhere. With shared, it picks nothing and only keeps whether others use that speaker too: when the user says "the kitchen speaker is shared" or "the TV in my room is mine".',
   args: z.object({
     role: z.enum(["speaker", "microphone", "camera"]).describe("Which kind of device to pick"),
     device: z
@@ -367,9 +367,23 @@ const use = tool({
         'The device\'s name as now lists it, or a word of it such as "TV"; "auto" to let Varys pick one that is on',
       ),
     place: z.string().min(1).max(64).optional().describe("Only this place; omit for the first"),
+    shared: z
+      .boolean()
+      .optional()
+      .describe(
+        "Instead of picking: true when others in the home use this speaker too, so Varys talks there only beside the user or when they pick it; false when it is the user's own. Every TV counts as shared until the user says otherwise.",
+      ),
   }),
   audience: "everyone",
   async run(args, client) {
+    if (args.shared !== undefined) {
+      const { device, shared } = await client.share({ device: args.device, shared: args.shared });
+      return text(
+        shared
+          ? `${device.name} is shared now: Varys talks there only when the user is beside it or picks it.`
+          : `${device.name} is the user's own now: Varys talks there like any other speaker.`,
+      );
+    }
     const auto = /^(auto|automatic)$/i.test(args.device);
     const choice = await client.use({
       role: args.role,

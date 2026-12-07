@@ -312,10 +312,11 @@ A speaker listed under `castSpeakers` in `config.json` is one Varys may also spe
 
 A place keeps the speaker picked for it by the speaker's device id (`cast-` and its Cast id), not its name, for the same reason. A pick or a place's `devices` that named the speaker by name is changed to its id the first time Varys finds it.
 
-A speaker others in the home use too, such as the family's TV, speaks for you only when you are beside it, or once you pick it ("talk to me through the TV") and until you go elsewhere; it isn't used just because `config.json` picks it, unless no other speaker is on. Every TV counts as one until `sharedSpeakers` in `config.json` lists them by name or id; `[]` means none:
+A speaker others in the home use too, such as the family's TV, speaks for you only when you are beside it, or once you pick it ("talk to me through the TV") and until you go elsewhere; it isn't used just because `config.json` picks it, unless no other speaker is on. Every TV counts as one. Say which others are, or that a TV is yours, with `varys use speaker <name> --shared` or `--personal`, or out loud ("the kitchen speaker is shared"); Varys keeps it in `config.json` by name or id:
 
 ```json
-"sharedSpeakers": ["Living Room TV", "Kitchen display"]
+"sharedSpeakers": ["Kitchen display"],
+"personalSpeakers": ["Bedroom TV"]
 ```
 
 When a speaker stops answering, for example because the computer moved to a phone's hotspot, it stops being a device: the place speaks through its other speaker until Varys finds it again, which it checks every minute.

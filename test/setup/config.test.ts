@@ -11,6 +11,7 @@ import {
   saveDefaultAgent,
   saveLeftOutAgents,
   savePlaceChoice,
+  saveSpeakerOwners,
   saveSpokenApprovals,
   saveUserName,
   saveVoicePick,
@@ -84,7 +85,8 @@ describe("places in config.json", () => {
       file,
       JSON.stringify({
         castSpeakers: [{ name: "TV speaker" }, { name: "Den", address: "192.168.1.30" }],
-        sharedSpeakers: ["TV speaker", "Den"],
+        sharedSpeakers: ["TV speaker"],
+        personalSpeakers: ["Den"],
         places: {
           home: { devices: "all", folders: "all", speaker: "tv speaker" },
           garage: {
@@ -109,7 +111,8 @@ describe("places in config.json", () => {
         { name: "TV speaker", id: "0f1e2d" },
         { name: "Den", address: "192.168.1.30" },
       ],
-      sharedSpeakers: ["cast-0f1e2d", "Den"],
+      sharedSpeakers: ["cast-0f1e2d"],
+      personalSpeakers: ["Den"],
       places: {
         home: { devices: "all", folders: "all", speaker: "cast-0f1e2d" },
         garage: {
@@ -129,6 +132,14 @@ describe("places in config.json", () => {
     expect(renamed.castSpeakers[0]).toEqual({ name: "Hall Mini", id: "0f1e2d" });
     expect(renamed.places).toEqual(kept.places);
     expect(parseAppConfig(renamed).castSpeakers[0]).toEqual({ name: "Hall Mini", id: "0f1e2d" });
+  });
+
+  it("keeps which speakers are shared, leaving out an empty list", async () => {
+    await writeFile(file, JSON.stringify({ sharedSpeakers: ["Den"], personalSpeakers: ["TV"] }));
+    await saveSpeakerOwners(file, { shared: ["Den", "Hall"], personal: [] });
+    const kept = JSON.parse(await readFile(file, "utf8"));
+    expect(kept).toEqual({ sharedSpeakers: ["Den", "Hall"] });
+    expect(parseAppConfig(kept).speakerOwners).toEqual({ shared: ["Den", "Hall"], personal: [] });
   });
 
   it("keeps the id, and then the new address, of a speaker config.json gives by address", async () => {

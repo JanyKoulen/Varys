@@ -660,7 +660,9 @@ describe("the speaker", () => {
     const shared = open(config);
     expect(shared.device("home", "speaker")).toEqual(computer);
     shared.close();
-    const theirs = open(config, undefined, { shared: [] });
+    const theirs = open(config, undefined, {
+      owners: { shared: [], personal: ["Living room TV"] },
+    });
     expect(theirs.device("home", "speaker")).toEqual(tv);
     theirs.close();
   });
@@ -673,11 +675,45 @@ describe("the speaker", () => {
     const places = open(
       { home: { devices: "all", folders: "all", speaker: "cast-abc" } },
       undefined,
-      { shared: ["Old den name"] },
+      { owners: { shared: ["Old den name"], personal: [] } },
     );
     expect(places.device("home", "speaker")).toEqual(den);
     places.keepById("cast-abc", ["Old den name"]);
     expect(places.device("home", "speaker")).toEqual(computer);
+    places.close();
+  });
+
+  it("is told which speakers are shared and which are the user's own, and keeps it", async () => {
+    const tv = { id: "cast-tv", name: "Living room TV", model: "TV", namedByDevice: true };
+    const mini = { id: "m1", name: "Bedroom Mini" };
+    const { connect, open } = pool([tv, mini, computer]);
+    for (const id of ["cast-tv", "m1", "computer"]) {
+      connect(id, { camera: false, microphone: false });
+    }
+    const kept: unknown[] = [];
+    const places = open(
+      { home: { devices: "all", folders: "all", speaker: "Bedroom Mini" } },
+      undefined,
+      {
+        saveOwners: async (owners) => {
+          kept.push(owners);
+        },
+      },
+    );
+    expect(places.list()[0]?.shared).toEqual(["cast-tv"]);
+    expect(places.device("home", "speaker")).toEqual(mini);
+    // "The Mini is shared too."
+    expect(await places.share("mini", true)).toEqual({ device: mini, shared: true });
+    expect(places.device("home", "speaker")).toEqual(computer);
+    expect(places.list()[0]?.shared).toEqual(["cast-tv", "m1"]);
+    // "The TV is mine": kept by its id, which stays when it is renamed.
+    await places.share("TV", false);
+    expect(places.list()[0]?.shared).toEqual(["m1"]);
+    // "The Mini is mine after all": once in one list only.
+    await places.share("Bedroom Mini", false);
+    expect(places.device("home", "speaker")).toEqual(mini);
+    expect(kept.at(-1)).toEqual({ shared: [], personal: ["cast-tv", "Bedroom Mini"] });
+    await expect(places.share("kitchen", true)).rejects.toThrow('No device called "kitchen"');
     places.close();
   });
 });

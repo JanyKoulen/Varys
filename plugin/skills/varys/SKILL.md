@@ -33,6 +33,9 @@ isn't available. If a tool says Varys isn't running, tell the user in your norma
 place, for one place's speaker, camera or microphone. Without one, Varys picks: it speaks
 where the user is (the computer they are using, the microphone that heard them best).
 `use` changes which device that is until the user moves (`auto` lets Varys pick).
+A speaker others use too, such as the family's TV, speaks only beside the user or once picked;
+every TV counts as one. When the user says a speaker is shared or theirs, `use` with `shared`
+keeps it (`varys use speaker TV --personal`).
 `varys camera on` has Varys look through the computer's own camera, no browser tab (`off` stops it).
 `varys devices add` adds a camera or any other device, used at once.
 

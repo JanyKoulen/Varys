@@ -16,7 +16,7 @@ import { writePrivateFile } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
 import { errorMessage } from "../core/unknown.js";
 import type { LessonResult, LessonUpdate } from "../senses/lessons.js";
-import type { Choice, PlaceState, Role } from "../server/places.js";
+import type { Choice, PlaceState, PoolDevice, Role } from "../server/places.js";
 import {
   type ApproveResponse,
   agentsRequestSchema,
@@ -51,6 +51,7 @@ import {
   type Still,
   sayRequestSchema,
   screenRequestSchema,
+  shareRequestSchema,
   statusRequestSchema,
   tellRequestSchema,
   typedRequestSchema,
@@ -145,6 +146,8 @@ export interface ControlHandlers {
   ): Promise<ObserveResponse>;
   /** Picks the device for a role, or automatic without one. */
   use(role: Role, device?: string, place?: string): Promise<Choice>;
+  /** Says a speaker is one others use too, or the user's own. */
+  share?(device: string, shared: boolean): Promise<{ device: PoolDevice; shared: boolean }>;
   /** Each place with the device picked and used for each role. */
   places(): Promise<PlaceState[]>;
   /** Devices found on the network that the user hasn't added yet, such as cameras. */
@@ -346,6 +349,9 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
     "/sensors": async () => ({ devices: (await handlers.sensors?.()) ?? [] }),
     "/use": route(useRequestSchema, ({ role, device, place }) =>
       theirs(() => handlers.use(role, device, place)),
+    ),
+    "/share": route(shareRequestSchema, ({ device, shared }) =>
+      theirs(() => present(handlers.share)(device, shared)),
     ),
     "/places": async () => ({ places: await handlers.places() }),
     "/nearby": async () => ({ devices: (await handlers.nearby?.()) ?? [] }),

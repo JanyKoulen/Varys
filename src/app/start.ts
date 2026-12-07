@@ -42,6 +42,7 @@ import {
   keepSatelliteNews,
   loadConfig,
   savePlaceChoice,
+  saveSpeakerOwners,
 } from "../setup/config.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
@@ -222,7 +223,8 @@ async function runVarys(
     secureConsole: await consoleOverHttps(paths.home),
     port: options.port,
     places: config.places,
-    sharedSpeakers: config.sharedSpeakers,
+    speakerOwners: config.speakerOwners,
+    saveSpeakerOwners: (owners) => saveSpeakerOwners(paths.config, owners),
     savePlace: (place, role, device) => savePlaceChoice(paths.config, place, role, device),
     log: (line) => print(`  server: ${line}`),
     addedDevices: config.addedDevices,

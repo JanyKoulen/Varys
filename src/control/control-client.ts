@@ -51,11 +51,14 @@ import {
   type SayResponse,
   type ScreenRequest,
   type SensorsResponse,
+  type ShareRequest,
+  type ShareResponse,
   type StatusRequest,
   type Still,
   sayResponseSchema,
   screenResponseSchema,
   sensorsResponseSchema,
+  shareResponseSchema,
   statusResponseSchema,
   type TellRequest,
   type TypedRequest,
@@ -172,6 +175,8 @@ export interface ControlClient {
   rename(agent: string, name: string): Promise<string | undefined>;
   /** Picks the device for a role; without a device, Varys picks one that is on. */
   use(request: UseRequest): Promise<UseResponse>;
+  /** Says a speaker is one others use too, or the user's own. */
+  share(request: ShareRequest): Promise<ShareResponse>;
   places(): Promise<PlacesResponse["places"]>;
   /** Devices found on the network that the user hasn't added yet, such as cameras. */
   nearby(): Promise<NearbyDevice[]>;
@@ -382,6 +387,9 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
     },
     async use(request) {
       return answer(post("/use", request, 5000), useResponseSchema);
+    },
+    async share(request) {
+      return answer(post("/share", request, 5000), shareResponseSchema);
     },
     async places() {
       const reply = await answerOrNothing(post("/places", {}, 5000), placesResponseSchema);

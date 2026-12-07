@@ -447,6 +447,16 @@ describe("the devices line", () => {
     );
   });
 
+  it("marks speakers others use too", () => {
+    expect(
+      devicesLine({
+        using: { speaker: mac },
+        options: { speaker: [mac, tv], microphone: [], camera: [] },
+        shared: ["cast:2"],
+      }),
+    ).toContain('Speaker: Mac speakers and mic; also on: Living room 55" screen [TV] (shared).');
+  });
+
   it("leaves out a model the name already says", () => {
     const named = { id: "cast:3", name: "Kitchen TV", model: "TV" };
     expect(

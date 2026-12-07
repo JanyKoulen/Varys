@@ -337,6 +337,15 @@ export const useResponseSchema = z.object({
   device: roleDevice.optional(),
   ready: z.boolean(),
 });
+/**
+ * Says a speaker is one others in the home use too, such as the family's TV, or the user's own:
+ * Varys speaks from a shared one only beside the user, or once they pick it.
+ */
+export const shareRequestSchema = z.object({
+  device: z.string().min(1).max(128),
+  shared: z.boolean(),
+});
+export const shareResponseSchema = z.object({ device: roleDevice, shared: z.boolean() });
 const perRole = <T extends z.ZodType>(schema: T) =>
   z.object({ microphone: schema, camera: schema, speaker: schema }).partial();
 /**
@@ -366,6 +375,8 @@ export const placesResponseSchema = z.object({
       }),
       /** The chosen speaker while it plays something else and Varys speaks from another. */
       playing: roleDevice.optional(),
+      /** The ids of its speakers others use too. */
+      shared: z.array(z.string()).optional(),
     }),
   ),
 });
@@ -570,6 +581,8 @@ export type AgentsResponse = z.infer<typeof agentsResponseSchema>;
 export type SensorsResponse = z.infer<typeof sensorsResponseSchema>;
 export type UseRequest = z.infer<typeof useRequestSchema>;
 export type UseResponse = z.infer<typeof useResponseSchema>;
+export type ShareRequest = z.infer<typeof shareRequestSchema>;
+export type ShareResponse = z.infer<typeof shareResponseSchema>;
 export type PlacesResponse = z.infer<typeof placesResponseSchema>;
 export type NearbyDevice = z.infer<typeof nearbyDeviceSchema>;
 export type ViewState = z.infer<typeof viewStateSchema>;
