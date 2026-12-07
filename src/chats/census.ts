@@ -1,6 +1,5 @@
-import { execFile } from "node:child_process";
 import type { OpenSession, SessionAgent } from "../agents/kind.js";
-import { parseProcessTable } from "./harness.js";
+import { runsUnder } from "./harness.js";
 
 // Reads each agent's own list of its open sessions, e.g. `claude agents --json`, so Varys knows
 // every session on the computer, also those whose hooks haven't reported. Varys's own runs are
@@ -31,46 +30,16 @@ export interface CensusOptions {
   agents: readonly SessionAgent[];
   /** Varys's own process: sessions running under it are its own runs. */
   ownPid?: number;
-  /** The processes running now, by id, with their parents; undefined where it can't tell. */
-  processes?: (signal?: AbortSignal) => Promise<Map<number, { ppid: number }> | undefined>;
+  /**
+   * The processes running now, by id, with their parents; undefined where it can't tell. Read
+   * only when a list gives a session's process.
+   */
+  processes?: (signal?: AbortSignal) => Promise<ReadonlyMap<number, { ppid: number }> | undefined>;
   /** How often an agent with no session open is read, to find one its hooks haven't reported. */
   quietMs?: number;
   /** The longest an agent that couldn't list its sessions is left alone. */
   maxRestMs?: number;
   now?: () => number;
-}
-
-const maxDepth = 8;
-
-/** Whether `pid` runs under `ancestor`, a few parents up at most. */
-export function runsUnder(
-  rows: Map<number, { ppid: number }>,
-  pid: number,
-  ancestor: number,
-): boolean {
-  let current = pid;
-  for (let depth = 0; depth < maxDepth && current > 1; depth += 1) {
-    const parent = rows.get(current)?.ppid;
-    if (parent === undefined) return false;
-    if (parent === ancestor) return true;
-    current = parent;
-  }
-  return false;
-}
-
-/** The processes running now, from one `ps` call; undefined where there is no `ps` (Windows). */
-export function processTable(
-  signal?: AbortSignal,
-): Promise<Map<number, { ppid: number }> | undefined> {
-  if (process.platform === "win32") return Promise.resolve(undefined);
-  return new Promise((resolve) => {
-    execFile(
-      "ps",
-      ["-A", "-o", "pid=,ppid=,command="],
-      { timeout: 2000, maxBuffer: 8 * 1024 * 1024, signal },
-      (error, stdout) => resolve(error === null ? parseProcessTable(stdout) : undefined),
-    );
-  });
 }
 
 /** How one agent's list was read last. */
@@ -105,17 +74,22 @@ export function createCensus(options: CensusOptions): ReadSessionLists {
     const readAt = now();
     const reading = listing.filter((agent) => due(agent, readAt, open));
     if (reading.length === 0) return [];
-    const [lists, rows] = await Promise.all([
-      Promise.all(reading.map((agent) => agent.openSessions?.(signal).catch(() => undefined))),
-      options.ownPid === undefined ? undefined : options.processes?.(signal),
-    ]);
+    const lists = await Promise.all(
+      reading.map((agent) => agent.openSessions?.(signal).catch(() => undefined)),
+    );
+    const ownPid = options.ownPid;
+    const withPid = lists.some((list) => list?.some((session) => session.pid !== undefined));
+    const rows =
+      ownPid === undefined || !withPid || signal?.aborted === true
+        ? undefined
+        : await options.processes?.(signal);
     // Stopped: what was read is cut short, and says nothing of the agents.
     if (signal?.aborted === true) return [];
     const own = (session: OpenSession) =>
       rows !== undefined &&
-      options.ownPid !== undefined &&
+      ownPid !== undefined &&
       session.pid !== undefined &&
-      runsUnder(rows, session.pid, options.ownPid);
+      runsUnder(rows, session.pid, ownPid);
     const found: SessionList[] = [];
     reading.forEach((agent, index) => {
       const sessions = lists[index];

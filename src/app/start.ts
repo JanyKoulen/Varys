@@ -21,9 +21,9 @@ import {
   switchAdvice,
 } from "../agents/mac-access.js";
 import { createRunQueue } from "../agents/run-queue.js";
-import { createCensus, processTable } from "../chats/census.js";
+import { createCensus } from "../chats/census.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
-import { processAlive } from "../chats/harness.js";
+import { processAlive, processTable } from "../chats/harness.js";
 import { createMomentJudge } from "../chats/moment-judge.js";
 import { createProjects, savedSessions } from "../chats/projects.js";
 import { otherSessionsNote } from "../chats/switchboard-words.js";

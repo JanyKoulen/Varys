@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OpenSession, SessionAgent } from "../../src/agents/kind.js";
-import { createCensus, runsUnder } from "../../src/chats/census.js";
+import { createCensus } from "../../src/chats/census.js";
+import { runsUnder } from "../../src/chats/harness.js";
 
 function agent(id: string, list: () => Promise<OpenSession[] | undefined>): SessionAgent {
   return { id, label: id, shortLabel: id, can: { deliver: false }, openSessions: list };
@@ -122,6 +123,24 @@ describe("reading the agents' own lists of open sessions", () => {
     clock = 30_000;
     expect(await read()).toEqual([]);
     expect(asked).toBe(1);
+  });
+
+  it("reads the processes only when a list gives a session's process", async () => {
+    let read = 0;
+    let listed: OpenSession[] = [{ sessionId: "a", state: "idle" }];
+    const census = createCensus({
+      agents: [agent("codex", async () => listed)],
+      ownPid: 10,
+      processes: async () => {
+        read += 1;
+        return new Map();
+      },
+    });
+    await census();
+    expect(read).toBe(0);
+    listed = [{ sessionId: "a", state: "idle", pid: 50 }];
+    await census();
+    expect(read).toBe(1);
   });
 
   it("treats a list that throws as one it couldn't read", async () => {

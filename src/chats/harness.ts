@@ -29,9 +29,38 @@ export function parseProcessTable(text: string): Map<number, ProcessRow> {
   return rows;
 }
 
+/** The processes running now, by one `ps` call; undefined without `ps` (Windows) or on failure. */
+export function processTable(signal?: AbortSignal): Promise<Map<number, ProcessRow> | undefined> {
+  if (process.platform === "win32") return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    execFile(
+      "ps",
+      ["-A", "-o", "pid=,ppid=,command="],
+      { timeout: 2000, maxBuffer: 8 * 1024 * 1024, signal },
+      (error, stdout) => resolve(error === null ? parseProcessTable(stdout) : undefined),
+    );
+  });
+}
+
+/** Whether `pid` runs under `ancestor`, a few parents up at most. */
+export function runsUnder(
+  rows: ReadonlyMap<number, { ppid: number }>,
+  pid: number,
+  ancestor: number,
+): boolean {
+  let current = pid;
+  for (let depth = 0; depth < maxDepth && current > 1; depth += 1) {
+    const parent = rows.get(current)?.ppid;
+    if (parent === undefined) return false;
+    if (parent === ancestor) return true;
+    current = parent;
+  }
+  return false;
+}
+
 /** Walks up from `pid` to the nearest process of one of the agents. */
 export function findHarness(
-  rows: Map<number, ProcessRow>,
+  rows: ReadonlyMap<number, ProcessRow>,
   pid: number,
   kinds: readonly SessionAgent[] = builtInAgents,
 ): Harness | undefined {
@@ -46,21 +75,13 @@ export function findHarness(
   return undefined;
 }
 
-/** One `ps` call; undefined where there is no `ps` (Windows) or it fails. */
-export function harnessOf(
+/** The agent process `pid` runs under, from one `ps` call; undefined where it can't tell. */
+export async function harnessOf(
   pid = process.ppid,
   kinds: readonly SessionAgent[] = builtInAgents,
 ): Promise<Harness | undefined> {
-  if (process.platform === "win32") return Promise.resolve(undefined);
-  return new Promise((resolve) => {
-    execFile(
-      "ps",
-      ["-A", "-o", "pid=,ppid=,command="],
-      { timeout: 2000, maxBuffer: 8 * 1024 * 1024 },
-      (error, stdout) =>
-        resolve(error === null ? findHarness(parseProcessTable(stdout), pid, kinds) : undefined),
-    );
-  });
+  const rows = await processTable();
+  return rows === undefined ? undefined : findHarness(rows, pid, kinds);
 }
 
 /**
