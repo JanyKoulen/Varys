@@ -64,9 +64,10 @@ import { createWaits } from "./waits.js";
 
 // The running Varys: the one object every part of `varys start` reaches the others through. It
 // sends every event to the routines (routines.ts) and to the recent-events log; everything Varys
-// says goes through speaking.ts; agents' requests from the control endpoint (say, ask, approve,
-// when, look, tell) are answered here with the help of asking.ts, approvals.ts, waits.ts and
-// sessions.ts. start.ts builds it; nothing below this folder knows it exists.
+// says goes through speaking.ts, and what it says once a conversation ends through
+// after-conversation.ts; agents' requests from the control endpoint (say, ask, approve, when,
+// look, tell) are answered here with the help of asking.ts, approvals.ts, waits.ts, looking.ts
+// and sessions.ts. start.ts builds it; nothing below this folder knows it exists.
 
 export interface Device {
   id: string;
@@ -317,8 +318,6 @@ export function createApp(parts: AppParts): App {
   /** Stops reading the agents' lists of open sessions when Varys stops. */
   const reading = new AbortController();
   let unsubscribeBus: Unsubscribe | undefined;
-  /** Ends every question still waiting, so stopping isn't held up by one. */
-
   const nameOf = (deviceId: string) => names.get(deviceId) ?? deviceId;
 
   /** Writes words to an open session's inbox, through the agent that session runs. */

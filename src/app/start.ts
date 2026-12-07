@@ -77,10 +77,10 @@ import { createViewSource } from "./view-source.js";
 import { startVoice } from "./voice.js";
 
 // What `varys start` does, and the best file to read to see how Varys fits together. It reads
-// config.json and starts the server (devices and places), the agents, sight (sight.ts), sounds
-// (sounds.ts), the screen (screen.ts) and the voice (voice.ts), builds the running app from them
-// (`createApp`), opens the control endpoint the command line and the MCP server use, and runs
-// until it is stopped.
+// config.json and starts the server (devices and places), the agents (agents.ts), sight
+// (sight.ts), sounds (sounds.ts), the screen (screen.ts) and the voice (voice.ts), builds the
+// running app from them (`createApp`), opens the control endpoint the command line and the MCP
+// server use, and runs until it is stopped, closing what it started (shutdown.ts).
 
 export interface StartOptions {
   port?: number;
