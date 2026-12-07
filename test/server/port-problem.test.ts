@@ -1,6 +1,6 @@
 import { createServer } from "node:net";
 import { describe, expect, it } from "vitest";
-import { portProblem } from "../../src/server/start.js";
+import { portProblem } from "../../src/server/port-problem.js";
 import { startTestServer } from "./helpers.js";
 
 function systemError(code: string): Error {
