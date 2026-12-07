@@ -20,6 +20,7 @@ import {
   replyJsonSchema,
 } from "./reply.js";
 import { summarizeToolInput } from "./tool-summary.js";
+import { restartsTurn, startTurnTimer } from "./turn-timer.js";
 
 /**
  * Drives `codex app-server`, Codex's JSON-RPC protocol over stdio, so one Codex process and
@@ -36,6 +37,8 @@ interface Turn {
   /** Codex's id for the turn, once `turn/start` has answered. */
   id?: string;
   onProgress: AgentTurn["onProgress"];
+  /** Starts the turn's time limit over, as a watch does. */
+  restart: () => void;
   /** Reads the spoken field out of the reply's JSON as it is written. */
   spoken: ((json: string) => string) | undefined;
   onText: AgentTurn["onText"];
@@ -45,23 +48,29 @@ interface Turn {
 interface TurnLimit {
   /** Resolves with the reply that ends the turn, once its time is up or it is cancelled. */
   reached: Promise<AgentReply>;
+  /** Starts the time over, as a watch does. */
+  restart: () => void;
   /** Stops watching. */
   clear: () => void;
 }
 
 function watchTurnLimit(timeoutMs: number, signal: AbortSignal | undefined): TurnLimit {
   let clear = () => {};
+  let restart = () => {};
   const reached = new Promise<AgentReply>((resolve) => {
     const onAbort = () => resolve({ ok: false, spoken: "", error: "cancelled" });
-    const timer = setTimeout(() => resolve({ ok: false, spoken: "", error: "timeout" }), timeoutMs);
+    const timer = startTurnTimer(timeoutMs, () =>
+      resolve({ ok: false, spoken: "", error: "timeout" }),
+    );
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted === true) onAbort();
+    restart = timer.restart;
     clear = () => {
-      clearTimeout(timer);
+      timer.clear();
       signal?.removeEventListener("abort", onAbort);
     };
   });
-  return { reached, clear };
+  return { reached, restart, clear };
 }
 
 const maxStderr = 64 * 1024;
@@ -292,7 +301,9 @@ export function openCodexSession(
       case "item/started": {
         if (!ours) return;
         const call = codexItemTool(recordOrEmpty(params.item));
-        if (call !== undefined) turn?.onProgress?.({ type: "tool", ...call });
+        if (call === undefined) return;
+        if (restartsTurn(call.name)) turn?.restart();
+        turn?.onProgress?.({ type: "tool", ...call });
         return;
       }
       case "item/completed": {
@@ -493,6 +504,7 @@ export function openCodexSession(
       mine = {
         resolve,
         onProgress: turn.onProgress,
+        restart: limit.restart,
         spoken: turn.onText === undefined ? undefined : createSpokenFieldReader(),
         onText: turn.onText,
       };

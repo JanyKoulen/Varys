@@ -9,7 +9,6 @@ import type {
   ShownChat,
 } from "../core/providers.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
-import { varysToolName } from "../core/varys-tools.js";
 import { type ClaudeCodeOptions, claudeCodeArgs } from "./claude-args.js";
 import {
   claudeCodeReply,
@@ -19,6 +18,7 @@ import {
 } from "./claude-output.js";
 import { agentEnvironment } from "./environment.js";
 import { consumeLines, endProgram, programToStart, spawnProgram, stopProgram } from "./process.js";
+import { restartsTurn, startTurnTimer, type TurnTimer } from "./turn-timer.js";
 
 // A Claude Code session that stays open between turns: one `claude -p` process with stream-json on
 // stdin and stdout, so a follow-up skips Claude Code's start-up. claude-args.ts builds its command
@@ -30,9 +30,8 @@ interface Turn {
   onProgress: AgentTurn["onProgress"];
   /** Reads the answer as it is written, for a turn that wants it. */
   answer: ((line: string) => void) | undefined;
-  timer: NodeJS.Timeout;
-  /** Starts the turn's time limit over. */
-  restartTimer: () => void;
+  /** The turn's time limit, which a watch starts over. */
+  timer: TurnTimer;
   signal: AbortSignal | undefined;
   onAbort: () => void;
   /** How much the session held at Claude's last step in this turn, in tokens. */
@@ -264,7 +263,7 @@ export function openClaudeCodeSession(
     const turn = current;
     if (turn === undefined) return;
     current = undefined;
-    clearTimeout(turn.timer);
+    turn.timer.clear();
     turn.signal?.removeEventListener("abort", turn.onAbort);
     turn.resolve(
       turn.context === undefined || reply.contextTokens !== undefined
@@ -454,9 +453,7 @@ export function openClaudeCodeSession(
       if (turn === undefined || unprompted !== undefined) return;
       turn.answer?.(line);
       for (const call of claudeToolCalls(line)) {
-        // A watch waits on the user, who may be showing Claude a task, not on Claude: the turn's
-        // time starts over, so a long showing that takes a second watch isn't cut off.
-        if (varysToolName(call.name) === "watch") turn.restartTimer();
+        if (restartsTurn(call.name)) turn.timer.restart();
         turn.onProgress?.({ type: "tool", ...call });
       }
     });
@@ -631,23 +628,18 @@ export function openClaudeCodeSession(
         // confirms. The next turn waits for that.
         interrupt();
       };
-      const limit = () =>
-        setTimeout(() => end({ ok: false, spoken: "", error: "timeout" }), turn.timeoutMs);
-      const started: Turn = {
+      current = {
         resolve,
         onProgress: turn.onProgress,
         answer: turn.onText === undefined ? undefined : createClaudeAnswerReader(turn.onText),
-        timer: limit(),
-        restartTimer: () => {
-          clearTimeout(started.timer);
-          started.timer = limit();
-        },
+        timer: startTurnTimer(turn.timeoutMs, () =>
+          end({ ok: false, spoken: "", error: "timeout" }),
+        ),
         signal,
         onAbort: () => end({ ok: false, spoken: "", error: "cancelled" }),
         onCompacted,
         context: undefined,
       };
-      current = started;
       signal?.addEventListener("abort", current.onAbort, { once: true });
       turn.onProgress?.({ type: "started" });
       sentAny = true;

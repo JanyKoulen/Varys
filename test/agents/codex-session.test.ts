@@ -155,6 +155,18 @@ describe("Codex session", () => {
     expect((await recorded()).requests.map((each) => each.method)).toContain("turn/interrupt");
   });
 
+  it("starts a turn's time over when Codex watches the user, and only then", async () => {
+    // A watch starts at 300 ms and the answer comes at 700 ms, past the 500 ms limit.
+    const live = await openWarm();
+    expect(await live.send({ prompt: "watching", timeoutMs: 500 })).toMatchObject({
+      ok: true,
+      spoken: "Turn 2: watching",
+    });
+    expect(await live.send({ prompt: "looking", timeoutMs: 500 })).toMatchObject({
+      error: "timeout",
+    });
+  });
+
   it("cancels through the signal", async () => {
     const live = await openWarm();
     const controller = new AbortController();

@@ -1,7 +1,8 @@
 // A stand-in for `codex app-server`: JSON-RPC lines on stdio, shaped like Codex 0.166's.
 // Prompts steer it: "hang" never finishes (until interrupted), "hang deaf" ignores the
 // interrupt too, "slow" finishes after 300 ms and folds in words steered in meanwhile,
-// "fail" ends the turn failed, "tool" runs a command and an MCP call first.
+// "fail" ends the turn failed, "tool" runs a command and an MCP call first, "watching" and
+// "looking" call Varys's watch or look at 300 ms and finish at 700 ms.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -81,6 +82,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         message: "usage limit reached",
         additionalDetails: null,
       });
+    }
+    if (/watching|looking/.test(words)) {
+      const tool = /watching/.test(words) ? "watch" : "look";
+      const item = { type: "mcpToolCall", id: "v", server: "varys", tool, arguments: {} };
+      setTimeout(() => notify("item/started", { threadId, turnId: turn.id, item }), 300);
+      setTimeout(() => finish(turn, "completed", `Turn ${turns}: ${words}`), 700);
+      return;
     }
     if (/tool/.test(words)) {
       notify("item/started", {
