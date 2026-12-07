@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { lineage, processTable } from "../core/processes.js";
 import type { JpegBytes } from "../core/providers.js";
 import { runProgram, runProgramBytes } from "../core/run.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
@@ -34,6 +35,8 @@ export type RunBytes = (command: string, args: readonly string[]) => Promise<Uin
 export interface ScreenOptions {
   /** Runs the slower commands that take and shrink a picture. */
   runBytes?: RunBytes;
+  /** The processes running now, with their parents; undefined where it can't tell. */
+  processes?: () => Promise<ReadonlyMap<number, { ppid: number }> | undefined>;
   /** The environment, which says whether a Wayland or X display is there to take a picture of. */
   env?: Readonly<Record<string, string | undefined>>;
   now?: () => number;
@@ -72,16 +75,6 @@ const runCommand: RunCommand = (command, args) =>
 
 const runBytesCommand: RunBytes = (command, args) =>
   runProgramBytes(command, args, { timeout: 5000, maxBuffer: 16 * 1024 * 1024 });
-
-/** Parent process ids from `ps -A -o pid=,ppid=`. */
-export function parseParents(text: string): Map<number, number> {
-  const parents = new Map<number, number>();
-  for (const line of text.split("\n")) {
-    const match = /^\s*(\d+)\s+(\d+)/.exec(line);
-    if (match !== null) parents.set(Number(match[1]), Number(match[2]));
-  }
-  return parents;
-}
 
 /** The process ids of every app, from `lsappinfo list`. */
 export function parseAppPids(text: string): Set<number> {
@@ -122,13 +115,11 @@ export function runsIn(
   pid: number,
   front: number,
   apps: ReadonlySet<number>,
-  parents: ReadonlyMap<number, number>,
+  processes: ReadonlyMap<number, { ppid: number }>,
 ): boolean | undefined {
-  let current: number | undefined = pid;
-  for (let depth = 0; depth < maxDepth && current !== undefined && current > 1; depth += 1) {
-    if (current === front) return true;
-    if (apps.has(current)) return false;
-    current = parents.get(current);
+  for (const each of lineage(processes, pid, maxDepth)) {
+    if (each === front) return true;
+    if (apps.has(each)) return false;
   }
   return undefined;
 }
@@ -138,7 +129,12 @@ export function createScreen(
   platform: NodeJS.Platform = process.platform,
   options: ScreenOptions = {},
 ): Screen {
-  const { runBytes = runBytesCommand, env = process.env, now = Date.now } = options;
+  const {
+    runBytes = runBytesCommand,
+    processes = processTable,
+    env = process.env,
+    now = Date.now,
+  } = options;
   const mac = platform === "darwin";
   const linux = platform === "linux";
   /** Undefined where the command fails: a question Varys can't answer is "can't tell". */
@@ -232,11 +228,11 @@ export function createScreen(
       const [info, list, table] = await Promise.all([
         tryRun("lsappinfo", ["info", "-only", "pid", asn]),
         tryRun("lsappinfo", ["list"]),
-        tryRun("ps", ["-A", "-o", "pid=,ppid="]),
+        processes(),
       ]);
       const front = info === undefined ? undefined : parseFrontPid(info);
       if (front === undefined || list === undefined || table === undefined) return undefined;
-      return runsIn(pid, front, parseAppPids(list), parseParents(table));
+      return runsIn(pid, front, parseAppPids(list), table);
     },
     async idleMs() {
       if (!mac) return undefined;

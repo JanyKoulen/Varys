@@ -1,24 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { OpenSession, SessionAgent } from "../../src/agents/kind.js";
 import { createCensus } from "../../src/chats/census.js";
-import { runsUnder } from "../../src/chats/harness.js";
 
 function agent(id: string, list: () => Promise<OpenSession[] | undefined>): SessionAgent {
   return { id, label: id, shortLabel: id, can: { deliver: false }, openSessions: list };
 }
 
 describe("reading the agents' own lists of open sessions", () => {
-  it("knows whether a process runs under another", () => {
-    const rows = new Map([
-      [30, { ppid: 20 }],
-      [20, { ppid: 10 }],
-      [10, { ppid: 1 }],
-    ]);
-    expect(runsUnder(rows, 30, 10)).toBe(true);
-    expect(runsUnder(rows, 30, 99)).toBe(false);
-    expect(runsUnder(rows, 77, 10)).toBe(false);
-  });
-
   it("leaves out Varys's own runs and asks only agents that list their sessions", async () => {
     const read = createCensus({
       agents: [

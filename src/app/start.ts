@@ -23,7 +23,6 @@ import {
 import { createRunQueue } from "../agents/run-queue.js";
 import { createCensus } from "../chats/census.js";
 import { openedChatNote, openNewChat } from "../chats/desktop-app.js";
-import { processAlive, processTable } from "../chats/harness.js";
 import { createMomentJudge } from "../chats/moment-judge.js";
 import { createProjects, savedSessions } from "../chats/projects.js";
 import { otherSessionsNote } from "../chats/switchboard-words.js";
@@ -37,6 +36,7 @@ import { customEvent } from "../core/events.js";
 import { guardProcess } from "../core/last-resort.js";
 import { type Output, UsageError } from "../core/output.js";
 import { placeTasksFolder, type VarysPaths } from "../core/paths.js";
+import { processAlive, processTable } from "../core/processes.js";
 import type { Agent, DeviceListener } from "../core/providers.js";
 import { createTraceFile } from "../core/trace-file.js";
 import { errorMessage } from "../core/unknown.js";

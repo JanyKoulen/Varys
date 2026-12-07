@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
+import { parseProcessTable } from "../../src/core/processes.js";
 import {
   createScreen,
   parseAppName,
@@ -9,24 +10,24 @@ import {
   parseFrontPid,
   parseIdleNs,
   parseLongSide,
-  parseParents,
   type RunBytes,
   runsIn,
+  type ScreenOptions,
 } from "../../src/sensors/screen.js";
 
 // A Mac with Terminal (500) and the Claude app (600) open. Claude Code (900) runs in Terminal
 // under a shell; another (950) in the Claude app; a third (990) in a tmux server outside apps.
-const ps = `
-    1     0
-  500     1
-  600     1
-  700   500
-  710   700
-  900   710
-  950   600
-  980     1
-  990   980
-`;
+const ps = parseProcessTable(`
+    1     0 /sbin/launchd
+  500     1 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
+  600     1 /Applications/Claude.app/Contents/MacOS/Claude
+  700   500 login -pf ann
+  710   700 -zsh
+  900   710 claude
+  950   600 claude
+  980     1 tmux new -d
+  990   980 claude
+`);
 const list = `
  1) "Terminal" ASN:0x0-0x1d01d:
     bundleID="com.apple.Terminal"
@@ -36,27 +37,33 @@ const list = `
     pid = 600 type="Foreground" flavor=3 Version="1.0"
 `;
 
-function mac(front: { asn: string; pid: number } | undefined, idleNs = 12_000_000_000) {
+function mac(
+  front: { asn: string; pid: number } | undefined,
+  idleNs = 12_000_000_000,
+  processes: ScreenOptions["processes"] = async () => ps,
+) {
   const calls: string[] = [];
-  const screen = createScreen(async (command, args) => {
-    calls.push([command, ...args].join(" "));
-    if (command === "lsappinfo" && args[0] === "front") {
-      if (front === undefined) throw new Error("no front app");
-      return `${front.asn}\n`;
-    }
-    if (command === "lsappinfo" && args.includes("name")) return '"LSDisplayName"="Terminal"\n';
-    if (command === "lsappinfo" && args[0] === "info") return `"pid"=${front?.pid}\n`;
-    if (command === "lsappinfo" && args[0] === "list") return list;
-    if (command === "ps") return ps;
-    if (command === "ioreg") return `    | |   "HIDIdleTime" = ${idleNs}\n`;
-    throw new Error(`unexpected ${command}`);
-  }, "darwin");
+  const screen = createScreen(
+    async (command, args) => {
+      calls.push([command, ...args].join(" "));
+      if (command === "lsappinfo" && args[0] === "front") {
+        if (front === undefined) throw new Error("no front app");
+        return `${front.asn}\n`;
+      }
+      if (command === "lsappinfo" && args.includes("name")) return '"LSDisplayName"="Terminal"\n';
+      if (command === "lsappinfo" && args[0] === "info") return `"pid"=${front?.pid}\n`;
+      if (command === "lsappinfo" && args[0] === "list") return list;
+      if (command === "ioreg") return `    | |   "HIDIdleTime" = ${idleNs}\n`;
+      throw new Error(`unexpected ${command}`);
+    },
+    "darwin",
+    { processes },
+  );
   return { screen, calls };
 }
 
 describe("screen", () => {
   it("reads the macOS tools' output", () => {
-    expect(parseParents(ps).get(900)).toBe(710);
     expect([...parseAppPids(list)]).toEqual([500, 600]);
     expect(parseFrontPid('"pid"=413\n')).toBe(413);
     expect(parseFrontPid("")).toBeUndefined();
@@ -64,13 +71,12 @@ describe("screen", () => {
   });
 
   it("finds the app a process runs in, up its parents", () => {
-    const parents = parseParents(ps);
     const apps = parseAppPids(list);
-    expect(runsIn(900, 500, apps, parents)).toBe(true);
+    expect(runsIn(900, 500, apps, ps)).toBe(true);
     // Under the Claude app, which isn't in front.
-    expect(runsIn(950, 500, apps, parents)).toBe(false);
+    expect(runsIn(950, 500, apps, ps)).toBe(false);
     // Outside every app: Varys can't tell.
-    expect(runsIn(990, 500, apps, parents)).toBeUndefined();
+    expect(runsIn(990, 500, apps, ps)).toBeUndefined();
   });
 
   it("says whether a chat's app is in front on a Mac", async () => {
@@ -86,6 +92,8 @@ describe("screen", () => {
 
   it("can't tell when the tools fail, or on another system", async () => {
     expect(await mac(undefined).screen.inFront(900)).toBeUndefined();
+    const terminal = { asn: "ASN:0x0-0x1d01d:", pid: 500 };
+    expect(await mac(terminal, 0, async () => undefined).screen.inFront(900)).toBeUndefined();
     const linux = createScreen(async () => {
       throw new Error("never asked");
     }, "linux");

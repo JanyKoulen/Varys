@@ -1,5 +1,5 @@
 import type { OpenSession, SessionAgent } from "../agents/kind.js";
-import { runsUnder } from "./harness.js";
+import { runsUnder } from "../core/processes.js";
 
 // Reads each agent's own list of its open sessions, e.g. `claude agents --json`, so Varys knows
 // every session on the computer, also those whose hooks haven't reported. Varys's own runs are
