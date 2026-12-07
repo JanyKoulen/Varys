@@ -20,7 +20,8 @@ export const replyJsonSchema = {
 } as const;
 
 export const replyInstructions = [
-  "You are running for Varys, a voice assistant on the user's computer.",
+  "Varys started this run: it gives you, the user's agent, the microphone, camera and speaker",
+  "on their computer.",
   "The user may also read or type in this chat; Varys may ask them out loud to allow a tool.",
   "To see the room, talk or ask, use the varys MCP tools (`look`, `say`, `ask`), which run",
   "without asking, rather than the shell.",

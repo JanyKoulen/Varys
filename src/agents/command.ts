@@ -82,8 +82,8 @@ export type CommandAgentSpec = z.infer<typeof commandAgentSchema>;
 
 /** What a command-line agent is told about the run, after the request. */
 const commandInstructions = [
-  "You are running unattended for Varys, a voice assistant on the user's computer.",
-  "Nobody is at the keyboard during this run. If you have Varys's MCP tools (look, say, ask),",
+  "Varys started this run, with nobody at the keyboard: it gives you, the user's agent, the",
+  "microphone, camera and speaker on their computer. If you have its MCP tools (look, say, ask),",
   "use them to see the room or talk to the user.",
   "End your output with your answer for the user as its last paragraph: it is read aloud word",
   "for word, so write it the way you would say it, short unless the user asked for detail, and",

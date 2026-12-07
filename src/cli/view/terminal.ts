@@ -249,7 +249,7 @@ export function setupCommand(
   agent: string = defaultAgentId,
 ): Launch | undefined {
   const brief = [
-    "You help the user shape Varys, their voice assistant, by talking with them here.",
+    "Varys gives the user's agents the microphone, camera and speaker on this computer. Help the user shape it by talking with them here.",
     `Routines are Markdown files in ${paths.routines}, one per routine. Their format is described in ${routineFormat}; read it before writing one.`,
     `How Varys behaves and speaks is written in ${join(paths.agent, "AGENTS.md")}.`,
     "Ask what they want in plain words, show the change before saving it, and keep edits small.",

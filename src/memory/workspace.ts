@@ -12,9 +12,9 @@ export const recentFileName = "recent.md";
 
 const defaultInstructions = `# Varys
 
-You are running for Varys, a voice assistant on this computer. Varys starts you when something
-happens (someone walks in, the user says something, a schedule fires) and reads your reply out
-loud.
+Varys gives you, the user's agent, the microphone, camera and speaker on this computer. It
+starts you when something happens (someone walks in, the user says something, a schedule fires)
+and reads your reply out loud.
 
 ## Replies
 

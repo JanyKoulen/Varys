@@ -1,9 +1,16 @@
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { commandAgentSchema, commandArgs } from "../../src/agents/command.js";
+import { conversationPrompt } from "../../src/agents/conversation-prompt.js";
+import { replyInstructions } from "../../src/agents/reply.js";
 import { inboxMessage } from "../../src/agents/session-inbox.js";
 import { varysNote } from "../../src/cli/commands/notify.js";
+import { setupCommand } from "../../src/cli/view/terminal.js";
 import { sessionInstructions } from "../../src/mcp/server.js";
 import { offeredTo, toolListing, tools } from "../../src/mcp/tools.js";
+import { ensureAgentWorkspace } from "../../src/memory/workspace.js";
 
 // What agents are told about Varys's tools, wherever they read it. Varys is there to help them
 // serve the user, so the words invite them to use it when it helps, and keep only the limits that
@@ -44,6 +51,47 @@ describe("the words agents read about Varys", () => {
     // They say what to do instead: tell the user, or ask, through Varys when they are away.
     expect(sessionInstructions).toMatch(/they hear you only through Varys/);
     expect(varysNote(true)).toMatch(/Varys is the only way they hear you/);
+  });
+
+  it("say what Varys is the same way everywhere: the senses and voice around the user's agent", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "varys-words-"));
+    try {
+      const agent = join(folder, "agent");
+      await ensureAgentWorkspace({
+        agent,
+        memory: join(agent, "memory"),
+        frames: join(folder, "f"),
+      });
+      const command = commandArgs(commandAgentSchema.parse({ command: "aider" }), {
+        runId: "r",
+        prompt: "hi",
+        tools: [{ kind: "user" }],
+        persist: false,
+        timeoutMs: 1000,
+      });
+      const texts = {
+        sessionInstructions,
+        varysNote: varysNote(true),
+        replyInstructions,
+        commandRun: command.ok ? (command.input ?? command.args.join(" ")) : "",
+        conversation: conversationPrompt("what are you?", ""),
+        setup: setupCommand("routine", { home: folder, routines: folder, agent })?.command ?? "",
+        workspace: await readFile(join(agent, "AGENTS.md"), "utf8"),
+      };
+      for (const [where, text] of Object.entries(texts)) {
+        // Varys gives the agent a microphone, camera and speaker; it isn't an assistant of its own.
+        expect(text, where).toMatch(/microphone, camera and speaker/);
+        expect(text, where).not.toMatch(/voice assistant|You are Varys|voice of this computer/i);
+      }
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
+  it("keep the note a new session gets short, as Claude Code's also get the server's instructions", () => {
+    // The tools are described in the tools and the server's instructions; the note adds that
+    // Varys is running, the tools' names and when to reach the user.
+    expect(new TextEncoder().encode(varysNote(true)).length).toBeLessThanOrEqual(512);
   });
 
   it("name look in the note a new session gets, beside now, say, ask and when", () => {

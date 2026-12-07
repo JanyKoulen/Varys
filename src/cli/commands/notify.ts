@@ -15,17 +15,19 @@ import type { Command } from "../command.js";
 
 /**
  * What a session is told when it starts while Varys is running, so any session can reach the
- * user out loud, not only the ones Varys started. Only a session that takes messages, such as
- * Claude Code's, hears that `when` messages it later.
+ * user out loud, not only the ones Varys started. It says only what the varys MCP server's own
+ * instructions can't: that Varys is running now. A session that gets those too (Claude Code's)
+ * reads the tools there; one that doesn't still learns their names and when to use them. Only a
+ * session that takes messages, such as Claude Code's, hears that `when` messages it later.
  */
 export function varysNote(takesMessages: boolean): string {
   const then = takesMessages
     ? "then messages this session so you can carry on"
     : "then says the line you give it";
   return [
-    "Varys is running on this computer: the user's voice assistant, with the room's camera, microphone and speaker. The user may be away from the screen.",
-    `Use the varys MCP tools whenever they help you serve the user: now says whether they're in the room and what was heard, with no picture; look sees through the camera; say speaks a short line; ask asks a question out loud and returns their spoken answer; and when waits (with no tokens used) for them to come back to their desk, a sound like the doorbell, or another event, ${then}.`,
-    "When they're away from the screen, Varys is the only way they hear you: say what you finished or found that they'd want to know, and ask when you need their decision to go on, in one or two short spoken sentences rather than every step.",
+    "Varys is running, so you can reach the user through the room's microphone, camera and speaker, even away from the screen.",
+    `Use its tools whenever they help: now, look, say, ask, and when, which waits with no tokens for the user, a sound or another event, ${then}.`,
+    "When they're away from the screen, Varys is the only way they hear you: say what you finished that they'd want to know, and ask when you need their decision.",
   ].join("\n");
 }
 
