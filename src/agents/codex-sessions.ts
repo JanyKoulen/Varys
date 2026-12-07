@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
 import { z } from "zod";
+import { errorCode } from "../core/unknown.js";
 import type { OpenSession } from "./kind.js";
 
 // Codex's own list of its open sessions: the shared Codex service that `codex` and `codex queue`
@@ -73,16 +74,17 @@ const answer = z.object({
 const maxThreads = 50;
 
 /**
+ * What connecting says when nothing listens: the socket is gone, or left behind by a service that
+ * crashed. No service, so no session is open through it.
+ */
+const noService = new Set(["ENOENT", "ECONNREFUSED", "ENOTSOCK"]);
+
+/**
  * Codex's open sessions, from its shared service; none when the service isn't running, and
  * undefined when it can't tell. Never throws.
  */
 export function codexOpenSessions(
-  options: {
-    env?: NodeJS.ProcessEnv;
-    signal?: AbortSignal;
-    timeoutMs?: number;
-    version?: string;
-  } = {},
+  options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<OpenSession[] | undefined> {
   const socket = codexServiceSocket(options.env);
   // No service, so no session is open through it; nothing to start.
@@ -131,12 +133,16 @@ export function codexOpenSessions(
       waiting.get(id)?.(message);
       waiting.delete(id);
     });
-    connection.on("error", stop);
+    let opened = false;
+    connection.on("error", (error) =>
+      finish(!opened && noService.has(errorCode(error) ?? "") ? [] : undefined),
+    );
     connection.on("close", stop);
     connection.on("open", async () => {
+      opened = true;
       try {
         await call("initialize", {
-          clientInfo: { name: "varys", title: "Varys", version: options.version ?? "0" },
+          clientInfo: { name: "varys", title: "Varys", version: "0" },
         });
         connection.send(JSON.stringify({ method: "initialized" }));
         const ids = loaded.parse(await call("thread/loaded/list", {})).data.slice(0, maxThreads);

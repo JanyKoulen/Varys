@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -128,6 +128,13 @@ describe("Codex's open sessions from its shared service", () => {
   });
 
   it("finds none open when the service isn't running", async () => {
+    expect(await codexOpenSessions({ env: { CODEX_HOME: home } })).toEqual([]);
+  });
+
+  it("finds none open when a crashed service left its socket file behind", async () => {
+    await mkdir(join(home, "app-server-control"));
+    // Nothing listens on it: connecting is refused, as on a socket whose service is gone.
+    await writeFile(codexServiceSocket({ CODEX_HOME: home }), "");
     expect(await codexOpenSessions({ env: { CODEX_HOME: home } })).toEqual([]);
   });
 
