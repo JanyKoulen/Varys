@@ -15,7 +15,7 @@ import {
   castSpeakerDeviceId,
   startCastSpeakers,
 } from "../sensors/cast-speakers.js";
-import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../sensors/computer-audio.js";
+import { COMPUTER_AUDIO_DEVICE_ID } from "../sensors/computer-audio.js";
 import { type DeviceEntry, type DeviceTools, deviceIdFrom } from "../sensors/device-kind.js";
 import {
   type AddedDevice,
@@ -31,10 +31,11 @@ import {
   type SensorStatus,
   type SpeakingSignal,
 } from "../sensors/hub.js";
-import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../sensors/mac-audio.js";
+import { MAC_AUDIO_DEVICE_ID } from "../sensors/mac-audio.js";
 import { cameraDeviceId } from "../sensors/network-camera.js";
 import { type FoundCamera, findOnvifCameras } from "../sensors/onvif-discovery.js";
-import { COMPUTER_DEVICE_ID, COMPUTER_DEVICE_NAME } from "../sensors/protocol.js";
+import { COMPUTER_DEVICE_NAME } from "../sensors/protocol.js";
+import { OWN_AUDIO, type OwnAudioId, thisComputerDevices } from "../sensors/this-computer.js";
 import { type FoundSatellite, findWyomingSatellites } from "../sensors/wyoming-discovery.js";
 import { type ActivityLog, createActivityLog } from "./activity.js";
 import { type AddedCamera, type CameraNews, cameraNews } from "./camera-addresses.js";
@@ -201,14 +202,6 @@ export interface RunningServer {
   setEye(source: () => Promise<EyeState | undefined>): void;
   close(): Promise<void>;
 }
-
-/** This computer's own audio devices, the Mac's first: places prefer them for hearing and speaking. */
-const localAudioIds = [MAC_AUDIO_DEVICE_ID, COMPUTER_AUDIO_DEVICE_ID] as const;
-type LocalAudioId = (typeof localAudioIds)[number];
-const localAudioNames = new Map<string, string>([
-  [MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME],
-  [COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME],
-]);
 
 function defaultPagesDir(): string {
   return fileURLToPath(new URL("../pages/", import.meta.url));
@@ -436,9 +429,9 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         }, options.cameraCheckMs ?? CAMERA_LOST_SEARCH_MS);
   cameraSearch?.unref();
   /** This computer's own microphones and speakers that are ready, by device id. */
-  const localAudio = new Map<LocalAudioId, AudioPeer>();
+  const localAudio = new Map<OwnAudioId, AudioPeer>();
   const nameOf = (deviceId: string) =>
-    localAudioNames.get(deviceId) ??
+    OWN_AUDIO.find(({ id }) => id === deviceId)?.name ??
     devices.list().find((device) => device.id === deviceId)?.name ??
     addedList.find((device) => device.id === deviceId)?.name ??
     castSpeakerList().find((speaker) => speaker.id === deviceId)?.name ??
@@ -564,8 +557,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     // The computer is one speaker and one microphone: the ones its sound settings use, so
     // headphones, AirPods or a Bluetooth speaker are the computer's to pick, not Varys's.
     devices: () => [
-      ...localAudioIds.filter((id) => localAudio.has(id)).map((id) => ({ id, name: nameOf(id) })),
-      { id: COMPUTER_DEVICE_ID, name: COMPUTER_DEVICE_NAME },
+      ...thisComputerDevices((id) => localAudio.has(id)),
       ...devices.list().map(({ id, name }) => ({ id, name })),
       ...addedList.map(({ id, name }) => ({ id, name })),
       ...castSpeakerList(),
@@ -579,7 +571,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       dlnaSpeakerList().some((speaker) => speaker.id === deviceId),
     // The Mac's or the computer's own audio hears and speaks unless another device is picked.
     preferred: (role) =>
-      role === "camera" ? undefined : localAudioIds.find((id) => localAudio.has(id)),
+      role === "camera" ? undefined : OWN_AUDIO.find(({ id }) => localAudio.has(id))?.id,
     status: (deviceId) => hub.status(deviceId),
     calling: (deviceId) => hub.calling(deviceId),
     // A speaker Varys casts to has no echo canceller that a microphone near it knows of.
@@ -598,10 +590,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   // A phone the user touches is where they are: it speaks for the place.
   hub.onInUse((deviceId) => places.userAt(deviceId));
   /** Makes this computer's own audio a device once it is ready: it hears, and it speaks. */
-  const attachLocalAudio = (
-    id: LocalAudioId,
-    ready: Promise<AudioPeer | undefined> | undefined,
-  ) => {
+  const attachLocalAudio = (id: OwnAudioId, ready: Promise<AudioPeer | undefined> | undefined) => {
     void ready?.then((peer) => {
       if (peer === undefined) return;
       // Ready only after Varys stopped, e.g. the Mac helper took its half-minute to build.

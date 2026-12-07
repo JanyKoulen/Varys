@@ -5,10 +5,9 @@ import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { errorMessage } from "../../core/unknown.js";
 import { castSpeakerDeviceId } from "../../sensors/cast-speakers.js";
-import { COMPUTER_AUDIO_DEVICE_ID, COMPUTER_AUDIO_NAME } from "../../sensors/computer-audio.js";
 import { listAddedDevices } from "../../sensors/device-kinds.js";
-import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME } from "../../sensors/mac-audio.js";
-import { COMPUTER_DEVICE_ID } from "../../sensors/protocol.js";
+import { MAC_AUDIO_DEVICE_ID } from "../../sensors/mac-audio.js";
+import { thisComputerDevices } from "../../sensors/this-computer.js";
 import { openDeviceStore } from "../../server/devices.js";
 import { findChoice, type PoolDevice, parseRole, type Role, roles } from "../../server/places.js";
 import {
@@ -88,14 +87,12 @@ async function printPlaces({ output, paths, client }: UseContext): Promise<numbe
 async function configDevices(config: AppConfig, paths: VarysPaths): Promise<PoolDevice[]> {
   const store = await openDeviceStore(join(paths.home, "devices.json"));
   return [
-    ...(config.macAudio && process.platform === "darwin"
-      ? [{ id: MAC_AUDIO_DEVICE_ID, name: MAC_AUDIO_NAME }]
-      : []),
-    ...(config.computerAudio !== undefined &&
-    (process.platform === "linux" || process.platform === "win32")
-      ? [{ id: COMPUTER_AUDIO_DEVICE_ID, name: COMPUTER_AUDIO_NAME }]
-      : []),
-    { id: COMPUTER_DEVICE_ID, name: "This computer" },
+    ...thisComputerDevices((id) =>
+      id === MAC_AUDIO_DEVICE_ID
+        ? config.macAudio && process.platform === "darwin"
+        : config.computerAudio !== undefined &&
+          (process.platform === "linux" || process.platform === "win32"),
+    ),
     ...store.list().map(({ id, name }) => ({ id, name })),
     ...listAddedDevices(config.addedDevices).map(({ id, name }) => ({ id, name })),
     ...config.castSpeakers.map((speaker) => ({

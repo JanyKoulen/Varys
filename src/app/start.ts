@@ -48,17 +48,14 @@ import { createMoment } from "../senses/moment.js";
 import { createObserver, type Observer } from "../senses/observation.js";
 import { createSightJudge } from "../senses/sight-judge.js";
 import { waitingLine } from "../senses/watches.js";
-import {
-  COMPUTER_AUDIO_DEVICE_ID,
-  COMPUTER_AUDIO_NAME,
-  startComputerAudio,
-} from "../sensors/computer-audio.js";
-import { MAC_AUDIO_DEVICE_ID, MAC_AUDIO_NAME, startMacAudio } from "../sensors/mac-audio.js";
+import { startComputerAudio } from "../sensors/computer-audio.js";
+import { startMacAudio } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
 import { createScreen } from "../sensors/screen.js";
 import { createScreenContext, screenWords } from "../sensors/screen-context.js";
 import { createScreenControl, ScreenError } from "../sensors/screen-control.js";
 import { computerScreenHands } from "../sensors/screen-hands.js";
+import { thisComputerDevices } from "../sensors/this-computer.js";
 import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
 import {
@@ -537,13 +534,7 @@ async function runVarys(
 
   // The console on this computer streams as its own device, which is never in the paired list.
   const physicalDevices = (): Device[] => [
-    ...(server.sensorStatus(MAC_AUDIO_DEVICE_ID) === undefined
-      ? []
-      : [{ id: MAC_AUDIO_DEVICE_ID, name: MAC_AUDIO_NAME }]),
-    ...(server.sensorStatus(COMPUTER_AUDIO_DEVICE_ID) === undefined
-      ? []
-      : [{ id: COMPUTER_AUDIO_DEVICE_ID, name: COMPUTER_AUDIO_NAME }]),
-    { id: COMPUTER_DEVICE_ID, name: "This computer" },
+    ...thisComputerDevices((id) => server.sensorStatus(id) !== undefined),
     ...server.devices.list().map(({ id, name }) => ({ id, name })),
     ...server.addedDevices().map(({ id, name }) => ({ id, name })),
     ...server.castSpeakers(),

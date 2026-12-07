@@ -1,14 +1,13 @@
 import type { AudioSink, AudioSource, FrameSource, Pcm16Mono16k } from "../core/providers.js";
 import { errorMessage } from "../core/unknown.js";
-import { COMPUTER_AUDIO_DEVICE_ID } from "../sensors/computer-audio.js";
 import {
   ECHO_TAIL_MS,
   type FrameStats,
   type SensorStatus,
   type SpeakingSignal,
 } from "../sensors/hub.js";
-import { MAC_AUDIO_DEVICE_ID } from "../sensors/mac-audio.js";
 import { COMPUTER_DEVICE_ID } from "../sensors/protocol.js";
+import { isOwnAudio, isThisComputer } from "../sensors/this-computer.js";
 import { createHearsBest, type HearsBest } from "./hears-best.js";
 import { createWhereabouts, staleMs } from "./whereabouts.js";
 
@@ -231,12 +230,9 @@ function samplesIn(pieces: readonly Int16Array[]): number {
   return pieces.reduce((sum, piece) => sum + piece.length, 0);
 }
 
-/** The computer's own devices, which are all one spot: where the user is when at the computer. */
-const computerIds = new Set([MAC_AUDIO_DEVICE_ID, COMPUTER_AUDIO_DEVICE_ID, COMPUTER_DEVICE_ID]);
-
 /** The spot a device is at: the computer for any of its own, else the device itself. */
 function spotOf(deviceId: string): string {
-  return computerIds.has(deviceId) ? COMPUTER_DEVICE_ID : deviceId;
+  return isThisComputer(deviceId) ? COMPUTER_DEVICE_ID : deviceId;
 }
 
 const computerWords = new Set(["this computer", "computer", "mac", "laptop", "desktop", "pc"]);
@@ -263,9 +259,7 @@ export function matchDevice(
   const wanted = normalize(ref);
   // "The computer" hears and speaks through its own microphone and speaker when Varys uses
   // them, the Mac's or another computer's, and still sees through the console page's camera.
-  const native = devices
-    .filter((device) => device.id === MAC_AUDIO_DEVICE_ID || device.id === COMPUTER_AUDIO_DEVICE_ID)
-    .slice(0, 1);
+  const native = devices.filter((device) => isOwnAudio(device.id)).slice(0, 1);
   if (native.length > 0 && computerWords.has(wanted) && wanted !== "this computer") {
     if (role === "microphone" || role === "speaker") return native;
     if (role === undefined) {
