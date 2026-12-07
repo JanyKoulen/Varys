@@ -1,9 +1,10 @@
-// Where the user is, from the signs Varys has of it: the computer's keyboard and mouse in use,
-// their voice heard best by one microphone of several. Each sign names the spot the user is at,
-// a device or the computer as a whole. A spot goes stale a few minutes after its last sign, as a
-// desktop counts as away after some minutes still (Slack waits 10, Teams "a few"). Moving to
-// another spot, or coming back to one after being away, is an arrival: a speaker the user picked
-// gives way to the next arrival, but not to them staying where they were when they picked it.
+// Where the user is, from the signs Varys has of it: the computer's keyboard and mouse in use, a
+// phone in their hand, the microphone that heard them (the one that heard them best, of several).
+// Each sign names the spot the user is at, a device or the computer as a whole. A spot goes stale
+// a few minutes after its last sign, as a desktop counts as away after some minutes still (Slack
+// waits 10, Teams "a few"). Moving to another spot, or coming back to one after being away, is an
+// arrival: a speaker the user picked gives way to the next arrival, but not to them staying where
+// they were when they picked it.
 
 /** A spot with no sign for this long no longer says where the user is. */
 export const staleMs = 5 * 60_000;
@@ -22,6 +23,8 @@ export interface Whereabouts {
   seen(spot: string, at: number): void;
   /** Where the user is at `at`, unless that is unknown or stale. */
   now(at: number): Spot | undefined;
+  /** Where the user was last seen, however long ago. */
+  last(): Spot | undefined;
 }
 
 export function createWhereabouts(): Whereabouts {
@@ -34,6 +37,9 @@ export function createWhereabouts(): Whereabouts {
     },
     now(at) {
       return here !== undefined && at - here.last < staleMs ? { ...here } : undefined;
+    },
+    last() {
+      return here === undefined ? undefined : { ...here };
     },
   };
 }

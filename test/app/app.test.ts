@@ -897,11 +897,20 @@ describe("app", () => {
       app: running,
     } = await setup({
       devices: [
-        { id: "office", name: "Office" },
         { id: "porch", name: "Porch" },
+        { id: "office", name: "Office" },
       ],
+      overrides: {
+        places: {
+          choose: async () => ({ place: "office", ready: true }),
+          list: () => [],
+          placeOf: (id) => (id === "office-mic" ? "office" : undefined),
+          // The office microphone heard them, long enough ago that Varys can't tell any more.
+          whereabouts: () => undefined,
+          lastSeen: () => "office-mic",
+        },
+      },
     });
-    bus.publish({ type: "user_said", deviceId: "office", at, transcript: "hello" });
     bus.publish({ type: "person_entered", deviceId: "porch", at });
     await settle();
     await running.speak("Your build is done.");

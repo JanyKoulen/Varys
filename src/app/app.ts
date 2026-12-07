@@ -64,7 +64,6 @@ import { sightSampleMs } from "../senses/sightings.js";
 import type { ActivityDetail } from "../server/activity.js";
 import type { Places } from "../server/places.js";
 import type { NearbyDevice } from "../server/start.js";
-import { staleMs } from "../server/whereabouts.js";
 import { type AppConfig, lastGoodConfigPath } from "../setup/config.js";
 import { takePhoto, takeStill } from "../vision/photos.js";
 import type { Speech, SpeechStart } from "../voice/speech.js";
@@ -122,7 +121,8 @@ export interface AppParts {
   /** The places Varys follows; each has its own microphone, camera and speaker. */
   listDevices: () => Promise<Device[]>;
   /** Picks which device hears, sees and speaks in each place. */
-  places?: Pick<Places, "choose" | "list" | "placeOf"> & Partial<Pick<Places, "whereabouts">>;
+  places?: Pick<Places, "choose" | "list" | "placeOf"> &
+    Partial<Pick<Places, "whereabouts" | "lastSeen">>;
   /** Devices found on the network that the user hasn't added yet, such as cameras. */
   nearby?: () => NearbyDevice[];
   /**
@@ -344,8 +344,6 @@ export function createApp(parts: AppParts): App {
   const reading = new AbortController();
   let routines: Routine[] = [];
   let routineProblems = "";
-  /** The place the user last spoke in, and when. */
-  let spokeIn: { place: string; at: number } | undefined;
   let unsubscribeBus: Unsubscribe | undefined;
   let activeRun: { name: string; startedAt: number; sawTool: boolean } | undefined;
   /** Ends every question still waiting, so stopping isn't held up by one. */
@@ -478,15 +476,13 @@ export function createApp(parts: AppParts): App {
 
   /**
    * The place the user is in, as far as Varys can tell now: where the signs of them are (the
-   * computer they use, the microphone that heard them best), else where they last spoke, if that
-   * was a few minutes ago at most. With `long`, where they last spoke however long ago.
+   * computer they use, the phone in their hand, the microphone that heard them), unless the last
+   * came minutes ago. With `long`, where the last sign came from however long ago. A camera or a
+   * doorbell says where something happened, not where the user is.
    */
   function userPlace(long = false): string | undefined {
-    const here = parts.places?.whereabouts?.();
-    const place = here === undefined ? undefined : parts.places?.placeOf(here.deviceId);
-    if (place !== undefined) return place;
-    if (spokeIn === undefined) return undefined;
-    return long || now().getTime() - spokeIn.at < staleMs ? spokeIn.place : undefined;
+    const deviceId = long ? parts.places?.lastSeen?.() : parts.places?.whereabouts?.()?.deviceId;
+    return deviceId === undefined ? undefined : parts.places?.placeOf(deviceId);
   }
 
   /** The place a device or place id names, else where the user is, else the first place. */
@@ -634,9 +630,6 @@ export function createApp(parts: AppParts): App {
   });
 
   async function onEvent(event: VarysEvent): Promise<void> {
-    // Only the user's own words say where they are: a camera or a doorbell says where something
-    // happened.
-    if (event.type === "user_said") spokeIn = { place: event.deviceId, at: now().getTime() };
     if (event.type !== "schedule_tick") {
       log(describe(event), kindOf(event));
     }

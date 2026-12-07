@@ -166,12 +166,14 @@ export interface Places {
    */
   userAt(deviceId: string, at?: number): void;
   /**
-   * The user was heard in the place: where its microphones are compared, they are at the one
-   * that heard them best.
+   * The user was heard in the place: they are at the microphone that heard them, the one that
+   * heard them best where the place compares its microphones.
    */
   userHeard(place: string, at?: number): void;
   /** Where the user is, as far as Varys can tell: the device, and since when. */
   whereabouts(): { deviceId: string; since: number } | undefined;
+  /** The device the user was last at, however long ago. */
+  lastSeen(): string | undefined;
   /** Looks again at what is connected; call it when a device comes, goes or turns a sensor on. */
   refresh(): void;
   /** Called when a role moves to another device. */
@@ -458,7 +460,8 @@ export function createPlaces(options: PlacesOptions): Places {
   const whereabouts = createWhereabouts();
   /**
    * When the user last picked each place's speaker, and where they were then: being there
-   * doesn't undo it, even after a break.
+   * doesn't undo it, even after a break. Picked while Varys didn't know where they were, it was
+   * where they are next seen.
    */
   const pickedAt = new Map<string, { at: number; spot?: string }>();
   /** Looks again once where the user is goes stale. */
@@ -708,6 +711,8 @@ export function createPlaces(options: PlacesOptions): Places {
     const before = whereabouts.now(now());
     whereabouts.seen(spotOf(deviceId), at);
     const here = whereabouts.now(now());
+    // A pick made while Varys didn't know where the user was was made where they are now.
+    for (const picked of pickedAt.values()) picked.spot ??= here?.spot;
     if (here !== undefined && (here.since !== before?.since || here.spot !== before?.spot)) {
       if (here.spot !== before?.spot) {
         const device = options.devices().find(({ id }) => id === here.spot);
@@ -802,15 +807,17 @@ export function createPlaces(options: PlacesOptions): Places {
     userAt,
     userHeard(place, at = now()) {
       const microphone = using.get(place)?.microphone;
-      const levels = hearing.get(place);
-      if (microphone === undefined || levels === undefined) return;
-      // The place may not have moved, e.g. while Varys spoke: the one hearing best tells.
-      userAt(levels.better(microphone.id, now())?.best.deviceId ?? microphone.id, at);
+      if (microphone === undefined) return;
+      // Where the place compares its microphones it may not have moved, e.g. while Varys spoke:
+      // the one hearing best tells.
+      const best = hearing.get(place)?.better(microphone.id, now())?.best.deviceId;
+      userAt(best ?? microphone.id, at);
     },
     whereabouts() {
       const here = whereabouts.now(now());
       return here === undefined ? undefined : { deviceId: here.spot, since: here.since };
     },
+    lastSeen: () => whereabouts.last()?.spot,
     placeOf(id) {
       if (settings.has(id)) return id;
       return [...settings.keys()].find((place) =>

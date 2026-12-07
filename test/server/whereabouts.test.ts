@@ -34,5 +34,6 @@ describe("whereabouts", () => {
     where.seen("computer", 0);
     expect(where.now(staleMs - 1)?.spot).toBe("computer");
     expect(where.now(staleMs)).toBeUndefined();
+    expect(where.last()?.spot).toBe("computer");
   });
 });

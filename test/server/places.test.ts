@@ -228,9 +228,9 @@ describe("places", () => {
       clock += 100;
     }
     expect(places.device("home", "microphone")).toEqual(computer);
-    // Heard with nothing to compare, the user could be anywhere.
+    // Heard with nothing to compare, the user is at the microphone that heard them.
     places.userHeard("home");
-    expect(places.whereabouts()).toBeUndefined();
+    expect(places.whereabouts()?.deviceId).toBe("computer");
     places.close();
   });
 
@@ -507,6 +507,43 @@ describe("the speaker", () => {
     // Back on automatic, the speaker follows them at once.
     await places.choose("speaker", undefined);
     expect(places.device("home", "speaker")).toEqual(computer);
+    places.close();
+  });
+
+  it("keeps a speaker picked while Varys didn't know where the user was", async () => {
+    const tablet = { id: "t1", name: "Kitchen tablet" };
+    const { connect, open } = pool([phone, computer, tablet]);
+    connect("p1");
+    connect("computer");
+    connect("t1");
+    let clock = 1000;
+    const places = open({}, undefined, { now: () => clock });
+    await places.choose("speaker", "Sam's iPhone");
+    // The next keystroke shows where they were: staying there doesn't undo the pick.
+    clock += 1000;
+    places.userAt("computer");
+    expect(places.device("home", "speaker")).toEqual(phone);
+    // Going elsewhere does.
+    clock += 1000;
+    places.userAt("t1");
+    expect(places.device("home", "speaker")).toEqual(tablet);
+    places.close();
+  });
+
+  it("knows the user is at the one microphone that heard them", () => {
+    const { connect, open } = pool([computer, phone]);
+    connect("computer", { camera: true, microphone: false });
+    connect("p1");
+    let clock = 1000;
+    const places = open({}, undefined, { now: () => clock });
+    places.microphones.onAudio("home", () => {});
+    expect(places.whereabouts()).toBeUndefined();
+    places.userHeard("home");
+    expect(places.whereabouts()).toEqual({ deviceId: "p1", since: 1000 });
+    // Long after, Varys can't tell where they are now, but knows where they were last.
+    clock += staleMs;
+    expect(places.whereabouts()).toBeUndefined();
+    expect(places.lastSeen()).toBe("p1");
     places.close();
   });
 
