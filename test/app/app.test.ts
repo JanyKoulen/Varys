@@ -1246,9 +1246,14 @@ describe("app", () => {
         asks: true,
       },
     ];
+    // Whether the census was told a Claude Code session is open, so its list is read every poll.
+    let knowsOpen = false;
     const { app: running, tts } = await setup({
       overrides: {
-        openSessions: async () => [{ harness: "claude-code", sessions: open, readAt: 0 }],
+        readSessionLists: async (_signal, known) => {
+          if (known?.("claude-code") === true) knowsOpen = true;
+          return [{ harness: "claude-code", sessions: open, readAt: 0 }];
+        },
         sessionPollMs: 20,
       },
     });
@@ -1275,6 +1280,7 @@ describe("app", () => {
         expect.objectContaining({ kind: "session", id: "s2", state: "ended" }),
       ]),
     );
+    expect(knowsOpen).toBe(true);
   }, 15_000);
 
   it("keeps sessions on the shelf, and lists them again after a restart", async () => {

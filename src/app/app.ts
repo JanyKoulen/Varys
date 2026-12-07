@@ -15,7 +15,7 @@ import {
   createAgentRegistry,
 } from "../chats/agent-registry.js";
 import { approveAnswerMs } from "../chats/approve.js";
-import type { AgentCensus } from "../chats/census.js";
+import type { ReadSessionLists } from "../chats/census.js";
 import type { JudgedLine, Moment } from "../chats/moment-judge.js";
 import { onScreen, type ScreenSignals } from "../chats/on-screen.js";
 import { resumeCommand } from "../chats/resume.js";
@@ -177,11 +177,11 @@ export interface AppParts {
    */
   processAlive?: (pid: number) => boolean;
   /**
-   * Each agent's own list of its open sessions, e.g. `claude agents --json`, read now and then so
-   * Varys knows sessions whose hooks haven't reported. Without it, only hooks tell.
+   * Reads each agent's own list of its open sessions, e.g. `claude agents --json`, the ones that
+   * are due, so Varys knows sessions whose hooks haven't reported. Without it, only hooks tell.
    */
-  openSessions?: (signal: AbortSignal) => Promise<readonly AgentCensus[]>;
-  /** How often the agents' lists of open sessions are read. */
+  readSessionLists?: ReadSessionLists;
+  /** How often the agents' lists of open sessions are looked at; each says when it is due. */
   sessionPollMs?: number;
   /** Hears the answer to an agent's spoken question, without the wake word. */
   listenForAnswer?: (deviceId: string, timeoutMs: number, signal?: AbortSignal) => Promise<string>;
@@ -1030,13 +1030,15 @@ export function createApp(parts: AppParts): App {
       if (missingDevices !== undefined) {
         every(30_000, async () => missingDevices.look(), "noting the devices gone");
       }
-      if (parts.openSessions !== undefined) {
-        const read = parts.openSessions;
+      if (parts.readSessionLists !== undefined) {
+        const read = parts.readSessionLists;
+        // An agent with a session open is read at every poll.
+        const open = (harness: string) => agents.list().some((agent) => agent.harness === harness);
         const census = async () => {
-          for (const { harness, sessions, readAt } of await read(reading.signal)) {
-            const { ended, asking } = agents.census(harness, sessions, readAt);
-            for (const session of ended) shelf.session(session);
-            for (const session of asking) void switchboard.waitsForAnswer(session);
+          for (const { harness, sessions, readAt } of await read(reading.signal, open)) {
+            const changes = agents.census(harness, sessions, readAt);
+            for (const session of changes.ended) shelf.session(session);
+            for (const session of changes.asking) void switchboard.waitsForAnswer(session);
           }
         };
         census().catch((error: unknown) =>

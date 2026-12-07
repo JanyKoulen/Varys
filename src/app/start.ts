@@ -596,7 +596,7 @@ async function runVarys(
         }),
     conductor,
     processAlive,
-    openSessions: createCensus({
+    readSessionLists: createCensus({
       agents: allSessionAgents(kinds),
       ownPid: process.pid,
       processes: processTable,

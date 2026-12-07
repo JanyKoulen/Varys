@@ -121,7 +121,7 @@ interface Entry extends Omit<AgentStatus, "harnessPid"> {
 }
 
 /** What an agent's list of open sessions changed. */
-export interface Census {
+export interface CensusChanges {
   /** Sessions gone from the list, so ended. */
   ended: AgentStatus[];
   /** Sessions that have just started waiting on the user's answer to a question. */
@@ -179,7 +179,7 @@ export interface AgentRegistry {
    * that are gone from it. `readAt` is when the list was read: what a hook said since is newer.
    * Resolves with the sessions it ended, and the ones that have just asked the user a question.
    */
-  census(harness: HarnessName, sessions: readonly OpenSession[], readAt?: number): Census;
+  census(harness: HarnessName, sessions: readonly OpenSession[], readAt?: number): CensusChanges;
 }
 
 const maxName = 80;

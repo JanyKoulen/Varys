@@ -48,26 +48,80 @@ describe("reading the agents' own lists of open sessions", () => {
     ]);
   });
 
-  it("leaves an agent that couldn't list its sessions alone for a while", async () => {
+  it("backs off from an agent that can't list its sessions, doubling up to a limit", async () => {
+    let clock = 0;
+    const asked: number[] = [];
+    const read = createCensus({
+      agents: [
+        agent("codex", async () => {
+          asked.push(clock);
+          return undefined;
+        }),
+      ],
+      quietMs: 1000,
+      maxRestMs: 3000,
+      now: () => clock,
+    });
+    for (clock = 0; clock <= 12_000; clock += 500) expect(await read()).toEqual([]);
+    // 1 s, then 2 s, then 3 s at most.
+    expect(asked).toEqual([0, 1000, 3000, 6000, 9000, 12_000]);
+  });
+
+  it("reads an agent at every poll only while it has sessions open", async () => {
+    let clock = 0;
+    let listed: OpenSession[] = [];
+    const asked: number[] = [];
+    let open = false;
+    const read = createCensus({
+      agents: [
+        agent("claude-code", async () => {
+          asked.push(clock);
+          return listed;
+        }),
+      ],
+      quietMs: 300_000,
+      now: () => clock,
+    });
+    const poll = async (until: number) => {
+      for (; clock < until; clock += 30_000) await read(undefined, () => open);
+    };
+    // No session: read once at start, then every five minutes.
+    await poll(600_000);
+    expect(asked).toEqual([0, 300_000]);
+    // A session on the list: read at every poll.
+    listed = [{ sessionId: "a", state: "working" }];
+    await poll(720_000);
+    expect(asked.slice(2)).toEqual([600_000, 630_000, 660_000, 690_000]);
+    // Gone from the list: read once more, as it ended, then rarely again.
+    listed = [];
+    asked.length = 0;
+    await poll(1_200_000);
+    expect(asked).toEqual([720_000, 1_020_000]);
+    // A hook reported a session the list hasn't shown yet: read at every poll.
+    open = true;
+    asked.length = 0;
+    await poll(1_290_000);
+    expect(asked).toEqual([1_200_000, 1_230_000, 1_260_000]);
+  });
+
+  it("doesn't read an agent faster for Varys's own runs", async () => {
     let clock = 0;
     let asked = 0;
     const read = createCensus({
       agents: [
-        agent("codex", async () => {
+        agent("claude-code", async () => {
           asked += 1;
-          return undefined;
+          return [{ sessionId: "varys-run", state: "working", pid: 60 }];
         }),
       ],
-      retryMs: 1000,
+      ownPid: 10,
+      processes: async () => new Map([[60, { ppid: 10 }]]),
       now: () => clock,
     });
+    expect(await read()).toEqual([{ harness: "claude-code", sessions: [], readAt: 0 }]);
+    clock = 30_000;
     expect(await read()).toEqual([]);
-    clock = 500;
-    await read();
     expect(asked).toBe(1);
-    clock = 1000;
-    await read();
-    expect(asked).toBe(2);
   });
 
   it("treats a list that throws as one it couldn't read", async () => {
