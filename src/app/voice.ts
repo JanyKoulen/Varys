@@ -32,7 +32,12 @@ import { openaiKey } from "../voice/openai-http.js";
 import { unheardSpeech } from "../voice/speech.js";
 import { loadSpeechDetectors } from "../voice/speech-detector.js";
 import { createWakeWord } from "../voice/wake-word.js";
-import { openYourVoice, voiceFileName, type YourVoice } from "../voice/your-voice.js";
+import {
+  openYourVoice,
+  readyVoiceSamples,
+  voiceFileName,
+  type YourVoice,
+} from "../voice/your-voice.js";
 import type { App } from "./app.js";
 import { withLiveVoiceFallback } from "./live-voice-fallback.js";
 import { startNearbyWords } from "./nearby.js";
@@ -269,7 +274,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
         hears.push(
           yourVoice.ready()
             ? "only your voice gets attention"
-            : `learning your voice (${yourVoice.samples()} of 3 so far; \`varys learn voice\` finishes it)`,
+            : `learning your voice (${yourVoice.samples()} of ${readyVoiceSamples} so far; \`varys learn voice\` finishes it)`,
         );
       }
       const speechToText = voice.speechToText;

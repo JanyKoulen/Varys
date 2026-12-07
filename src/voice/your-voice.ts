@@ -68,7 +68,7 @@ export const voiceThreshold = 0.4;
 /** Less speech than this is too little to learn from; shorter bits are kept until there's more. */
 const learnMinMs = 1500;
 /** Samples needed before Varys trusts what it learned. */
-const readySamples = 3;
+export const readyVoiceSamples = 3;
 const readyMs = 4500;
 /** In a lesson, longer speech is cut into samples about this long, so talking on counts too. */
 const lessonPieceMs = 2500;
@@ -81,7 +81,7 @@ const sampleRate = 16_000;
  * else. Needs three samples or more to tell which one is odd.
  */
 function withoutOddOne(samples: Sample[]): Sample[] {
-  if (samples.length < readySamples) return samples;
+  if (samples.length < readyVoiceSamples) return samples;
   let worst = -1;
   let worstScore = Number.POSITIVE_INFINITY;
   samples.forEach((sample, index) => {
@@ -99,7 +99,8 @@ function withoutOddOne(samples: Sample[]): Sample[] {
 
 /** Enough samples, and enough speech in them, to trust. */
 const enough = (samples: Sample[]) =>
-  samples.length >= readySamples && samples.reduce((sum, sample) => sum + sample.ms, 0) >= readyMs;
+  samples.length >= readyVoiceSamples &&
+  samples.reduce((sum, sample) => sum + sample.ms, 0) >= readyMs;
 
 /** Speech cut into pieces of about `pieceMs` or longer; one piece if it is shorter. */
 function pieces(speech: Pcm16Mono16k[], pieceMs: number): Pcm16Mono16k[][] {
@@ -208,7 +209,7 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
       }
       return ready()
         ? `learned more of your voice (${samples.length} samples)`
-        : `learning your voice (${samples.length} of ${readySamples} samples)`;
+        : `learning your voice (${samples.length} of ${readyVoiceSamples} samples)`;
     },
     lesson() {
       let learned: Sample[] = [];
@@ -216,7 +217,7 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
       let short: Pcm16Mono16k[] = [];
       const progress = (): LessonProgress => ({
         samples: learned.length,
-        needed: readySamples,
+        needed: readyVoiceSamples,
         done: enough(learned),
       });
       return {
@@ -243,7 +244,7 @@ export function createYourVoice(options: YourVoiceOptions): YourVoice {
           if (learned.length < before) {
             return "One of those didn't sound like the others, so it didn't count.";
           }
-          return `Heard ${Math.min(learned.length, readySamples)} of ${readySamples}.`;
+          return `Heard ${Math.min(learned.length, readyVoiceSamples)} of ${readyVoiceSamples}.`;
         },
         keep() {
           if (!progress().done) return false;
@@ -262,7 +263,7 @@ export async function voiceProgress(
   file: string,
 ): Promise<{ samples: number; needed: number; ready: boolean }> {
   const samples = await loadVoiceSamples(file);
-  return { samples: samples.length, needed: readySamples, ready: enough(samples) };
+  return { samples: samples.length, needed: readyVoiceSamples, ready: enough(samples) };
 }
 
 /** Samples kept from before; none if the file is missing, unreadable or from another model. */
