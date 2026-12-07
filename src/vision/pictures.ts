@@ -38,14 +38,37 @@ export interface PictureThread {
   on(event: "message", handler: (message: PictureAnswer) => void): void;
   on(event: "error", handler: (error: Error) => void): void;
   on(event: "exit", handler: (code: number) => void): void;
+  terminate(): Promise<number>;
   /** Keeps Varys running while a picture is being looked at, and not otherwise. */
   ref?(): void;
   unref?(): void;
 }
 
-/** Pictures looked at in a thread `start` starts; one that stopped is started again when needed. */
-export function createPictureThread(start: () => PictureThread): Pictures {
+/**
+ * A thread with no picture to look at for this long is stopped, giving back the 100 MB or so it
+ * holds; the next picture starts one again in about 100 ms. Watches and waits look far more often.
+ */
+const IDLE_MS = 30_000;
+/**
+ * A thread that died is started again no sooner than this, so one that can't start isn't started
+ * again for every picture.
+ */
+const RESTART_MS = 5_000;
+
+/**
+ * Pictures looked at in a thread `start` starts when there is one to look at. One left idle is
+ * stopped, and one that stopped is started again when needed.
+ */
+export function createPictureThread(
+  start: () => PictureThread,
+  options: { idleMs?: number; restartMs?: number; now?: () => number } = {},
+): Pictures {
+  const idleMs = options.idleMs ?? IDLE_MS;
+  const restartMs = options.restartMs ?? RESTART_MS;
+  const now = options.now ?? Date.now;
   let thread: PictureThread | undefined;
+  let lostAt: number | undefined;
+  let idle: ReturnType<typeof setTimeout> | undefined;
   let nextId = 0;
   const pending = new Map<
     number,
@@ -53,12 +76,18 @@ export function createPictureThread(start: () => PictureThread): Pictures {
   >();
 
   const connect = (): PictureThread => {
+    clearTimeout(idle);
+    idle = undefined;
     if (thread !== undefined) return thread;
+    if (lostAt !== undefined && now() - lostAt < restartMs) {
+      throw new Error("The picture thread stopped; it starts again shortly");
+    }
     const started = start();
     thread = started;
     const lost = (error: Error) => {
       if (thread !== started) return;
       thread = undefined;
+      lostAt = now();
       for (const waiter of pending.values()) waiter.reject(error);
       pending.clear();
     };
@@ -66,7 +95,15 @@ export function createPictureThread(start: () => PictureThread): Pictures {
       const waiter = pending.get(answer.id);
       if (waiter === undefined) return;
       pending.delete(answer.id);
-      if (pending.size === 0) started.unref?.();
+      if (pending.size === 0) {
+        started.unref?.();
+        idle = setTimeout(() => {
+          if (thread !== started || pending.size > 0) return;
+          thread = undefined;
+          void started.terminate();
+        }, idleMs);
+        idle.unref?.();
+      }
       if ("error" in answer) waiter.reject(new Error(answer.error));
       else waiter.resolve(answer);
     });
@@ -76,7 +113,7 @@ export function createPictureThread(start: () => PictureThread): Pictures {
   };
 
   /** Sends the thread what `request` makes, given its id, and resolves with its answer. */
-  const ask = (request: (id: number) => PictureRequest) => {
+  const ask = async (request: (id: number) => PictureRequest) => {
     const current = connect();
     const id = nextId++;
     return new Promise<PictureAnswer>((resolve, reject) => {

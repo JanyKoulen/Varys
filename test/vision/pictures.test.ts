@@ -27,21 +27,27 @@ function channelThread() {
   const events = new EventEmitter();
   servePictures(port2 as unknown as PicturePort);
   const refs: string[] = [];
+  let terminated = 0;
+  const stop = () => {
+    port1.close();
+    port2.close();
+    events.emit("exit", 1);
+  };
   const thread: PictureThread = {
     postMessage: (message) => port1.postMessage(message),
     on: ((event: string, handler: (...args: unknown[]) => void) => {
       if (event === "message") port1.on("message", handler);
       else events.on(event, handler);
     }) as PictureThread["on"],
+    terminate: async () => {
+      terminated += 1;
+      stop();
+      return 1;
+    },
     ref: () => refs.push("ref"),
     unref: () => refs.push("unref"),
   };
-  const stop = () => {
-    port1.close();
-    port2.close();
-    events.emit("exit", 1);
-  };
-  return { thread, refs, stop };
+  return { thread, refs, stop, terminated: () => terminated };
 }
 
 describe("looking at pictures in a thread of their own", () => {
@@ -72,18 +78,48 @@ describe("looking at pictures in a thread of their own", () => {
     stop();
   });
 
-  it("fails what a stopped thread was asked, and starts another for the next picture", async () => {
+  it("fails what a stopped thread was asked, and starts another a little later", async () => {
     const first = channelThread();
     const second = channelThread();
     const threads = [first, second];
     let started = 0;
-    const pictures = createPictureThread(() => (threads[started++] as typeof first).thread);
+    let clock = 0;
+    const pictures = createPictureThread(() => (threads[started++] as typeof first).thread, {
+      restartMs: 5000,
+      now: () => clock,
+    });
     // The thread stops before it answers.
     const { thread } = first;
     thread.postMessage = () => {};
     const asked = pictures.look(picture());
     first.stop();
     await expect(asked).rejects.toThrow("The picture thread stopped (exit code 1)");
+    // A thread that can't start isn't started again for every picture.
+    clock = 4999;
+    await expect(pictures.look(picture())).rejects.toThrow("it starts again shortly");
+    expect(started).toBe(1);
+    clock = 5000;
+    await expect(pictures.look(picture())).resolves.toHaveProperty("thumb");
+    expect(started).toBe(2);
+    second.stop();
+  });
+
+  it("starts no thread until there is a picture, and stops one left idle", async () => {
+    const first = channelThread();
+    const second = channelThread();
+    const threads = [first, second];
+    let started = 0;
+    const pictures = createPictureThread(() => (threads[started++] as typeof first).thread, {
+      idleMs: 20,
+    });
+    expect(started).toBe(0);
+    await pictures.look(picture());
+    // Pictures closer together than that keep the one thread.
+    await pictures.look(picture());
+    expect(started).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(first.terminated()).toBe(1);
+    // Its stopping doesn't count as a thread that died: the next picture starts one at once.
     await expect(pictures.look(picture())).resolves.toHaveProperty("thumb");
     expect(started).toBe(2);
     second.stop();
