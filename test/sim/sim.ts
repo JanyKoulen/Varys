@@ -832,7 +832,8 @@ export async function createSim(options: SimOptions) {
       places.close();
       for (const phone of phones.values()) phone.hangUp();
       vi.useRealTimers();
-      await rm(home, { recursive: true, force: true });
+      // A write nothing waits on, such as the speech cache, can still land as the folder goes.
+      await rm(home, { recursive: true, force: true, maxRetries: 5 });
     },
   };
 }
