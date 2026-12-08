@@ -151,6 +151,28 @@ describe("trying Varys out at the end of setup", () => {
     expect(shown).toContain("Error: port 8443 is in use");
   });
 
+  it("says why when Varys can't be started at all", async () => {
+    const varys = fakeVarys();
+    const { prompter, shown } = scripted([]);
+    const child = await tryIt(
+      prompter,
+      {
+        startVarys: () => {
+          // A spawn that fails, e.g. once the Node it runs with is gone, sends no exit.
+          setTimeout(() => varys.child.emit("error", new Error("spawn /usr/bin/node ENOENT")), 5);
+          return varys.child;
+        },
+        client: varys.client,
+        openUrl: async () => {},
+        platform: "linux",
+      },
+      { steps },
+    );
+    expect(child).toBeUndefined();
+    expect(shown).toContain("! Varys stopped while starting:");
+    expect(shown).toContain("spawn /usr/bin/node ENOENT");
+  });
+
   it("turns on a microphone and speaker in the console page when none is on", async () => {
     const varys = fakeVarys({ running: true, answers: ["Yes."] });
     varys.update({ places: [{ id: "home", name: "Home", devices: {} }] });

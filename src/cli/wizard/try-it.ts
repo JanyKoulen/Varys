@@ -2,6 +2,7 @@ import type { ChildProcess } from "node:child_process";
 import type { MovedToday } from "../../chats/desktop-app.js";
 import type { ControlClient } from "../../control/control-client.js";
 import type { ViewState } from "../../control/control-protocol.js";
+import { errorMessage } from "../../core/unknown.js";
 import { stopStartedVarys } from "../stop-varys.js";
 import { type Prompter, skipped } from "./prompts.js";
 import { cameraStep } from "./steps/camera.js";
@@ -83,7 +84,15 @@ export async function tryIt(
     };
     child.stdout?.on("data", keep);
     child.stderr?.on("data", keep);
-    const exited = new Promise<"exited">((resolve) => child?.once("exit", () => resolve("exited")));
+    const exited = new Promise<"exited">((resolve) => {
+      child?.once("exit", () => resolve("exited"));
+      // It couldn't start at all, e.g. once an update took away the Node it runs with: no exit
+      // follows, and the reason is shown with what it printed.
+      child?.on("error", (error) => {
+        output.push(errorMessage(error));
+        resolve("exited");
+      });
+    });
     const started = await p.wait("Starting Varys…", async (signal) => {
       const timeout = AbortSignal.timeout(deps.startTimeoutMs ?? 90_000);
       const both = AbortSignal.any([signal, timeout]);
