@@ -284,12 +284,17 @@ describe("hearing, once it knows the user's voice", () => {
     play(-20, 800);
     hearing.vouch();
     play(-75, 1000);
+    // Learning waits until what was said has gone on its way.
+    expect(heard).toHaveLength(1);
+    expect(learned).toEqual([]);
+    vi.advanceTimersByTime(1);
     expect(learned).toEqual(["user"]);
 
     // Vouched just after it ended, it still counts.
     play(-20, 800);
     play(-75, 1000);
     hearing.vouch();
+    vi.advanceTimersByTime(1);
     expect(learned).toEqual(["user", "user"]);
 
     for (let i = 0; i < 10; i++) {
@@ -300,6 +305,7 @@ describe("hearing, once it knows the user's voice", () => {
     play(-20, 1000);
     hearing.vouch();
     play(-75, 1000);
+    vi.advanceTimersByTime(1);
     expect(learned).toEqual(["user", "user"]);
   });
 

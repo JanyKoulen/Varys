@@ -329,12 +329,16 @@ export function createHearing(
       trace?.("didn't learn your voice: a TV or music was on");
       return;
     }
-    try {
-      const learned = voice.learn(heard.speech);
-      trace?.(learned);
-    } catch (error) {
-      trace?.(`could not learn your voice: ${errorMessage(error)}`);
-    }
+    // Learning takes the main thread for tens of milliseconds, a few hundred for long speech:
+    // it waits until what was said is on its way to be answered.
+    setTimeout(() => {
+      try {
+        const learned = voice.learn(heard.speech);
+        trace?.(learned);
+      } catch (error) {
+        trace?.(`could not learn your voice: ${errorMessage(error)}`);
+      }
+    }, 0);
   };
 
   const end = () => {
