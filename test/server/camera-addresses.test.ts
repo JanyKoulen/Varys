@@ -17,6 +17,7 @@ const porch: FoundCamera = {
   name: "Porch",
   address: "192.168.1.40",
   service: "http://192.168.1.40:8000/onvif/device_service",
+  from: "192.168.1.40",
 };
 const url = "rtsp://admin:p%40ss@192.168.1.40:554/h264Preview_01_sub";
 
@@ -42,7 +43,7 @@ describe("following a camera to its new address", () => {
   });
 
   it("follows a camera that stopped working to where its id is now", () => {
-    const moved = { ...porch, address: "192.168.1.77" };
+    const moved = { ...porch, address: "192.168.1.77", from: "192.168.1.77" };
     expect(cameraNews([moved], [{ name: "Porch", url, id: "2419" }], () => false)).toEqual([
       {
         name: "Porch",
@@ -61,6 +62,25 @@ describe("following a camera to its new address", () => {
           { name: "Garage", url: "rtsp://192.168.1.77/stream" },
         ],
         () => false,
+      ),
+    ).toEqual([]);
+  });
+
+  it("follows a camera only to the computer that answered for it, on the home network", () => {
+    const camera = { name: "Porch", url, id: "2419" };
+    // Another computer answering for the camera can't send its password to a third one.
+    const elsewhere = { ...porch, address: "192.168.1.77", from: "192.168.1.66" };
+    expect(cameraNews([elsewhere], [camera], () => false)).toEqual([]);
+    expect(cameraNews([{ ...elsewhere, from: undefined }], [camera], () => false)).toEqual([]);
+    // Nor anywhere off the home network.
+    const outside = { ...porch, address: "203.0.113.5", from: "203.0.113.5" };
+    expect(cameraNews([outside], [camera], () => false)).toEqual([]);
+    // Nor can it give the camera's address an id of its own.
+    expect(
+      cameraNews(
+        [{ ...porch, id: "99", from: "192.168.1.66" }],
+        [{ name: "Porch", url }],
+        () => true,
       ),
     ).toEqual([]);
   });
@@ -131,7 +151,7 @@ describe("a camera the router gave a new address", () => {
     let running: RunningServer | undefined;
     const t = await startTestServer({
       addedDevices: { cameras: [entry] },
-      findOnvifCameras: async () => [{ ...porch, address: "127.0.0.1" }],
+      findOnvifCameras: async () => [{ ...porch, address: "127.0.0.1", from: "127.0.0.1" }],
       cameraCheckMs: 50,
       log: (line) => lines.push(line),
       keepCameras: async (news) => {

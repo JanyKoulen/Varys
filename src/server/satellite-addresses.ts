@@ -1,3 +1,4 @@
+import { mayFollow } from "../sensors/home-address.js";
 import type { FoundSatellite } from "../sensors/wyoming-discovery.js";
 import { parseAddress } from "../sensors/wyoming-satellite.js";
 
@@ -44,12 +45,16 @@ export function satelliteNews(
   working: (name: string) => boolean,
 ): SatelliteNews[] {
   const news: SatelliteNews[] = [];
+  // Only answers a satellite sent for itself: anyone on the network can answer for any name.
+  const firsthand = found.filter((each) => mayFollow(each.address, each.from));
   const at = (satellite: AddedSatellite) => parseAddress(satellite.address);
   for (const satellite of satellites) {
     const where = at(satellite);
     if (where === undefined || !/^[\d.]+$|:/.test(where.host)) continue;
     if (satellite.id === undefined) {
-      const here = found.filter((each) => each.address === where.host && each.port === where.port);
+      const here = firsthand.filter(
+        (each) => each.address === where.host && each.port === where.port,
+      );
       const id = here[0]?.id;
       if (here.length !== 1 || id === undefined) continue;
       if (satellites.some((other) => other.id === id)) continue;
@@ -57,7 +62,7 @@ export function satelliteNews(
       continue;
     }
     if (working(satellite.name)) continue;
-    const there = found.find((each) => each.id === satellite.id);
+    const there = firsthand.find((each) => each.id === satellite.id);
     if (there === undefined || (there.address === where.host && there.port === where.port)) {
       continue;
     }

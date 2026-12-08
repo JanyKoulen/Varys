@@ -7,6 +7,7 @@ import {
   createCastSpeaker,
 } from "./cast-speaker.js";
 import { deviceIdFrom } from "./device-kind.js";
+import { mayFollow } from "./home-address.js";
 import type { SpeechPlayer } from "./hub.js";
 
 // The Cast speakers that are devices: those config.json lists, found by their Cast id, by name
@@ -118,7 +119,7 @@ export function startCastSpeakers(
      */
     attach: (id: string, player: SpeechPlayer) => { detach(): void; busy?(on: boolean): void };
     find: () => Promise<
-      { name: string; address: string; port: number; id?: string; model?: string }[]
+      { name: string; address: string; port: number; id?: string; model?: string; from?: string }[]
     >;
     /** Whether a speaker answers at an address config.json gives. */
     reachable?: (address: string, port: number) => Promise<boolean>;
@@ -262,7 +263,10 @@ export function startCastSpeakers(
   };
 
   /** Takes in the Cast id, name and address a speaker has on the network now. */
-  const learn = (speaker: Speaker, device: { name: string; address: string; id?: string }) => {
+  const learn = (
+    speaker: Speaker,
+    device: { name: string; address: string; id?: string; from?: string },
+  ) => {
     const before = {
       name: speaker.name,
       deviceId: castSpeakerDeviceId(speaker),
@@ -279,12 +283,14 @@ export function startCastSpeakers(
       speaker.name = device.name;
     }
     // One config.json gives by address that can't be reached there, found by its Cast id at
-    // another address, has moved: the router gave it a new one.
+    // another address, has moved: the router gave it a new one. Only an answer it sent for
+    // itself says so, as anyone on the network can answer for any id.
     if (
       speaker.address !== undefined &&
       speaker.id !== undefined &&
       speaker.id === device.id &&
       speaker.address !== device.address &&
+      mayFollow(device.address, device.from) &&
       !attached.has(speaker)
     ) {
       options.log(

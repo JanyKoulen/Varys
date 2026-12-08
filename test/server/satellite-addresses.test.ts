@@ -27,11 +27,16 @@ function answer(): Buffer {
   return Buffer.from([...header, ...ptr, ...srv, ...a]);
 }
 
-const kitchen: FoundSatellite = { id: "dca632a1b2c3", address: "192.168.1.41", port: 10700 };
+const kitchen: FoundSatellite = {
+  id: "dca632a1b2c3",
+  address: "192.168.1.41",
+  port: 10700,
+  from: "192.168.1.41",
+};
 
 describe("following a satellite to its new address", () => {
   it("reads the name a satellite announces, its address and port", () => {
-    const [service] = parseMdnsAnswer(answer(), "_wyoming._tcp.local");
+    const [service] = parseMdnsAnswer(answer(), "_wyoming._tcp.local", "192.168.1.41");
     expect(service === undefined ? undefined : satelliteFrom(service)).toEqual(kitchen);
     expect(parseMdnsAnswer(answer(), "_googlecast._tcp.local")).toEqual([]);
   });
@@ -47,7 +52,7 @@ describe("following a satellite to its new address", () => {
   });
 
   it("follows a satellite that stopped working to where its name is now", () => {
-    const moved = { ...kitchen, address: "192.168.1.77" };
+    const moved = { ...kitchen, address: "192.168.1.77", from: "192.168.1.77" };
     const kept = { name: "Kitchen", address: "192.168.1.41", id: "dca632a1b2c3" };
     expect(satelliteNews([moved], [kept], () => false)).toEqual([
       {
@@ -61,6 +66,25 @@ describe("following a satellite to its new address", () => {
     );
     // One that works stays where it is.
     expect(satelliteNews([moved], [kept], () => true)).toEqual([]);
+  });
+
+  it("follows a satellite only to the computer that answered for it, on the home network", () => {
+    const kept = { name: "Kitchen", address: "192.168.1.41", id: "dca632a1b2c3" };
+    // Another computer answering for the satellite can't send Varys to a third one.
+    const elsewhere = { ...kitchen, address: "192.168.1.77", from: "192.168.1.66" };
+    expect(satelliteNews([elsewhere], [kept], () => false)).toEqual([]);
+    expect(satelliteNews([{ ...elsewhere, from: undefined }], [kept], () => false)).toEqual([]);
+    // Nor anywhere off the home network.
+    const outside = { ...kitchen, address: "203.0.113.5", from: "203.0.113.5" };
+    expect(satelliteNews([outside], [kept], () => false)).toEqual([]);
+    // Nor can it give the satellite's address a name of its own.
+    expect(
+      satelliteNews(
+        [{ ...kitchen, id: "other", from: "192.168.1.66" }],
+        [{ name: "Kitchen", address: "192.168.1.41" }],
+        () => true,
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -77,7 +101,7 @@ describe("a satellite the router gave a new address", () => {
     const t = await startTestServer({
       addedDevices: { satellites: [entry] },
       findWyomingSatellites: async () => [
-        { id: "dca632a1b2c3", address: host, port: Number(port) },
+        { id: "dca632a1b2c3", address: host, port: Number(port), from: host },
       ],
       cameraCheckMs: 50,
       log: (line) => lines.push(line),

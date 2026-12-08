@@ -1,3 +1,4 @@
+import { mayFollow } from "../sensors/home-address.js";
 import type { FoundCamera } from "../sensors/onvif-discovery.js";
 
 // A camera on the network keeps its ONVIF id when the router gives it another address, e.g.
@@ -57,11 +58,13 @@ export function cameraNews(
   working: (name: string) => boolean,
 ): CameraNews[] {
   const news: CameraNews[] = [];
+  // Only answers a camera sent for itself: anyone on the network can answer for any id.
+  const firsthand = found.filter((each) => mayFollow(each.address, each.from));
   for (const camera of cameras) {
     const host = hostOf(camera.url);
     if (host === undefined) continue;
     if (camera.id === undefined) {
-      const here = found.filter((each) => each.address.toLowerCase() === host);
+      const here = firsthand.filter((each) => each.address.toLowerCase() === host);
       const id = here[0]?.id;
       // Two answers from one address can't say which camera it is, and an id another camera
       // has is that camera's, which may have moved there.
@@ -71,7 +74,7 @@ export function cameraNews(
       continue;
     }
     if (working(camera.name)) continue;
-    const there = found.find((each) => each.id === camera.id);
+    const there = firsthand.find((each) => each.id === camera.id);
     if (there === undefined || there.address.toLowerCase() === host) continue;
     // Another camera config.json adds at that address is that one's, not this one's.
     if (cameras.some((other) => other !== camera && hostOf(other.url) === there.address)) continue;

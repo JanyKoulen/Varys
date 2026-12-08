@@ -13,6 +13,8 @@ export interface MdnsService {
   port: number;
   /** Its TXT record's `key=value` pairs, keys lowercase. */
   txt: Map<string, string>;
+  /** The address the answer came from, which a repeater's or another device's may not be. */
+  from?: string;
 }
 
 const MDNS_ADDRESS = "224.0.0.251";
@@ -67,7 +69,7 @@ function readTxt(data: Buffer): Map<string, string> {
 }
 
 /** The devices offering `service` that one answer names; anything it can't read is left out. */
-export function parseMdnsAnswer(packet: Buffer, service: string): MdnsService[] {
+export function parseMdnsAnswer(packet: Buffer, service: string, from?: string): MdnsService[] {
   const wanted = service.toLowerCase();
   if (packet.length < 12) return [];
   const count = (offset: number) => packet.readUInt16BE(offset);
@@ -116,7 +118,7 @@ export function parseMdnsAnswer(packet: Buffer, service: string): MdnsService[] 
     const at = services.get(instance);
     const address = at === undefined ? undefined : hosts.get(at.host);
     if (at === undefined || address === undefined) continue;
-    found.push({ instance, address, port: at.port, txt: texts.get(instance) ?? new Map() });
+    found.push({ instance, address, port: at.port, txt: texts.get(instance) ?? new Map(), from });
   }
   return found;
 }
@@ -150,8 +152,10 @@ async function ask(
     port: MDNS_PORT,
     waitMs,
     join,
-    heard: (packet) => {
-      for (const device of parseMdnsAnswer(packet, service)) found.set(device.instance, device);
+    heard: (packet, from) => {
+      for (const device of parseMdnsAnswer(packet, service, from)) {
+        found.set(device.instance, device);
+      }
     },
   });
   return ok || found.size > 0 ? [...found.values()] : undefined;

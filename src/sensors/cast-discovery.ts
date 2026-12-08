@@ -22,6 +22,8 @@ export interface CastDevice {
    * says, e.g. "Google Home Mini". Left out when it doesn't say.
    */
   model?: string;
+  /** The address its answer came from. */
+  from?: string;
 }
 
 /** The Cast capability bit of a device that shows video, a TV or a Chromecast on one. */
@@ -55,6 +57,7 @@ function castDevice(service: MdnsService): CastDevice | undefined {
     port: service.port,
     id: (service.txt.get("id") ?? service.instance).toLowerCase().replaceAll("-", ""),
     model: castModel(service.txt),
+    from: service.from,
   };
 }
 

@@ -216,7 +216,7 @@ A camera that can't connect to Varys is read by Varys instead. Add it with `vary
 - `framesPerSecond` is how many pictures a second Varys takes, from 0.2 to 10; 2 by default.
 - `headers` are sent with each request to an `http://` address, for a camera system that wants a token rather than a password in the address.
 - `microphone: true` has Varys hear through the camera's own microphone too, read with ffmpeg. A camera outside hears the street, so give it a place of its own rather than letting it be the home's microphone.
-- `id` is written by Varys, not by you: a camera that answers ONVIF discovery gives an id that stays when the router gives it another address. Varys writes it in once it finds the camera at its `url`, and when the camera stops answering there and turns up at another address, Varys changes the host in `url` to the new one by itself.
+- `id` is written by Varys, not by you: a camera that answers ONVIF discovery gives an id that stays when the router gives it another address. Varys writes it in once it finds the camera at its `url`, and when the camera stops answering there and turns up at another address on the home network, answering from that address itself, Varys changes the host in `url` to the new one by itself.
 - `name` is how Varys names the camera, as a paired device's name. Each camera is a device with a camera, and its microphone when asked for, so `varys use camera "Front door"` picks it, and a place lists it in its `devices`.
 
 Camera systems give an address too:
@@ -279,7 +279,7 @@ A voice satellite of the kind Home Assistant uses can be Varys's microphone and 
 - `address` is where the satellite waits for a server, with `:port` when it isn't 10700. Use `[fe80::1]:10700` for an IPv6 address with a port.
 - `speaker: false` is for a satellite that has no speaker.
 - `echoCancelling: true` is for a satellite whose microphone doesn't hear its speaker. Otherwise Varys doesn't listen to it while it talks through it.
-- `id` is written by Varys, not by you: the name the satellite announces on the network (wyoming-satellite's is its MAC address unless given `--zeroconf-name`), which stays when the router gives it another address. Varys writes it in once it finds the satellite at its `address`, and when the satellite stops answering there and turns up at another, Varys changes `address` by itself.
+- `id` is written by Varys, not by you: the name the satellite announces on the network (wyoming-satellite's is its MAC address unless given `--zeroconf-name`), which stays when the router gives it another address. Varys writes it in once it finds the satellite at its `address`, and when the satellite stops answering there and turns up at another on the home network, answering from that address itself, Varys changes `address` by itself.
 
 Varys hears "Hey Varys" itself, so run the satellite without a wake word of its own (leave out `--wake-uri`). A satellite talks to one server at a time. One that Home Assistant uses has to be taken out of Home Assistant first: delete it under Settings, Devices & services, Wyoming Protocol. Until then Varys says in its log that the satellite closed the connection. When a satellite goes away, Varys says so once, keeps trying and says when it is back.
 

@@ -20,6 +20,8 @@ export interface FoundCamera {
   address: string;
   /** Where it takes ONVIF requests, e.g. http://192.168.1.40:8000/onvif/device_service. */
   service: string;
+  /** The address its answer came from. */
+  from?: string;
 }
 
 const GROUP = "239.255.255.250";
@@ -60,7 +62,7 @@ function scope(scopes: string[], kind: string): string | undefined {
 }
 
 /** The cameras one answer names; anything it can't read is left out. */
-export function parseOnvifAnswer(packet: Buffer): FoundCamera[] {
+export function parseOnvifAnswer(packet: Buffer, from?: string): FoundCamera[] {
   if (packet.length > MAX_ANSWER_BYTES) return [];
   const xml = packet.toString("utf8");
   const matches = xml.split(/<(?:[\w-]+:)?ProbeMatch(?=[\s>])/).slice(1);
@@ -70,8 +72,11 @@ export function parseOnvifAnswer(packet: Buffer): FoundCamera[] {
       .toLowerCase()
       .replaceAll("-", "");
     const services = (element(match, "XAddrs") ?? "").split(/\s+/);
-    // The first plain IPv4 address, the one other devices on the home network reach.
-    const service = services.find((each) => /^https?:\/\/\d{1,3}(\.\d{1,3}){3}[:/]/i.test(each));
+    // A plain IPv4 address, the one other devices on the home network reach: the one it answered
+    // from, else the first.
+    const plain = services.filter((each) => /^https?:\/\/\d{1,3}(\.\d{1,3}){3}[:/]/i.test(each));
+    const service =
+      plain.find((each) => /^https?:\/\/([\d.]+)/i.exec(each)?.[1] === from) ?? plain[0];
     if (id === undefined || id === "" || !/^[\w.:]+$/.test(id) || service === undefined) return [];
     let address: string;
     try {
@@ -82,7 +87,7 @@ export function parseOnvifAnswer(packet: Buffer): FoundCamera[] {
     const scopes = (element(match, "Scopes") ?? "").split(/\s+/);
     const model = scope(scopes, "hardware");
     const name = scope(scopes, "name") ?? model ?? "Camera";
-    return [{ id, name, address, service, model }];
+    return [{ id, name, address, service, model, from }];
   });
 }
 
@@ -94,8 +99,8 @@ export async function findOnvifCameras({ waitMs = 2500 } = {}): Promise<FoundCam
     group: GROUP,
     port: PORT,
     waitMs,
-    heard: (packet) => {
-      for (const camera of parseOnvifAnswer(packet)) found.set(camera.id, camera);
+    heard: (packet, from) => {
+      for (const camera of parseOnvifAnswer(packet, from)) found.set(camera.id, camera);
     },
   });
   return namedApart([...found.values()]);

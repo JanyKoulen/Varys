@@ -707,7 +707,9 @@ describe("cast speakers from config.json", () => {
         attached.push(id);
         return { detach() {} };
       },
-      find: async () => [{ name: "Den", address: "192.168.1.31", port: 8009, id: "abc" }],
+      find: async () => [
+        { name: "Den", address: "192.168.1.31", port: 8009, id: "abc", from: "192.168.1.31" },
+      ],
       reachable: async (address) => address === "192.168.1.31",
       learned: (news) => learned.push(news),
       log: (line) => logged.push(line),
@@ -729,6 +731,33 @@ describe("cast speakers from config.json", () => {
         before: { name: "Den", deviceId: "cast-abc", address: "192.168.1.30" },
       },
     ]);
+  });
+
+  it("follows a speaker only to the computer that answered for it", async () => {
+    const asked: string[] = [];
+    const logged: string[] = [];
+    let searched = 0;
+    // Another computer answers for the Den speaker's Cast id, with a third one's address.
+    const speakers = startCastSpeakers([{ name: "Den", address: "192.168.1.30", id: "abc" }], {
+      attach: () => ({ detach() {} }),
+      find: async () => {
+        searched += 1;
+        return [
+          { name: "Den", address: "192.168.1.31", port: 8009, id: "abc", from: "192.168.1.66" },
+        ];
+      },
+      reachable: async (address) => {
+        asked.push(address);
+        return false;
+      },
+      log: (line) => logged.push(line),
+      everyFound: true,
+    });
+    cleanup.push(() => speakers.close());
+    while (asked.length === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(searched).toBeGreaterThan(0);
+    expect(asked).toEqual(["192.168.1.30"]);
+    expect(logged.filter((line) => line.includes("Varys follows it there"))).toEqual([]);
   });
 
   it("learns the Cast id of a speaker config.json gives by address, where it answers", async () => {

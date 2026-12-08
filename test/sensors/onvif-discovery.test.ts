@@ -48,6 +48,18 @@ describe("ONVIF discovery", () => {
     expect(parseOnvifAnswer(answer(""))[0]?.name).toBe("Camera");
   });
 
+  it("keeps where an answer came from, and takes the address it came from when it lists two", () => {
+    const xaddrs = "http://10.0.0.8/onvif/device_service http://192.168.1.41/onvif/device_service";
+    expect(parseOnvifAnswer(answer("", xaddrs), "192.168.1.41")[0]).toMatchObject({
+      address: "192.168.1.41",
+      from: "192.168.1.41",
+    });
+    expect(parseOnvifAnswer(answer("", xaddrs), "192.168.1.66")[0]).toMatchObject({
+      address: "10.0.0.8",
+      from: "192.168.1.66",
+    });
+  });
+
   it("cleans what a device on the network says about itself", () => {
     const [camera] = parseOnvifAnswer(answer("onvif://www.onvif.org/name/Gar%1Bage%07"));
     expect(camera?.name).toBe("Garage");

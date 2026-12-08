@@ -13,13 +13,15 @@ export interface FoundSatellite {
   id: string;
   address: string;
   port: number;
+  /** The address its answer came from. */
+  from?: string;
 }
 
 /** A satellite, from what it answered. */
 export function satelliteFrom(service: MdnsService): FoundSatellite | undefined {
   const id = service.instance.slice(0, -(SERVICE.length + 1)).toLowerCase();
   if (id === "" || id.length > 100) return undefined;
-  return { id, address: service.address, port: service.port };
+  return { id, address: service.address, port: service.port, from: service.from };
 }
 
 /** Asks the network for Wyoming services. Never throws. */
