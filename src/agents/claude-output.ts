@@ -145,26 +145,6 @@ export function createClaudeAnswerReader(onText: (text: string) => void): (line:
   };
 }
 
-/** The tool name in one Claude stream-json line, if that line starts a tool call. */
-export function claudeToolName(line: string): string | undefined {
-  const event = parseLine(line);
-  if (event === undefined) return undefined;
-  const first = toolUses(event)[0];
-  if (first !== undefined) return first.name;
-  if (event.type === "stream_event") {
-    const inner = asRecord(event.event);
-    const block = asRecord(inner?.content_block);
-    if (
-      inner?.type === "content_block_start" &&
-      block?.type === "tool_use" &&
-      typeof block.name === "string"
-    ) {
-      return block.name;
-    }
-  }
-  return toolEvent(event);
-}
-
 /**
  * The last result event in Claude's output, whether it printed only that (`json`) or every event
  * (`stream-json`). Without one, Claude stopped before it answered: why is in what it printed and

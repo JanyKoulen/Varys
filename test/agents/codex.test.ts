@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCodexAgent } from "../../src/agents/codex.js";
 import { codexArgs } from "../../src/agents/codex-args.js";
-import { codexReply, codexToolName } from "../../src/agents/codex-output.js";
+import { codexReply, codexToolCall } from "../../src/agents/codex-output.js";
 import { codexItemTool } from "../../src/agents/codex-session.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
 import { isVarysTool } from "../../src/core/varys-tools.js";
@@ -96,16 +96,16 @@ describe("codexArgs", () => {
 
   it("ignores reasoning and names the first real tool", () => {
     expect(
-      codexToolName(
+      codexToolCall(
         JSON.stringify({ type: "item.started", item: { type: "reasoning", text: "thinking" } }),
       ),
     ).toBeUndefined();
-    const say = codexToolName(
+    const say = codexToolCall(
       JSON.stringify({
         type: "item.started",
         item: { type: "mcp_tool_call", server: "varys", tool: "say" },
       }),
-    );
+    )?.name;
     // Named as a session names it, so Varys knows its own tools whichever way Codex ran.
     expect(say).toBe("mcp__varys__say");
     expect(say).toBe(codexItemTool({ type: "mcpToolCall", server: "varys", tool: "say" })?.name);

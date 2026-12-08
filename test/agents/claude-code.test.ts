@@ -10,11 +10,7 @@ import {
   otherSessionTools,
 } from "../../src/agents/claude-args.js";
 import { createClaudeCodeAgent } from "../../src/agents/claude-code.js";
-import {
-  claudeToolCalls,
-  claudeToolName,
-  createClaudeAnswerReader,
-} from "../../src/agents/claude-output.js";
+import { claudeToolCalls, createClaudeAnswerReader } from "../../src/agents/claude-output.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
 
 const fakeClaude = fileURLToPath(new URL("./fixtures/fake-claude.mjs", import.meta.url));
@@ -263,17 +259,6 @@ describe("claudeCodeArgs", () => {
     const timed = argsFor([], { onProgress: () => {} });
     expect(valueAfter(timed, "--output-format")).toBe("stream-json");
     expect(timed).toContain("--verbose");
-  });
-
-  it("reads a tool name from a stream event", () => {
-    const line = JSON.stringify({
-      type: "assistant",
-      message: { content: [{ type: "tool_use", name: "mcp__varys__say" }] },
-    });
-    expect(claudeToolName(line)).toBe("mcp__varys__say");
-    expect(
-      claudeToolName('{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}'),
-    ).toBeUndefined();
   });
 
   it("reads every tool call in a stream event, with what each one does", () => {

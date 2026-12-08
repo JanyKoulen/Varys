@@ -60,12 +60,6 @@ export function codexToolCall(line: string): { name: string; input?: string } | 
   return { name: itemToolName(item), input };
 }
 
-/** The tool name in one Codex `--json` line, if that line starts a tool call. */
-export function codexToolName(line: string): string | undefined {
-  const item = startedTool(line);
-  return item === undefined ? undefined : itemToolName(item);
-}
-
 function readEvents(stdout: string): CodexEvents {
   const events: CodexEvents = {};
   for (const line of stdout.split(/\r?\n/)) {
