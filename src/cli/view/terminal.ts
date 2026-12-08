@@ -374,6 +374,8 @@ export interface ViewOptions {
   startVarys: () => ChildProcess;
   /** A Varys already started for this view, e.g. by setup; the view stops it when it quits. */
   varys?: ChildProcess;
+  /** How long the start-up logo shows. Defaults to 700 ms. */
+  bootMs?: number;
 }
 
 const retryMs = 1000;
@@ -381,7 +383,6 @@ const noticeMs = 4000;
 const maxStartLog = 200;
 const stopWaitMs = 15_000;
 const tickMs = 150;
-const bootMs = 700;
 
 /**
  * The live view `varys` opens in a terminal: who is talking, what Varys sends where and what
@@ -406,6 +407,7 @@ export async function runView(options: ViewOptions): Promise<number> {
   let closed = false;
   let tick = 0;
   const bootStart = Date.now();
+  const bootMs = options.bootMs ?? 700;
   const stopWatching = new AbortController();
 
   const draw = () => {

@@ -48,6 +48,8 @@ function view(io: ReturnType<typeof terminal>, more: Partial<Parameters<typeof r
     startVarys: () => {
       throw new Error("not in this test");
     },
+    // A short start-up logo, so a test waits less for what is drawn after it.
+    bootMs: 50,
     ...more,
   });
 }

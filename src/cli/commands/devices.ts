@@ -139,7 +139,7 @@ async function report(
       return;
     }
     if (now() >= deadline) break;
-    await wait(CHECK_MS);
+    await (context.wait ?? wait)(CHECK_MS);
   }
   const said = await lastSaid(context, name);
   output.out(

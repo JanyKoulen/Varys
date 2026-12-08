@@ -54,6 +54,7 @@ function switchFor(
     client,
     platform: "linux",
     waitMs: 2000,
+    checkMs: 10,
     ...extra,
   };
   return { context, used };
@@ -96,7 +97,7 @@ describe("this computer's camera, from the terminal", () => {
     const readAt = Date.now() + 100;
     const { context, used } = switchFor(
       () => (Date.now() < readAt ? [{ id: "webcam-desk", name: "Desk" }] : []),
-      { waitMs: 600, followMs: 200 },
+      { waitMs: 300, followMs: 200 },
     );
     expect(await turnComputerCameraOn(context, "/dev/video4")).toEqual({
       ok: true,

@@ -64,6 +64,7 @@ async function devices(
       time += 5000;
       return new Date(time);
     },
+    wait: async () => {},
   };
   const code = await command.run(args, context);
   return { code, out: out.join("\n"), err: err.join("\n") };

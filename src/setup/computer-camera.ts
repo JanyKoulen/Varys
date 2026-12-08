@@ -35,6 +35,8 @@ export interface CameraSwitch {
   waitMs?: number;
   /** How long a running Varys takes to read config.json again; for tests. */
   followMs?: number;
+  /** How often to look whether a running Varys has the camera on; for tests. */
+  checkMs?: number;
 }
 
 /** Why the Mac's camera can't be used, or undefined once macOS allows it. */
@@ -119,7 +121,7 @@ async function pickWhenOn(
       return "on";
     }
     if (Date.now() >= deadline) return "not on";
-    await wait(CHECK_MS);
+    await wait(context.checkMs ?? CHECK_MS);
   }
 }
 

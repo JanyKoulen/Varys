@@ -46,6 +46,8 @@ export interface CommandContext {
   /** Resolves with everything on stdin, or an empty string if nothing arrives quickly. */
   readStdin: () => Promise<string>;
   now?: () => Date;
+  /** Waits this long, as a timer does; for tests, whose `now` moves on by itself. */
+  wait?: (ms: number) => Promise<unknown>;
   /** Resolves when the user answered a permission prompt on screen; for tests. */
   answered?: typeof answeredOnScreen;
   /** Finds the Claude Code or Codex process a hook runs under. */
