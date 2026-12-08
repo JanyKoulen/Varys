@@ -7,6 +7,7 @@ import {
   createSpokenFieldReader,
   outputTail,
   parseStructuredReply,
+  unfinishedReply,
 } from "./reply.js";
 import { summarizeToolInput } from "./tool-summary.js";
 
@@ -191,21 +192,8 @@ function errorEvents(stdout: string): string {
 }
 
 export function claudeCodeReply(result: CommandResult): AgentReply {
-  if (result.spawnError !== undefined) {
-    const missing = result.spawnError.code === "ENOENT";
-    return {
-      ok: false,
-      spoken: "",
-      error: "unavailable",
-      detail: missing ? "claude was not found on PATH" : result.spawnError.message,
-    };
-  }
-  if (result.aborted) {
-    return { ok: false, spoken: "", error: "cancelled" };
-  }
-  if (result.timedOut) {
-    return { ok: false, spoken: "", error: "timeout" };
-  }
+  const unfinished = unfinishedReply(result, "claude");
+  if (unfinished !== undefined) return unfinished;
 
   const parsed = findResult(result.stdout);
   if (parsed === undefined) {

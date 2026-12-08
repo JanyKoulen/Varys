@@ -12,6 +12,7 @@ import {
   errorText,
   outputTail,
   parseStructuredReply,
+  unfinishedReply,
 } from "./reply.js";
 
 // Any agent that runs from the command line, plugged in through config.json without code, e.g.
@@ -159,19 +160,10 @@ export function spokenAnswer(output: string): { ok: boolean; spoken: string } {
 }
 
 export function commandReply(result: CommandResult, spec: CommandAgentSpec): AgentReply {
-  const label = spec.label ?? spec.command;
-  if (result.spawnError !== undefined) {
-    const missing = result.spawnError.code === "ENOENT";
-    return {
-      ok: false,
-      spoken: "",
-      error: "unavailable",
-      detail: missing ? `${spec.command} was not found on PATH` : result.spawnError.message,
-    };
-  }
-  if (result.aborted) return { ok: false, spoken: "", error: "cancelled" };
-  if (result.timedOut) return { ok: false, spoken: "", error: "timeout" };
+  const unfinished = unfinishedReply(result, spec.command);
+  if (unfinished !== undefined) return unfinished;
 
+  const label = spec.label ?? spec.command;
   const reply: AgentReply = { ok: false, spoken: "" };
   if (spec.sessionPattern !== undefined) {
     const found = new RegExp(spec.sessionPattern).exec(`${result.stdout}\n${result.stderr}`);

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { AgentError } from "../core/providers.js";
+import type { AgentError, AgentReply } from "../core/providers.js";
+import type { CommandResult } from "./process.js";
 
 /** The shape both agents are asked to finish with. Codex requires `additionalProperties: false`. */
 export const replyJsonSchema = {
@@ -131,6 +132,25 @@ export function classifyFailure(text: string): AgentError {
   if (loggedOut.test(text)) return "auth";
   if (offline.test(text)) return "offline";
   return "crash";
+}
+
+/**
+ * The reply for a run that never finished: `program` missing or failing to start, the run
+ * stopped, or out of time. Undefined for a run that finished, whose output says how it went.
+ */
+export function unfinishedReply(result: CommandResult, program: string): AgentReply | undefined {
+  if (result.spawnError !== undefined) {
+    const missing = result.spawnError.code === "ENOENT";
+    return {
+      ok: false,
+      spoken: "",
+      error: "unavailable",
+      detail: missing ? `${program} was not found on PATH` : result.spawnError.message,
+    };
+  }
+  if (result.aborted) return { ok: false, spoken: "", error: "cancelled" };
+  if (result.timedOut) return { ok: false, spoken: "", error: "timeout" };
+  return undefined;
 }
 
 /** Last few lines of output, for logs. Never spoken. */

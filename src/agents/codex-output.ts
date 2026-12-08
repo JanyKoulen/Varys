@@ -1,7 +1,7 @@
 import type { AgentAvailability, AgentReply, TokenUsage } from "../core/providers.js";
 import { recordOrEmpty } from "../core/unknown.js";
 import type { CommandResult } from "./process.js";
-import { classifyFailure, finalReply, outputTail } from "./reply.js";
+import { classifyFailure, finalReply, outputTail, unfinishedReply } from "./reply.js";
 import { summarizeToolInput } from "./tool-summary.js";
 
 // Reading what Codex prints: its JSON events as they come (tool calls, token use) and its
@@ -102,21 +102,8 @@ function readEvents(stdout: string): CodexEvents {
 }
 
 export function codexReply(result: CommandResult, lastMessage: string | undefined): AgentReply {
-  if (result.spawnError !== undefined) {
-    const missing = result.spawnError.code === "ENOENT";
-    return {
-      ok: false,
-      spoken: "",
-      error: "unavailable",
-      detail: missing ? "codex was not found on PATH" : result.spawnError.message,
-    };
-  }
-  if (result.aborted) {
-    return { ok: false, spoken: "", error: "cancelled" };
-  }
-  if (result.timedOut) {
-    return { ok: false, spoken: "", error: "timeout" };
-  }
+  const unfinished = unfinishedReply(result, "codex");
+  if (unfinished !== undefined) return unfinished;
 
   const events = readEvents(result.stdout);
   const reply: AgentReply = { ok: false, spoken: "" };
