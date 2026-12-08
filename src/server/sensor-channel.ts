@@ -118,27 +118,46 @@ export function createSensorChannel(
     return sensor;
   };
 
-  const answerCall = (
-    socket: WebSocket,
-    sensor: AttachedSensor,
-    device: DeviceInfo,
-    callId: number,
-    offer: string,
-  ) => {
-    options.calls.answer(offer).then(
-      ({ sdp, peer }) => {
-        if (socket.readyState !== socket.OPEN) {
-          peer.close();
-          return;
-        }
-        peer.onClose(() => options.log(`${device.name}: audio call ended`));
-        sensor.call(peer);
-        sendJson(socket, { type: "call-answer", callId, sdp } satisfies SensorServerMessage);
-      },
-      (error: unknown) => {
-        options.log(`${device.name}: could not set up the audio call: ${errorMessage(error)}`);
-      },
-    );
+  /**
+   * Answers a device's call offers one at a time. Each answer opens network sockets and gathers
+   * addresses for up to a few seconds, so a device that sent offers in a loop would otherwise
+   * start a call per message. An offer that comes while one is being answered waits, and a newer
+   * one replaces it: the device only listens for the answer to its latest.
+   */
+  const callAnswerer = (socket: WebSocket, sensor: AttachedSensor, device: DeviceInfo) => {
+    let answering = false;
+    let next: { callId: number; offer: string } | undefined;
+    const answer = (callId: number, offer: string) => {
+      answering = true;
+      options.calls
+        .answer(offer)
+        .then(
+          ({ sdp, peer }) => {
+            if (socket.readyState !== socket.OPEN || next !== undefined) {
+              peer.close();
+              return;
+            }
+            peer.onClose(() => options.log(`${device.name}: audio call ended`));
+            sensor.call(peer);
+            sendJson(socket, { type: "call-answer", callId, sdp } satisfies SensorServerMessage);
+          },
+          (error: unknown) => {
+            options.log(`${device.name}: could not set up the audio call: ${errorMessage(error)}`);
+          },
+        )
+        .finally(() => {
+          answering = false;
+          const waiting = next;
+          next = undefined;
+          if (waiting !== undefined && socket.readyState === socket.OPEN) {
+            answer(waiting.callId, waiting.offer);
+          }
+        });
+    };
+    return (callId: number, offer: string) => {
+      if (answering) next = { callId, offer };
+      else answer(callId, offer);
+    };
   };
 
   /** The ways to reach this computer, for a page to keep. */
@@ -327,7 +346,7 @@ export function createSensorChannel(
                 if (socket.readyState === socket.OPEN) socket.send(bytes, { binary: true });
               },
               queuedBytes: () => socket.bufferedAmount,
-              call: (callId, sdp) => answerCall(socket, sensor, device, callId, sdp),
+              call: callAnswerer(socket, sensor, device),
             });
           },
           (error: unknown) => {

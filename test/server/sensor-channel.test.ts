@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WebSocket } from "ws";
+import type { AudioPeer } from "../../src/sensors/call-audio.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
 import { CLOSE_TIMED_OUT } from "../../src/sensors/protocol.js";
 import { openDeviceStore } from "../../src/server/devices.js";
@@ -363,5 +364,73 @@ describe("the device protocol's version", () => {
 
     for (let sent = 0; sent < 20; sent++) send({ type: "status", camera: "yes" });
     expect(socket.closeCode).toBe(1008);
+  });
+});
+
+describe("a paired device's audio calls", () => {
+  let dir: string;
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "varys-sensor-calls-"));
+  });
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("answers one offer at a time, and only the latest of those that came meanwhile", async () => {
+    const pending: { offer: string; resolve: () => void; closed: () => boolean }[] = [];
+    const calls = {
+      answer: (offer: string) =>
+        new Promise<{ sdp: string; peer: AudioPeer }>((resolve) => {
+          let closed = false;
+          const peer: AudioPeer = {
+            start: () => {},
+            onClose: () => {},
+            close: () => {
+              closed = true;
+            },
+          };
+          pending.push({
+            offer,
+            resolve: () => resolve({ sdp: `answer to ${offer}`, peer }),
+            closed: () => closed,
+          });
+        }),
+    };
+    const pairing = createPairingTokens();
+    const channel = createSensorChannel({
+      devices: await openDeviceStore(join(dir, "devices.json")),
+      pairing,
+      hub: createSensorHub(),
+      calls,
+      log: () => {},
+    });
+    const socket = phoneSocket();
+    const request = {
+      socket: Object.assign(new EventEmitter(), { remoteAddress: "192.168.1.41" }),
+      headers: {},
+    };
+    channel.accept(socket as unknown as WebSocket, request as IncomingMessage, false);
+    const send = (message: unknown) =>
+      socket.emit("message", Buffer.from(JSON.stringify(message)), false);
+    send({ type: "pair", pairingToken: pairing.create().token, name: "Porch" });
+    await vi.waitFor(() => expect(socket.sent[0]?.type).toBe("paired"));
+
+    // A device sending offers in a loop gets one call set up at a time, not one per offer.
+    for (let callId = 0; callId < 50; callId++)
+      send({ type: "call-offer", callId, sdp: `o${callId}` });
+    expect(pending.map((call) => call.offer)).toEqual(["o0"]);
+
+    // The first, overtaken by newer offers, is hung up; the latest is answered next.
+    pending[0]?.resolve();
+    await vi.waitFor(() => expect(pending).toHaveLength(2));
+    expect(pending[0]?.closed()).toBe(true);
+    expect(pending[1]?.offer).toBe("o49");
+    pending[1]?.resolve();
+    await vi.waitFor(() =>
+      expect(socket.sent.at(-1)).toEqual({ type: "call-answer", callId: 49, sdp: "answer to o49" }),
+    );
+    expect(pending[1]?.closed()).toBe(false);
+    expect(socket.sent.filter((message) => message.type === "call-answer")).toHaveLength(1);
+    socket.close();
   });
 });
