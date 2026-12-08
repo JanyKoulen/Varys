@@ -45,7 +45,7 @@ describe("switchboard over a long run", () => {
       const reply = randomBytes(replyBytes / 2).toString("hex");
       await switchboard.finished(status, reply);
       agents.checkOut(status.id);
-      clock += 60_000;
+      clock += 5 * 60_000;
     }
     // Two days later every one of those chats is long gone, from the registry too.
     clock += 2 * 24 * 3_600_000;

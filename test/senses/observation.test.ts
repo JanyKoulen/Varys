@@ -345,9 +345,9 @@ describe("watching the screen", () => {
 
 describe("watching a big screen", () => {
   it("sends an agent pictures of a big screen made the size of any other", async () => {
-    // As grim takes a 4K screen on Wayland, at its own size.
+    // As grim takes a screen on Wayland, at its own size: wider than the pictures agents get.
     const big = encodeJpeg(
-      { width: 3200, height: 1800, data: new Uint8Array(3200 * 1800 * 3).fill(200) },
+      { width: 1920, height: 1080, data: new Uint8Array(1920 * 1080 * 3).fill(200) },
       60,
     );
     let time = start;

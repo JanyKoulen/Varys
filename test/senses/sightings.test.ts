@@ -9,6 +9,7 @@ import {
 } from "../../src/senses/sightings.js";
 import { decodeJpeg, encodeJpeg } from "../../src/vision/image.js";
 import { thumbnail } from "../../src/vision/key-frames.js";
+import type { PictureLook } from "../../src/vision/picture-host.js";
 import { picturesHere } from "../../src/vision/pictures.js";
 
 /** A hallway: a soft gradient, with a bright box where `box` says, e.g. a package by the door. */
@@ -48,6 +49,7 @@ function harness(answers: boolean[] = []) {
   const lines: string[] = [];
   const traced: string[] = [];
   let decoded = 0;
+  const looks = new Map<Uint8Array, Promise<PictureLook>>();
   const frames: FrameSource = {
     latestFrame: async () => {
       if (frame === undefined) throw new Error("no frame yet");
@@ -76,7 +78,11 @@ function harness(answers: boolean[] = []) {
       ...picturesHere,
       look: (jpeg) => {
         decoded += 1;
-        return picturesHere.look(jpeg);
+        // The same frame looks the same every time: decoding each one once keeps the long runs of
+        // samples below quick.
+        const look = looks.get(jpeg) ?? picturesHere.look(jpeg);
+        looks.set(jpeg, look);
+        return look;
       },
     },
   });
