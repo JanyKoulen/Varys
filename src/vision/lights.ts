@@ -3,10 +3,6 @@ import type { RgbImage } from "./image.js";
 
 export interface LightWatcherOptions {
   publish: (event: CustomEvent) => void;
-  /** Time between two brightness checks on the same camera; frames in between are skipped. */
-  checkEveryMs?: number;
-  /** After lights_on, the same camera stays quiet this long, so flicker isn't many events. */
-  cooldownMs?: number;
   now?: () => number;
 }
 
@@ -19,6 +15,10 @@ export interface LightWatcher {
   forget(deviceId: string): void;
 }
 
+/** Time between two brightness checks on the same camera; frames in between are skipped. */
+const checkEveryMs = 1000;
+/** After lights_on, the same camera stays quiet this long, so flicker isn't many events. */
+const cooldownMs = 60_000;
 /** How many past checks the jump is measured against, so a slow auto-exposure still counts. */
 const recentChecks = 3;
 /** Darker than this (0 to 255) counts as a dark room. */
@@ -53,8 +53,6 @@ export function lightsCameOn(before: number, after: number): boolean {
  */
 export function createLightWatcher(options: LightWatcherOptions): LightWatcher {
   const now = options.now ?? Date.now;
-  const checkEveryMs = options.checkEveryMs ?? 1000;
-  const cooldownMs = options.cooldownMs ?? 60_000;
   const cameras = new Map<string, { levels: number[]; checkedAt: number; firedAt?: number }>();
 
   const due = (deviceId: string, time: number) => {

@@ -61,8 +61,6 @@ export interface Sample {
 }
 
 export interface KeyFrameOptions {
-  /** Picked frames are at least this far apart; defaults to the span over twice the count. */
-  minGapMs?: number;
   /** Only these samples can be picked, e.g. those whose picture was kept. */
   pickable?: (index: number) => boolean;
 }
@@ -83,7 +81,8 @@ export function pickKeyFrames(
   const first = candidates[0];
   if (count <= 0 || first === undefined) return [];
   const span = (samples.at(-1)?.at ?? 0) - (samples[0]?.at ?? 0);
-  const minGapMs = options.minGapMs ?? span / (count * 2);
+  // Picked frames are at least this far apart.
+  const minGapMs = span / (count * 2);
   const picked = [first];
   while (picked.length < count) {
     let best: number | undefined;
