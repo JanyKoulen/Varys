@@ -374,6 +374,37 @@ describe("app", () => {
     await eventually(() => expect(watched).toEqual(["+phone", "+laptop", "-phone"]));
   });
 
+  it("still watches a device with the other parts when one part can't follow it", async () => {
+    const watched: string[] = [];
+    const { lines } = await setup({
+      overrides: {
+        devicePollMs: 10,
+        listeners: [
+          {
+            label: "presence",
+            watch: (id) => {
+              watched.push(`+${id}`);
+              return () => watched.push(`-${id}`);
+            },
+            close: () => {},
+          },
+          {
+            label: "conversation",
+            watch: () => {
+              throw new Error("the speech detector didn't load");
+            },
+            close: () => {},
+          },
+        ],
+      },
+    });
+    await settle(60);
+    expect(watched).toEqual(["+phone"]);
+    expect(lines).toContain(
+      "conversation can't follow Kitchen phone: the speech detector didn't load",
+    );
+  });
+
   it("picks up routine changes and reports broken ones", async () => {
     const { paths, lines } = await setup();
     await writeFile(join(paths.routines, "broken.md"), "---\non: no way\n---\nx\n");

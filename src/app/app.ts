@@ -541,9 +541,18 @@ export function createApp(parts: AppParts): App {
     for (const device of devices) {
       names.set(device.id, device.name);
       if (!watching.has(device.id)) {
+        // A part that can't follow the device leaves it to the others, rather than keep Varys
+        // from starting or try again with the others every few seconds.
         watching.set(
           device.id,
-          parts.listeners.map((listener) => listener.watch(device.id)),
+          parts.listeners.flatMap((listener) => {
+            try {
+              return [listener.watch(device.id)];
+            } catch (error) {
+              log(`${listener.label} can't follow ${device.name}: ${errorMessage(error)}`);
+              return [];
+            }
+          }),
         );
         log(`watching ${device.name}`);
       }
