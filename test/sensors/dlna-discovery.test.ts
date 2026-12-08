@@ -1,5 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { descriptionAt, parseDescription, ssdpSearch } from "../../src/sensors/dlna-discovery.js";
+import { createServer, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  descriptionAt,
+  parseDescription,
+  readDescription,
+  ssdpSearch,
+} from "../../src/sensors/dlna-discovery.js";
 
 /** A renderer's description, as a TV gives it. */
 function description({
@@ -68,5 +75,61 @@ describe("DLNA discovery", () => {
     ).toBeUndefined();
     expect(parseDescription(description().replace("AVTransport:1", "Other:1"), at)).toBeUndefined();
     expect(parseDescription("<root/>", at)).toBeUndefined();
+  });
+});
+
+describe("reading a renderer's description", () => {
+  let server: Server | undefined;
+  afterEach(() => {
+    server?.closeAllConnections();
+    server?.close();
+  });
+
+  /** A device on this computer that answers each path as `routes` says. */
+  async function device(routes: Record<string, (response: ServerResponse) => void>) {
+    server = createServer((request, response) => routes[request.url ?? ""]?.(response));
+    await new Promise<void>((resolve) => server?.listen(0, "127.0.0.1", resolve));
+    return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  }
+
+  it("reads one from the device that answered", async () => {
+    const base = await device({ "/dmr": (response) => response.end(description()) });
+    expect(await readDescription(`${base}/dmr`)).toMatchObject({ name: 'Living room 55" screen' });
+  });
+
+  it("gives up on one that keeps coming without a length", async () => {
+    const endless = 32_000_000;
+    let sent = 0;
+    const base = await device({
+      "/dmr": (response) => {
+        // Chunked, so no length says how much is coming.
+        const more = () => {
+          while (sent < endless) {
+            sent += 64 * 1024;
+            if (!response.write("x".repeat(64 * 1024))) {
+              response.once("drain", more);
+              return;
+            }
+          }
+          response.end();
+        };
+        more();
+      },
+    });
+    expect(await readDescription(`${base}/dmr`)).toBeUndefined();
+    expect(sent).toBeLessThan(endless);
+  });
+
+  it("doesn't follow a redirect elsewhere", async () => {
+    let followed = false;
+    const base = await device({
+      "/dmr": (response) => response.writeHead(302, { location: "/elsewhere" }).end(),
+      "/elsewhere": (response) => {
+        followed = true;
+        response.end(description());
+      },
+    });
+    expect(await readDescription(`${base}/dmr`)).toBeUndefined();
+    expect(followed).toBe(false);
   });
 });

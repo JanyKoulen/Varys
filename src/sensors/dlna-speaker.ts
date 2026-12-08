@@ -84,6 +84,8 @@ export function createDlnaSpeaker(options: DlnaSpeakerOptions): SpeechPlayer {
           SOAPACTION: `"${AV_TRANSPORT}#${action}"`,
         },
         body: soapBody(action, args),
+        // Play requests go to the device itself, never where a redirect points.
+        redirect: "manual",
         signal: AbortSignal.timeout(REQUEST_MS),
       });
     } catch (error) {

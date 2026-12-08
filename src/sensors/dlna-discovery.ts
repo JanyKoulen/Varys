@@ -118,13 +118,47 @@ export function parseDescription(xml: string, at: string): DlnaDevice | undefine
   return { id, name, address: from, control: control.href, model: modelOf(xml) };
 }
 
-async function describe(url: string, fetcher: typeof fetch): Promise<DlnaDevice | undefined> {
+/**
+ * The body's text, given up on as it arrives once it runs past {@link MAX_DESCRIPTION_BYTES}:
+ * whatever answers at the address can send anything, with or without a length.
+ */
+async function readCapped(response: Response): Promise<string | undefined> {
+  const reader = response.body?.getReader();
+  if (reader === undefined) return "";
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return Buffer.concat(chunks).toString("utf8");
+    length += value.length;
+    if (length > MAX_DESCRIPTION_BYTES) {
+      await reader.cancel();
+      return undefined;
+    }
+    chunks.push(value);
+  }
+}
+
+/**
+ * Reads the description at `url`. A redirect is not followed: the description is read only
+ * from the device that answered the search.
+ */
+export async function readDescription(
+  url: string,
+  fetcher: typeof fetch = fetch,
+): Promise<DlnaDevice | undefined> {
   try {
-    const response = await fetcher(url, { signal: AbortSignal.timeout(DESCRIPTION_MS) });
+    const response = await fetcher(url, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(DESCRIPTION_MS),
+    });
     const length = Number(response.headers.get("content-length") ?? 0);
-    if (!response.ok || length > MAX_DESCRIPTION_BYTES) return undefined;
-    const xml = await response.text();
-    return xml.length > MAX_DESCRIPTION_BYTES ? undefined : parseDescription(xml, url);
+    if (!response.ok || length > MAX_DESCRIPTION_BYTES) {
+      await response.body?.cancel();
+      return undefined;
+    }
+    const xml = await readCapped(response);
+    return xml === undefined ? undefined : parseDescription(xml, url);
   } catch {
     return undefined;
   }
@@ -153,7 +187,7 @@ export async function findDlnaDevices({
       if (location !== undefined && locations.size < 32) locations.add(location);
     },
   });
-  const devices = await Promise.all([...locations].map((url) => describe(url, fetcher)));
+  const devices = await Promise.all([...locations].map((url) => readDescription(url, fetcher)));
   const byId = new Map<string, DlnaDevice>();
   for (const device of devices) if (device !== undefined) byId.set(device.id, device);
   return namedApart([...byId.values()]);

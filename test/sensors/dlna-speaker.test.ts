@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { describe, expect, it } from "vitest";
 import { createLineServer } from "../../src/sensors/cast-lines.js";
 import { createDlnaSpeaker, lineMetadata, soapBody } from "../../src/sensors/dlna-speaker.js";
@@ -47,6 +49,33 @@ describe("a DLNA speaker", () => {
     });
     await expect(speaker.play(line())).rejects.toThrow("said no to SetAVTransportURI (HTTP 500)");
     lines.close();
+  });
+
+  it("doesn't send play requests where a redirect points", async () => {
+    let followed = false;
+    const server = createServer((request, response) => {
+      if (request.url === "/control") {
+        response.writeHead(307, { location: "/elsewhere" }).end();
+        return;
+      }
+      followed = true;
+      response.end("<ok/>");
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as AddressInfo).port;
+    const lines = createLineServer();
+    const speaker = createDlnaSpeaker({
+      control: () => `http://127.0.0.1:${port}/control`,
+      lines,
+      localAddress: async () => "127.0.0.1",
+    });
+    try {
+      await expect(speaker.play(line())).rejects.toThrow("(HTTP 307)");
+      expect(followed).toBe(false);
+    } finally {
+      lines.close();
+      server.close();
+    }
   });
 
   it("escapes what it sends", () => {
