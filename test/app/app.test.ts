@@ -6,7 +6,7 @@ import { type App, type AppParts, createApp, type Device } from "../../src/app/a
 import { retryFileName } from "../../src/control/control-protocol.js";
 import { createEventBus } from "../../src/core/event-bus.js";
 import { varysPaths } from "../../src/core/paths.js";
-import type { AgentReply, TokenUsage } from "../../src/core/providers.js";
+import type { AgentReply, AudioSink, TokenUsage } from "../../src/core/providers.js";
 import { ensureAgentWorkspace } from "../../src/memory/workspace.js";
 import type { ActivityDetail } from "../../src/server/activity.js";
 import { parseAppConfig } from "../../src/setup/config.js";
@@ -281,6 +281,54 @@ describe("app", () => {
     expect(stopped?.aborted).toBe(false);
     await app?.stop();
     expect(stopped?.aborted).toBe(true);
+    app = undefined;
+  });
+
+  it("stops what it is saying as it stops, rather than wait for every line to be said", async () => {
+    let plays = 0;
+    // A speaker that plays until it is stopped, as with a long line, or one that went quiet.
+    const speakers: AudioSink = {
+      async play(_deviceId, audio, signal) {
+        plays += 1;
+        for await (const _chunk of audio) {
+        }
+        if (signal?.aborted === true) return;
+        await new Promise((resolve) => signal?.addEventListener("abort", resolve));
+      },
+    };
+    const { app: running } = await setup({
+      overrides: {
+        sensors: { frames: fakeFrameSource({}), speakers, microphones: fakeAudioSource() },
+      },
+    });
+    void running.speak("A long line.", "phone");
+    void running.speak("And another one.", "phone");
+    await eventually(() => expect(plays).toBe(1));
+    await running.stop();
+    app = undefined;
+  });
+
+  it("stops while it tells the user something after a conversation", async () => {
+    let plays = 0;
+    const speakers: AudioSink = {
+      async play(_deviceId, audio, signal) {
+        plays += 1;
+        for await (const _chunk of audio) {
+        }
+        if (signal?.aborted === true) return;
+        await new Promise((resolve) => signal?.addEventListener("abort", resolve));
+      },
+    };
+    const { app: running } = await setup({
+      overrides: {
+        sensors: { frames: fakeFrameSource({}), speakers, microphones: fakeAudioSource() },
+        voiceProblem: "My voice is off.",
+        afterConversationMs: 0,
+      },
+    });
+    running.afterConversation("phone");
+    await eventually(() => expect(plays).toBe(1));
+    await running.stop();
     app = undefined;
   });
 

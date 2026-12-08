@@ -864,8 +864,13 @@ export function createApp(parts: AppParts): App {
         listener.close();
       }
       asking.stop();
+      // What is being said, or waits its turn, would hold the stop until it was all said, or
+      // forever on a speaker that went quiet.
+      stopSpeaking();
       await afterConversation.stop();
       await runner.close();
+      // A run that finished just now says nothing either.
+      stopSpeaking();
       await conductor.settled();
       await recent.flush();
       await shelf.flush();
