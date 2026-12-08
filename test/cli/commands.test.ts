@@ -1555,6 +1555,15 @@ describe("varys commands", () => {
       },
     );
 
+    it("leaves Varys's own tools to the grants of a run Varys started", async () => {
+      const { client, calls } = fakeClient();
+      const stdin = JSON.stringify({ ...JSON.parse(call), tool_name: "mcp__varys__screen" });
+      const env = { VARYS_RUN: "run-1" };
+      const result = await exec(["allowed", "--varys-tools"], { client, stdin, env });
+      expect(result).toEqual({ code: 0, out: "{}", err: "" });
+      expect(calls).toEqual([]);
+    });
+
     it("leaves any other tool to the session's own checks with --varys-tools", async () => {
       const { client, calls } = fakeClient({ retry: true });
       const result = await exec(["allowed", "--varys-tools"], { client, stdin: call });

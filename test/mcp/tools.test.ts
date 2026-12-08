@@ -265,6 +265,28 @@ describe("Varys's MCP tools", () => {
     expect(asked).toHaveLength(1);
   });
 
+  it("keeps the screen to callers with the user's own tools", async () => {
+    const moves: unknown[] = [];
+    const client = {
+      async screen(request: unknown) {
+        moves.push(request);
+        return "Scrolled.";
+      },
+    } as unknown as ControlClient;
+    const steps = { steps: [{ keys: "pagedown" }] };
+    const narrow = { ...userSession, userSession: false, userTools: false };
+    const refused = await callTool(client, "screen", steps, narrow);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]).toMatchObject({ text: expect.stringContaining("can't act") });
+    expect(moves).toEqual([]);
+    // A spoken request runs with the user's own tools, and a session the user opened has them.
+    const spoken = { ...userSession, userSession: false };
+    for (const caller of [spoken, userSession]) {
+      expect((await callTool(client, "screen", steps, caller)).isError).toBeFalsy();
+    }
+    expect(moves).toHaveLength(2);
+  });
+
   it("tells agents which tools only look and listen, so they can run them without asking", () => {
     const readOnly = tools
       .filter((tool) => toolListing(tool).annotations.readOnlyHint)

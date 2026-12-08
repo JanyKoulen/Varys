@@ -415,7 +415,14 @@ const screen = tool({
   ].join(" "),
   args: screenRequestSchema,
   audience: "everyone",
-  async run(args, client) {
+  async run(args, client, { userTools }) {
+    // Hands on the screen can do anything the user can: only a run with their tools gets them.
+    if (!userTools) {
+      return text(
+        "This run can't act on the screen, since that would do more than its tools allow. Tell the user in your reply what to do there instead.",
+        true,
+      );
+    }
     return text(await client.screen(args));
   },
 });
