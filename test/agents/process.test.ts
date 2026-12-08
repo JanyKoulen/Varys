@@ -64,6 +64,20 @@ describe("runCommand", () => {
     expect(rest).toBe("");
   });
 
+  it("reads a line of many megabytes, such as an image, without searching it again for each chunk", () => {
+    const chunk = "a".repeat(16 * 1024);
+    const lines: string[] = [];
+    const started = Date.now();
+    let rest = "";
+    for (let index = 0; index < 1280; index += 1) {
+      rest = consumeLines(rest, chunk, (line) => lines.push(line));
+    }
+    rest = consumeLines(rest, "\nnext", (line) => lines.push(line));
+    expect(lines.map((line) => line.length)).toEqual([1280 * chunk.length]);
+    expect(rest).toBe("next");
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
   it("closes stdin when there is no input", async () => {
     const result = await runCommand(
       node,

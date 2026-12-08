@@ -255,6 +255,9 @@ export function consumeLines(
   chunk: string,
   onLine: (line: string) => void,
 ): string {
+  // A long line comes in many chunks: only the one that ends it is searched, or each chunk
+  // would search the whole line again.
+  if (!chunk.includes("\n")) return buffer + chunk;
   const text = buffer + chunk;
   let start = 0;
   for (let index = text.indexOf("\n"); index !== -1; index = text.indexOf("\n", start)) {
