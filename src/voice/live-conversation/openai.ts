@@ -359,7 +359,26 @@ function describeError(error: unknown): string {
 
 /** The live voice's real connection, over a WebSocket. */
 export function connectWebSocket(url: string, headers: Record<string, string>): LiveSocket {
-  const ws = new WebSocket(url, { headers });
+  let ws: WebSocket;
+  try {
+    ws = new WebSocket(url, { headers });
+  } catch {
+    // A key with a character no header can carry, e.g. pasted with a curly quote, throws here:
+    // the session ends as one that couldn't connect, like any other key OpenAI can't take.
+    const failed: LiveSocket = {
+      send: () => {},
+      close: () => {},
+      onopen: null,
+      onmessage: null,
+      onclose: null,
+      onerror: null,
+    };
+    queueMicrotask(() => {
+      failed.onerror?.(new Error("could not connect to OpenAI GPT-Live; check the API key"));
+      failed.onclose?.();
+    });
+    return failed;
+  }
   const socket: LiveSocket = {
     send: (text) => ws.send(text),
     close: () => ws.close(),

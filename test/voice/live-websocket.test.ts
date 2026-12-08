@@ -78,4 +78,16 @@ describe("the live voice's connection", () => {
       "error could not connect to OpenAI GPT-Live; check the API key and the network",
     );
   });
+
+  it("ends as unable to connect, without throwing, when the key can't go in a header", async () => {
+    // A key pasted with a curly quote: no header can carry it.
+    const { events } = record("wss://127.0.0.1:9/v1/live/sessions", {
+      Authorization: "Bearer sk-\u201cexample",
+    });
+    await vi.waitFor(() => expect(events).toContain("close"));
+    expect(events).toEqual([
+      "error could not connect to OpenAI GPT-Live; check the API key",
+      "close",
+    ]);
+  });
 });
