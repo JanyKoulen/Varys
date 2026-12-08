@@ -89,10 +89,9 @@ export interface SpeechOptions {
   now?: () => number;
 }
 
+/** A sentence's audio, wrapped so the queue hands on the promise rather than awaiting it. */
 interface Sentence {
-  text: string;
   audio: Promise<AudioStream>;
-  paced: PacedSentence;
 }
 
 /**
@@ -297,7 +296,7 @@ export function createSpeech(options: SpeechOptions): Speech {
         });
       });
       synthesis.catch(() => {});
-      sentences.push({ text: sentence, audio: synthesis, paced: pacedSentence });
+      sentences.push({ audio: synthesis });
       synthesizeWaiting();
       if (!started) {
         started = true;

@@ -31,8 +31,6 @@ export interface SpeechPace {
   startAt(sentences: readonly PacedSentence[], now: number): number;
 }
 
-/** Seconds of speech per character, until the voice has said something. */
-const SECONDS_PER_CHAR = 0.065;
 /** How much what was learned before still counts with each new sentence. */
 const KEEP = 0.7;
 /** A pause this much longer between two sentences isn't heard as a break. */
@@ -80,7 +78,8 @@ export function createSpeechPace(): SpeechPace {
     },
     startAt(sentences, now) {
       if (count === 0 || sentences.length < 2) return now;
-      const secondsPerChar = chars > 0 ? spoken / chars : SECONDS_PER_CHAR;
+      // Learned from at least one sentence, so `chars` is above zero.
+      const secondsPerChar = spoken / chars;
       const secondsOf = (sentence: PacedSentence) =>
         sentence.doneAt === undefined
           ? Math.max(sentence.seconds, sentence.chars * secondsPerChar)
