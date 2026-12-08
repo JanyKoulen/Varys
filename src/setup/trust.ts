@@ -65,21 +65,37 @@ function authorityLabel(authority: X509Certificate): string {
   );
 }
 
-function nssDatabase(userHome: string): string {
-  return join(userHome, ".pki", "nssdb");
-}
-
 function loginKeychain(userHome: string): string {
   return join(userHome, "Library", "Keychains", "login.keychain-db");
 }
 
+/** What trusting works with: the computer, how it runs tools, and Varys's certificates. */
+async function trustParts(home: string, tools: TrustTools) {
+  return {
+    platform: tools.platform ?? process.platform,
+    exec: tools.exec ?? defaultTrustExec,
+    userHome: tools.userHome ?? homedir(),
+    paths: certificatePaths(home),
+    authority: await readAuthority(home),
+  };
+}
+
+/** certutil's arguments for Chrome's certificate store on Linux, when there is one. */
+async function chromeStore(
+  platform: NodeJS.Platform,
+  userHome: string,
+): Promise<string[] | undefined> {
+  const database = join(userHome, ".pki", "nssdb");
+  return platform === "linux" && (await exists(database)) ? ["-d", `sql:${database}`] : undefined;
+}
+
+function stateOf(code: number | null): TrustState {
+  return code === 0 ? "trusted" : code === null ? "unknown" : "not trusted";
+}
+
 /** Whether this computer trusts Varys's authority for websites. */
 export async function trustState(home: string, tools: TrustTools = {}): Promise<TrustState> {
-  const platform = tools.platform ?? process.platform;
-  const exec = tools.exec ?? defaultTrustExec;
-  const userHome = tools.userHome ?? homedir();
-  const paths = certificatePaths(home);
-  const authority = await readAuthority(home);
+  const { platform, exec, userHome, paths, authority } = await trustParts(home, tools);
   if (authority === undefined) return "unknown";
   if (platform === "darwin") {
     // Asks macOS's own check, as Safari and Chrome do: the server certificate for localhost.
@@ -94,23 +110,15 @@ export async function trustState(home: string, tools: TrustTools = {}): Promise<
       "-L",
       "-q",
     ]);
-    return code === 0 ? "trusted" : code === null ? "unknown" : "not trusted";
+    return stateOf(code);
   }
   if (platform === "win32") {
     const code = await exec("certutil", ["-user", "-verifystore", "Root", authority.serialNumber]);
-    return code === 0 ? "trusted" : code === null ? "unknown" : "not trusted";
+    return stateOf(code);
   }
-  if (platform === "linux" && (await exists(nssDatabase(userHome)))) {
-    const code = await exec("certutil", [
-      "-d",
-      `sql:${nssDatabase(userHome)}`,
-      "-L",
-      "-n",
-      authorityLabel(authority),
-    ]);
-    return code === 0 ? "trusted" : code === null ? "unknown" : "not trusted";
-  }
-  return "unknown";
+  const store = await chromeStore(platform, userHome);
+  if (store === undefined) return "unknown";
+  return stateOf(await exec("certutil", [...store, "-L", "-n", authorityLabel(authority)]));
 }
 
 /**
@@ -137,11 +145,7 @@ export interface TrustOutcome {
  * certificate store (Chrome's), when there is one.
  */
 export async function trustHere(home: string, tools: TrustTools = {}): Promise<TrustOutcome> {
-  const platform = tools.platform ?? process.platform;
-  const exec = tools.exec ?? defaultTrustExec;
-  const userHome = tools.userHome ?? homedir();
-  const paths = certificatePaths(home);
-  const authority = await readAuthority(home);
+  const { platform, exec, userHome, paths, authority } = await trustParts(home, tools);
   if (authority === undefined) {
     return { ok: false, message: "Varys makes its certificate when it first starts." };
   }
@@ -166,10 +170,10 @@ export async function trustHere(home: string, tools: TrustTools = {}): Promise<T
       ? { ok: true, message: "This computer trusts Varys's certificate." }
       : { ok: false, message: "Windows didn't trust it; nothing changed." };
   }
-  if (platform === "linux" && (await exists(nssDatabase(userHome)))) {
+  const store = await chromeStore(platform, userHome);
+  if (store !== undefined) {
     const code = await exec("certutil", [
-      "-d",
-      `sql:${nssDatabase(userHome)}`,
+      ...store,
       "-A",
       "-t",
       "C,,",
@@ -189,11 +193,7 @@ export async function trustHere(home: string, tools: TrustTools = {}): Promise<T
 
 /** Takes Varys's authority out of this computer's trust again. */
 export async function untrustHere(home: string, tools: TrustTools = {}): Promise<TrustOutcome> {
-  const platform = tools.platform ?? process.platform;
-  const exec = tools.exec ?? defaultTrustExec;
-  const userHome = tools.userHome ?? homedir();
-  const paths = certificatePaths(home);
-  const authority = await readAuthority(home);
+  const { platform, exec, userHome, paths, authority } = await trustParts(home, tools);
   if (authority === undefined) return { ok: true, message: "Varys has no certificate yet." };
   if (platform === "darwin") {
     const trust = await exec("security", ["remove-trusted-cert", paths.authority]);
@@ -209,14 +209,9 @@ export async function untrustHere(home: string, tools: TrustTools = {}): Promise
       ? { ok: true, message: "This computer no longer trusts Varys's certificate." }
       : { ok: false, message: "Windows kept trusting it; nothing changed." };
   }
-  if (platform === "linux" && (await exists(nssDatabase(userHome)))) {
-    const code = await exec("certutil", [
-      "-d",
-      `sql:${nssDatabase(userHome)}`,
-      "-D",
-      "-n",
-      authorityLabel(authority),
-    ]);
+  const store = await chromeStore(platform, userHome);
+  if (store !== undefined) {
+    const code = await exec("certutil", [...store, "-D", "-n", authorityLabel(authority)]);
     if (code === 0) return { ok: true, message: "Chrome on this computer no longer trusts it." };
   }
   return { ok: false, message: "Remove it from your browser's certificate authorities." };
