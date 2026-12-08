@@ -124,6 +124,8 @@ export function createCastSpeaker(options: {
   const connectMs = options.connectMs ?? 10_000;
   const heartbeatMs = options.heartbeatMs ?? HEARTBEAT_MS;
   let link: Link | undefined;
+  /** The player being started, which lines that come meanwhile share. */
+  let opening: Promise<Link> | undefined;
   let idle: ReturnType<typeof setTimeout> | undefined;
   let requestId = 0;
   const nextRequest = () => {
@@ -532,7 +534,13 @@ export function createCastSpeaker(options: {
       mine = true;
       const path = options.lines.offer(wav);
       try {
-        if (link === undefined || link.closed) link = await open();
+        if (link === undefined || link.closed) {
+          // Two lines at once, such as a chime and a reply, start one player, not two.
+          opening ??= open().finally(() => {
+            opening = undefined;
+          });
+          link = await opening;
+        }
         const current = link;
         const port = await options.lines.port();
         // The address this computer has on the speaker's network.

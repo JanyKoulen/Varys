@@ -220,6 +220,26 @@ describe("cast speaker", () => {
     expect(most).toBe(1);
   });
 
+  it("starts one player for two lines at once, and closes it once they are done", async () => {
+    const speaker = await fakeSpeaker();
+    const lines = createLineServer();
+    const player = createCastSpeaker({
+      name: "Kitchen",
+      where: speaker.where,
+      lines,
+      keepOpenMs: 20,
+    });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    await Promise.all([player.play(line()), player.play(line())]);
+    expect(speaker.launches()).toBe(1);
+    expect(speaker.fetched).toHaveLength(2);
+    await vi.waitFor(() => expect(speaker.connections()).toBe(0));
+  });
+
   it("closes a connection whose player never started, rather than keep one for each line", async () => {
     const speaker = await fakeSpeaker({ startsPlayer: false });
     const lines = createLineServer();
