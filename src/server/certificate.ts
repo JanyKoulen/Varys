@@ -501,9 +501,9 @@ function coveredAddresses(cert: string | undefined): string[] {
 /**
  * Reuses the certificate in `certsDir` when it still fits and Varys's authority signed it,
  * otherwise has the authority sign a new one with the same key, so devices that pinned the key
- * keep trusting Varys after its address changes. The new one also covers the last few addresses the old one did: a laptop that goes back and forth
- * between home Wi-Fi and a phone's hotspot keeps one certificate, and a phone that accepted it
- * isn't asked again each time.
+ * keep trusting Varys after its address changes. The new one also covers the last few addresses
+ * the old one did: a laptop that goes back and forth between home Wi-Fi and a phone's hotspot
+ * keeps one certificate, and a phone that accepted it isn't asked again each time.
  */
 export async function loadOrCreateCertificate(
   certsDir: string,

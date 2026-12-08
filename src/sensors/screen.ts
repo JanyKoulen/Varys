@@ -21,9 +21,9 @@ import { clipboardHidden, frontWindow, linuxDisplay } from "./x11.js";
 // tell whether the user sees its answer there, and can look at the screen as it looks through a
 // camera. When the user talks to Varys, it reads what "this" on the screen is: the window, the
 // selected text and the clipboard (`screen-focus.ts`). It names no app: the app in front is
-// matched by process, up the chat's own process tree. macOS answers everything. Linux takes a picture (grim on Wayland, ImageMagick on X) and names
-// the app in front on X, and reads its window, selection and clipboard there. Elsewhere every
-// answer is "can't tell".
+// matched by process, up the chat's own process tree. macOS answers everything. Linux takes a
+// picture (grim on Wayland, ImageMagick on X) and names the app in front on X, and reads its
+// window, selection and clipboard there. Elsewhere every answer is "can't tell".
 
 /** Runs a command and resolves with what it printed; rejects when it fails. */
 export type RunCommand = (command: string, args: readonly string[]) => Promise<string>;

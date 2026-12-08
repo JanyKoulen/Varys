@@ -66,8 +66,8 @@ interface LastCheck {
 
 /**
  * Loads the model and answers each frame with its person score, the other things in it and its
- * brightness, and with the faces in it when `loadFaces` is given and someone may be in view. Without the face models the
- * person check still works.
+ * brightness, and with the faces in it when `loadFaces` is given and someone may be in view.
+ * Without the face models the person check still works.
  */
 export function serveDetector(
   port: DetectorPort,

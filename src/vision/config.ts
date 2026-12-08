@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-// The `vision` section of ~/.varys/config.json. Each provider is one variant of
-// the union, so cloud providers can be added later with their own options.
+// The `vision` section of ~/.varys/config.json. Each provider is one variant of a union, with
+// its own options.
 const rfDetrNano = z
   .object({
     provider: z.literal("rf-detr-nano"),
