@@ -25,31 +25,32 @@ export interface VarysPaths {
   places: string;
 }
 
+/** The folder an environment variable names, made absolute; undefined when it is unset or empty. */
+function folderFrom(
+  env: NodeJS.ProcessEnv,
+  name: "VARYS_HOME" | "VARYS_GENERAL",
+): string | undefined {
+  const value = env[name];
+  return value === undefined || value === "" ? undefined : resolve(value);
+}
+
 /** All runtime data lives under `~/.varys/`, or `VARYS_HOME` when set. Never inside the repo. */
 export function varysHome(env: NodeJS.ProcessEnv = process.env): string {
-  const override = env.VARYS_HOME;
-  if (override !== undefined && override !== "") {
-    return resolve(override);
-  }
-  return join(homedir(), ".varys");
+  return folderFrom(env, "VARYS_HOME") ?? join(homedir(), ".varys");
 }
 
 /** The general folder: `~/Varys General`, or `VARYS_GENERAL`, or inside `VARYS_HOME` when set. */
 export function generalFolder(env: NodeJS.ProcessEnv = process.env): string {
-  const override = env.VARYS_GENERAL;
-  if (override !== undefined && override !== "") return resolve(override);
-  const home = env.VARYS_HOME;
-  if (home !== undefined && home !== "") return join(resolve(home), generalName);
-  return join(homedir(), generalName);
+  return (
+    folderFrom(env, "VARYS_GENERAL") ??
+    join(folderFrom(env, "VARYS_HOME") ?? homedir(), "Varys General")
+  );
 }
-
-const generalName = "Varys General";
 
 /** Photos Varys takes when asked: `~/Pictures/Varys`, or inside `VARYS_HOME` when set. */
 export function photosFolder(env: NodeJS.ProcessEnv = process.env): string {
-  const home = env.VARYS_HOME;
-  if (home !== undefined && home !== "") return join(resolve(home), "photos");
-  return join(homedir(), "Pictures", "Varys");
+  const home = folderFrom(env, "VARYS_HOME");
+  return home === undefined ? join(homedir(), "Pictures", "Varys") : join(home, "photos");
 }
 
 /**
