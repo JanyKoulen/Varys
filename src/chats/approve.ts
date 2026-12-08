@@ -490,15 +490,13 @@ export async function answeredOnScreen(
       // No transcript (yet); keep asking out loud.
     }
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, pollMs);
-      signal.addEventListener(
-        "abort",
-        () => {
-          clearTimeout(timer);
-          resolve();
-        },
-        { once: true },
-      );
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, pollMs);
+      signal.addEventListener("abort", done, { once: true });
     });
   }
 }

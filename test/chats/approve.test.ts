@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -335,6 +336,14 @@ describe("answered on screen", () => {
     await appendFile(transcript, toolResult("t2"));
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(answered()).toBe(true);
+    stop.abort();
+  });
+
+  it("keeps no listener per look while it waits", async () => {
+    await writeFile(transcript, toolUse("t1"));
+    const { stop } = await watch();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(getEventListeners(stop.signal, "abort").length).toBeLessThanOrEqual(1);
     stop.abort();
   });
 
