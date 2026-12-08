@@ -152,6 +152,23 @@ describe("runCommand", () => {
     expect(result.spawnError?.code).toBe("ENOENT");
   });
 
+  it("reports a program that can't start in its folder, which Node throws, as one that can't start", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "varys-process-"));
+    try {
+      const file = join(dir, "not-a-folder");
+      await writeFile(file, "");
+      const result = await runCommand(node, script("console.log('ran')"), { ...base, cwd: file });
+      expect(result.spawnError?.code).toBe("ENOTDIR");
+      // A session starts its program the same way, and hears of it as an event.
+      const child = spawnProgram({ command: node, args: [] }, { cwd: file, env: process.env });
+      const failed = await new Promise((resolve) => child.on("error", resolve));
+      expect(failed).toMatchObject({ code: "ENOTDIR" });
+      await endProgram(child, 200);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("caps collected output, keeping some of its start and the rest from its end", async () => {
     const result = await runCommand(
       node,

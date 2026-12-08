@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { ChildProcess, spawn } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { basename, delimiter, dirname, extname, isAbsolute, join } from "node:path";
 import { pathKey } from "./environment.js";
@@ -294,13 +294,25 @@ export function spawnProgram(
   program: { command: string; args: readonly string[] },
   options: { cwd?: string | undefined; env: NodeJS.ProcessEnv },
 ): ChildProcess {
-  return spawn(program.command, program.args, {
-    cwd: options.cwd,
-    env: options.env,
-    stdio: ["pipe", "pipe", "pipe"],
-    detached: !isWindows,
-    windowsHide: true,
-  });
+  try {
+    return spawn(program.command, program.args, {
+      cwd: options.cwd,
+      env: options.env,
+      stdio: ["pipe", "pipe", "pipe"],
+      detached: !isWindows,
+      windowsHide: true,
+    });
+  } catch (error) {
+    // Node throws some failures to start, e.g. a folder that is a file or arguments too long,
+    // and reports the rest, e.g. a program that isn't installed, as events. These are reported
+    // the same way, on a process marked ended, as Node marks one that couldn't start.
+    const failed = Object.assign(new ChildProcess(), { exitCode: -1 });
+    process.nextTick(() => {
+      failed.emit("error", error);
+      failed.emit("close", -1, null);
+    });
+    return failed;
+  }
 }
 
 /** Asks a running program to stop, and kills it if it is still running `graceMs` later. */

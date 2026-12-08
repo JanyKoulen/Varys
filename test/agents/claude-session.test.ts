@@ -54,6 +54,18 @@ describe("Claude Code session", () => {
     return session;
   }
 
+  it("says it can't start in a folder that is a file, instead of throwing", async () => {
+    const file = join(scratch, "not-a-folder");
+    await writeFile(file, "");
+    const agent = createClaudeCodeAgent({ cwd: file, command: process.execPath, killGraceMs: 200 });
+    session = agent.openSession?.({ runId: "run-1", tools: [{ kind: "user" }] });
+    expect(await session?.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({
+      ok: false,
+      error: "unavailable",
+    });
+    expect(session?.alive).toBe(false);
+  });
+
   /**
    * Opens a session on a small fake `claude` written for one test: `source` runs after `send`,
    * which writes one event as a line, and `onUser`, which `source` sets to answer each message.
