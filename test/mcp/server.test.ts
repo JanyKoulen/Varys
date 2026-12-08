@@ -251,11 +251,10 @@ describe("MCP handler", () => {
       heartbeatMs: 5,
     });
     await handle(call(1, "initialize", { clientInfo: { name: "codex-mcp-client" } }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const beats = calls.filter(([kind]) => kind === "checkIn");
+    const beats = () => calls.filter(([kind]) => kind === "checkIn");
     // It keeps checking in.
-    expect(beats.length).toBeGreaterThan(1);
-    expect(beats[0]?.[1]).toMatchObject({ agent: { name: "site" } });
+    await vi.waitFor(() => expect(beats().length).toBeGreaterThan(1));
+    expect(beats()[0]?.[1]).toMatchObject({ agent: { name: "site" } });
 
     const response = (await handle(
       call(2, "tools/call", {
@@ -299,10 +298,9 @@ describe("MCP handler", () => {
       heartbeatMs: 5,
     });
     await handle(call(1, "initialize", { clientInfo: { name: "claude-code" } }));
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const beats = calls.filter(([kind]) => kind === "checkIn");
-    expect(beats.length).toBeGreaterThan(1);
-    for (const [, request] of beats) {
+    const beats = () => calls.filter(([kind]) => kind === "checkIn");
+    await vi.waitFor(() => expect(beats().length).toBeGreaterThan(1));
+    for (const [, request] of beats()) {
       expect(request).toMatchObject({ agent: { name: "site" } });
     }
     await handle(call(2, "tools/call", { name: "say", arguments: { text: "Hi." } }));

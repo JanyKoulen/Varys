@@ -8,7 +8,7 @@ import type { WebSocket } from "ws";
 import type { AudioPeer } from "../../src/sensors/call-audio.js";
 import { createSensorHub } from "../../src/sensors/hub.js";
 import { CLOSE_TIMED_OUT } from "../../src/sensors/protocol.js";
-import { openDeviceStore } from "../../src/server/devices.js";
+import { type DeviceStore, openDeviceStore } from "../../src/server/devices.js";
 import { createPairingTokens } from "../../src/server/pairing.js";
 import { createSensorChannel } from "../../src/server/sensor-channel.js";
 
@@ -31,17 +31,28 @@ function phoneSocket() {
   return socket;
 }
 
-describe("pairing a phone over the sensor socket", () => {
-  let dir: string;
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "varys-sensor-channel-"));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-  });
+let dir: string;
+/** The stores a test opened: their last writes land before the folder is removed. */
+let stores: DeviceStore[] = [];
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "varys-sensor-channel-"));
+});
+afterEach(async () => {
+  await Promise.all(stores.map((store) => store.flush()));
+  stores = [];
+  await rm(dir, { recursive: true, force: true });
+});
 
+/** The test's paired devices, in a folder of its own. */
+async function openStore(): Promise<DeviceStore> {
+  const store = await openDeviceStore(join(dir, "devices.json"));
+  stores.push(store);
+  return store;
+}
+
+describe("pairing a phone over the sensor socket", () => {
   it("forgets a phone that left before it got its token, so it never shows as paired", async () => {
-    const devices = await openDeviceStore(join(dir, "devices.json"));
+    const devices = await openStore();
     const pairing = createPairingTokens();
     const channel = createSensorChannel({
       devices,
@@ -72,7 +83,7 @@ describe("pairing a phone over the sensor socket", () => {
 
   it("lets a phone whose hello came too late connect again, rather than rejecting it", async () => {
     const channel = createSensorChannel({
-      devices: await openDeviceStore(join(dir, "devices.json")),
+      devices: await openStore(),
       pairing: createPairingTokens(),
       hub: createSensorHub(),
       calls: { answer: () => Promise.reject(new Error("no calls here")) },
@@ -95,7 +106,7 @@ describe("pairing a phone over the sensor socket", () => {
   it("lets only a few sockets from one address wait to pair at once", async () => {
     const pairing = createPairingTokens();
     const channel = createSensorChannel({
-      devices: await openDeviceStore(join(dir, "devices.json")),
+      devices: await openStore(),
       pairing,
       hub: createSensorHub(),
       calls: { answer: () => Promise.reject(new Error("no calls here")) },
@@ -133,7 +144,7 @@ describe("pairing a phone over the sensor socket", () => {
   });
 
   it("keeps a phone's name and place when it pairs again at this computer's new address", async () => {
-    const devices = await openDeviceStore(join(dir, "devices.json"));
+    const devices = await openStore();
     const pairing = createPairingTokens();
     const lines: string[] = [];
     const channel = createSensorChannel({
@@ -176,7 +187,7 @@ describe("pairing a phone over the sensor socket", () => {
   });
 
   it("pairs a second phone of the same name on the computer's .local name as a new phone, while the first is away", async () => {
-    const devices = await openDeviceStore(join(dir, "devices.json"));
+    const devices = await openStore();
     const pairing = createPairingTokens();
     const channel = createSensorChannel({
       devices,
@@ -215,19 +226,11 @@ describe("pairing a phone over the sensor socket", () => {
 });
 
 describe("events a device sends over the sensor socket", () => {
-  let dir: string;
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "varys-sensor-events-"));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-  });
-
   async function pairedDoorbell() {
     const pairing = createPairingTokens();
     const hub = createSensorHub();
     const channel = createSensorChannel({
-      devices: await openDeviceStore(join(dir, "devices.json")),
+      devices: await openStore(),
       pairing,
       hub,
       calls: { answer: () => Promise.reject(new Error("no calls here")) },
@@ -294,19 +297,11 @@ describe("events a device sends over the sensor socket", () => {
 });
 
 describe("the device protocol's version", () => {
-  let dir: string;
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "varys-sensor-protocol-"));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-  });
-
   async function open() {
     const pairing = createPairingTokens();
     const hub = createSensorHub();
     const channel = createSensorChannel({
-      devices: await openDeviceStore(join(dir, "devices.json")),
+      devices: await openStore(),
       pairing,
       hub,
       calls: { answer: () => Promise.reject(new Error("no calls here")) },
@@ -368,14 +363,6 @@ describe("the device protocol's version", () => {
 });
 
 describe("a paired device's audio calls", () => {
-  let dir: string;
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "varys-sensor-calls-"));
-  });
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-  });
-
   it("answers one offer at a time, and only the latest of those that came meanwhile", async () => {
     const pending: { offer: string; resolve: () => void; closed: () => boolean }[] = [];
     const calls = {
@@ -398,7 +385,7 @@ describe("a paired device's audio calls", () => {
     };
     const pairing = createPairingTokens();
     const channel = createSensorChannel({
-      devices: await openDeviceStore(join(dir, "devices.json")),
+      devices: await openStore(),
       pairing,
       hub: createSensorHub(),
       calls,

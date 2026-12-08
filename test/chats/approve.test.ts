@@ -2,7 +2,7 @@ import { getEventListeners } from "node:events";
 import { appendFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   answeredOnScreen,
   askApproval,
@@ -13,6 +13,20 @@ import {
   hookOutput,
   parseApproval,
 } from "../../src/chats/approve.js";
+
+/** How often each path was looked up, to know when a transcript's watcher has read it. */
+const lookups = vi.hoisted(() => new Map<string, number>());
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return {
+    ...fs,
+    stat: (...args: Parameters<typeof fs.stat>) => {
+      const path = String(args[0]);
+      lookups.set(path, (lookups.get(path) ?? 0) + 1);
+      return fs.stat(...args);
+    },
+  };
+});
 
 describe("approvals", () => {
   it("reads spoken approvals", () => {
@@ -300,6 +314,13 @@ describe("answered on screen", () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  /** Waits until the watcher has read the transcript as it is now. */
+  async function watcherCaughtUp(): Promise<void> {
+    const before = lookups.get(transcript) ?? 0;
+    // The next look starts after now, and has read the transcript once the one after it starts.
+    await vi.waitFor(() => expect(lookups.get(transcript)).toBeGreaterThan(before + 1));
+  }
+
   async function watch(): Promise<{ answered: () => boolean; stop: AbortController }> {
     const stop = new AbortController();
     let answered = false;
@@ -311,7 +332,7 @@ describe("answered on screen", () => {
     ).then(() => {
       answered = !stop.signal.aborted;
     });
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await watcherCaughtUp();
     return { answered: () => answered, stop };
   }
 
@@ -320,8 +341,7 @@ describe("answered on screen", () => {
     const { answered, stop } = await watch();
     expect(answered()).toBe(false);
     await appendFile(transcript, toolResult("t1"));
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(answered()).toBe(true);
+    await vi.waitFor(() => expect(answered()).toBe(true));
     stop.abort();
   });
 
@@ -331,11 +351,10 @@ describe("answered on screen", () => {
     // The call that waits is written just after the hook started.
     await appendFile(transcript, toolUse("t2") + toolUse("other", { command: "ls" }));
     await appendFile(transcript, toolResult("other"));
-    await new Promise((resolve) => setTimeout(resolve, 30));
+    await watcherCaughtUp();
     expect(answered()).toBe(false);
     await appendFile(transcript, toolResult("t2"));
-    await new Promise((resolve) => setTimeout(resolve, 30));
-    expect(answered()).toBe(true);
+    await vi.waitFor(() => expect(answered()).toBe(true));
     stop.abort();
   });
 
