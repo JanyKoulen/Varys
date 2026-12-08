@@ -1,5 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { open as openFile, readdir, writeFile } from "node:fs/promises";
+import { mkdtemp, open as openFile, readdir, writeFile } from "node:fs/promises";
 import { constants, homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { emitKeypressEvents } from "node:readline";
@@ -293,6 +293,20 @@ function movedToDesktop(paths: Pick<VarysPaths, "home">, sessionId: string | und
 }
 
 /**
+ * Writes a script that runs `line` and then is gone, in a fresh folder only the user can open, so
+ * no one else can put a file or a link where the script goes. Gives back the script's path.
+ */
+export async function launchScript(line: string): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), "varys-open-"));
+  const script = join(folder, "open.sh");
+  await writeFile(script, `#!/bin/sh\nrm -rf ${quote(folder)}\n${line}\n`, {
+    mode: 0o700,
+    flag: "wx",
+  });
+  return script;
+}
+
+/**
  * Opens what `launch` runs: a Claude Code chat in the Claude desktop app where it is installed,
  * so the chat stays in its list; else a new Terminal window, on a Mac; elsewhere says what to run.
  */
@@ -317,8 +331,7 @@ async function openWindow(
   const line = `cd ${quote(launch.folder)} && ${launch.command}`;
   if (process.platform !== "darwin") return `Run: ${line}`;
   // A script file keeps the quoting out of AppleScript.
-  const script = join(tmpdir(), `varys-open-${process.pid}-${Date.now()}.sh`);
-  await writeFile(script, `#!/bin/sh\nrm -f ${quote(script)}\n${line}\n`, { mode: 0o700 });
+  const script = await launchScript(line);
   await new Promise<void>((resolve, reject) => {
     const child = spawn(
       "osascript",

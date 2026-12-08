@@ -1,8 +1,10 @@
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { readFile, rm, stat } from "node:fs/promises";
+import { dirname } from "node:path";
 import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
-import { runView } from "../../src/cli/view/terminal.js";
+import { launchScript, runView } from "../../src/cli/view/terminal.js";
 import { type ControlClient, NotRunningError } from "../../src/control/control-client.js";
 import type { PlacesResponse } from "../../src/control/control-protocol.js";
 import { viewState } from "./view-fixture.js";
@@ -321,5 +323,23 @@ describe("a Varys started from the view", () => {
     io.stdin.write("q");
     expect(await done).toBe(0);
     expect(varys.signals).toEqual(["SIGINT"]);
+  });
+});
+
+describe("launchScript", () => {
+  it("writes the script in a fresh private folder, which it removes when it runs", async () => {
+    const first = await launchScript("echo one");
+    const second = await launchScript("echo two");
+    try {
+      expect(dirname(first)).not.toBe(dirname(second));
+      expect((await stat(dirname(first))).mode & 0o777).toBe(0o700);
+      expect((await stat(first)).mode & 0o777).toBe(0o700);
+      expect(await readFile(first, "utf8")).toBe(
+        `#!/bin/sh\nrm -rf '${dirname(first)}'\necho one\n`,
+      );
+    } finally {
+      await rm(dirname(first), { recursive: true, force: true });
+      await rm(dirname(second), { recursive: true, force: true });
+    }
   });
 });
