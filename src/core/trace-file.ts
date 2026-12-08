@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { removeFilesBefore } from "./files.js";
 import { errorCode, errorMessage } from "./unknown.js";
+import { wordCount } from "./words.js";
 
 /**
  * A day's trace: everything `varys start` printed, plus what it leaves out of the terminal
@@ -201,10 +202,6 @@ function leaveOutProfiles(lines: string[]): { lines: string[]; profiles: number 
     index = end;
   }
   return { lines: kept, profiles };
-}
-
-function wordCount(text: string): number {
-  return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 }
 
 const evenSpacing = (text: string) => text.replace(/\s+/g, " ").trim();

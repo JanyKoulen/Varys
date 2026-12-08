@@ -1,3 +1,8 @@
+/** How many words `text` has, counting only those with a letter or digit in them. */
+export function wordCount(text: string): number {
+  return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+}
+
 /** "a", "a and b", "a, b and c"; with `last` "or", "a, b or c". */
 export function listed(names: readonly string[], last: "and" | "or" = "and"): string {
   if (names.length < 2) return names.join("");

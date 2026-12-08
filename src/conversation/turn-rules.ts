@@ -1,4 +1,5 @@
 import { parseApproval } from "../chats/approve.js";
+import { wordCount } from "../core/words.js";
 import type { HeardUser, Utterance, WhoseVoice } from "../voice/hearing.js";
 import { onlyListens, promisesWork } from "../voice/live-conversation/promises.js";
 import {
@@ -90,10 +91,6 @@ const bargeInMs = 1000;
  * close by this recently; older, they were sound from across the room.
  */
 export const overVoiceCloseMs = 4000;
-
-function wordCount(text: string): number {
-  return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
-}
 
 /** Words without case or punctuation, to tell the same words handed on twice. */
 function plain(text: string): string {

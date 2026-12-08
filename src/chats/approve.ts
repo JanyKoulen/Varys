@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { open, stat } from "node:fs/promises";
 import { z } from "zod";
 import { isRecord } from "../core/unknown.js";
+import { listed } from "../core/words.js";
 import { noWords, oneOf, yesDespiteNo, yesWords } from "../voice/phrases.js";
 
 // Claude Code's PermissionRequest hook runs `varys approve` whenever a session shows "Allow?"
@@ -144,12 +145,6 @@ export function hardToUndoPrograms(command: string, toolName = "Bash"): string[]
   const shell = pipedToShell.exec(command)?.[1];
   if (shell !== undefined) add(shell);
   return found.slice(0, 3);
-}
-
-function listed(names: readonly string[]): string {
-  return names.length < 2
-    ? (names[0] ?? "")
-    : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 }
 
 /**
