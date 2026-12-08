@@ -1,4 +1,4 @@
-import { access, readFile } from "node:fs/promises";
+import { access, readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { parse as parseYaml } from "yaml";
@@ -56,6 +56,25 @@ describe("varys skill", () => {
     expect(seeThenAct).toContain("so don't ask again");
     expect(seeThenAct).toContain("can't tell what a `screen` press does");
     expect(seeThenAct).not.toContain("always ask out loud first");
+  });
+
+  it("points agents only to files in the Varys folder that the package ships", async () => {
+    const packageJson = await readFile(new URL("../../package.json", import.meta.url), "utf8");
+    const shipped = (JSON.parse(packageJson) as { files: string[] }).files;
+    const references = await readdir(new URL("references/", skillFolder), { recursive: true });
+    const texts = await Promise.all(
+      [
+        "SKILL.md",
+        ...references.filter((file) => file.endsWith(".md")).map((name) => `references/${name}`),
+      ].map((file) => readFile(new URL(file, skillFolder), "utf8")),
+    );
+    const pattern = /(?<![\w/.~-])(?:docs|adapters|native)\/[\w./-]*\w/g;
+    const paths = [...new Set(texts.flatMap((text) => text.match(pattern) ?? []))];
+    expect(paths).toContain("docs/devices.md");
+    for (const path of paths) {
+      await access(new URL(`../../${path}`, import.meta.url));
+      expect(shipped, path).toContain(path.split("/")[0]);
+    }
   });
 
   it("ships example routines that are all valid", async () => {
