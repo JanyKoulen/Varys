@@ -4,9 +4,10 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createClaudeCodeAgent } from "../../src/agents/claude-code.js";
 import type { AgentReply, AgentSession, SessionShow, ShownChat } from "../../src/core/providers.js";
+import { turnPastItsLimit } from "./turn-clock.js";
 
 const fakeSession = fileURLToPath(new URL("./fixtures/fake-claude-session.mjs", import.meta.url));
 
@@ -182,30 +183,23 @@ onUser = () => {
   });
 
   it("starts a turn's time over when Claude watches the user", async () => {
-    // A watch starts at 300 ms and the answer comes at 700 ms, past the 500 ms limit.
-    const tool = (name: string) =>
-      `send({ type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "${name}", input: {} }] } });`;
-    const live = await openFake(`
+    /** A Claude that uses `name` at once, and answers once the user's words are added. */
+    const usingTool = (name: string) => `
+let turns = 0;
 onUser = () => {
+  if (++turns > 1) return answer("You filed three invoices.");
   send({ type: "system", subtype: "init" });
-  setTimeout(() => { ${tool("mcp__varys__watch")} }, 300);
-  setTimeout(() => answer("You filed three invoices."), 700);
-};`);
-    expect(await live.send({ prompt: "watch what I do", timeoutMs: 500 })).toMatchObject({
+  send({ type: "assistant", message: { content: [{ type: "tool_use", id: "t", name: "${name}", input: {} }] } });
+};`;
+    const watching = await openFake(usingTool("mcp__varys__watch"));
+    expect(await turnPastItsLimit(watching, "watch what I do")).toMatchObject({
       ok: true,
       spoken: "You filed three invoices.",
     });
-    await live.close();
+    await watching.close();
     // Any other tool leaves the time as it was.
-    const other = await openFake(`
-onUser = () => {
-  send({ type: "system", subtype: "init" });
-  setTimeout(() => { ${tool("mcp__varys__look")} }, 300);
-  setTimeout(() => answer("Too late."), 700);
-};`);
-    expect(await other.send({ prompt: "look", timeoutMs: 500 })).toMatchObject({
-      error: "timeout",
-    });
+    const looking = await openFake(usingTool("mcp__varys__look"));
+    expect(await turnPastItsLimit(looking, "look")).toMatchObject({ error: "timeout" });
   });
 
   it("ends the process when Claude doesn't confirm the interrupt, and reports a crash", async () => {
@@ -577,8 +571,9 @@ onUser = (message) => {
         typed.push(`${words} -> ${reply.spoken}`),
       );
       await where;
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(typed).toEqual(["hello from my phone -> Typed: hello from my phone"]);
+      await vi.waitFor(() =>
+        expect(typed).toEqual(["hello from my phone -> Typed: hello from my phone"]),
+      );
     });
 
     it("still passes on a turn Claude starts by itself as its own", async () => {
@@ -588,8 +583,9 @@ onUser = (message) => {
       );
       await where;
       await live.send({ prompt: "start it, report later", timeoutMs: 5000 });
-      await new Promise((resolve) => setTimeout(resolve, 400));
-      expect(unprompted).toEqual([{ spoken: "Later: the background work is done" }]);
+      await vi.waitFor(() =>
+        expect(unprompted).toEqual([{ spoken: "Later: the background work is done" }]),
+      );
     });
   });
 });

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCodexAgent } from "../../src/agents/codex.js";
 import { codexItemTool, codexTurnReply } from "../../src/agents/codex-session.js";
 import type { AgentSession, ToolGrant } from "../../src/core/providers.js";
+import { turnPastItsLimit } from "./turn-clock.js";
 
 const fakeServer = fileURLToPath(new URL("./fixtures/fake-codex-app-server.mjs", import.meta.url));
 
@@ -156,15 +157,12 @@ describe("Codex session", () => {
   });
 
   it("starts a turn's time over when Codex watches the user, and only then", async () => {
-    // A watch starts at 300 ms and the answer comes at 700 ms, past the 500 ms limit.
     const live = await openWarm();
-    expect(await live.send({ prompt: "watching", timeoutMs: 500 })).toMatchObject({
+    expect(await turnPastItsLimit(live, "watching")).toMatchObject({
       ok: true,
-      spoken: "Turn 2: watching",
+      spoken: "Turn 2: watching + I'm done.",
     });
-    expect(await live.send({ prompt: "looking", timeoutMs: 500 })).toMatchObject({
-      error: "timeout",
-    });
+    expect(await turnPastItsLimit(live, "looking")).toMatchObject({ error: "timeout" });
   });
 
   it("cancels through the signal", async () => {

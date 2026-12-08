@@ -2,7 +2,7 @@
 // Prompts steer it: "hang" never finishes (until interrupted), "hang deaf" ignores the
 // interrupt too, "slow" finishes after 300 ms and folds in words steered in meanwhile,
 // "fail" ends the turn failed, "tool" runs a command and an MCP call first, "watching" and
-// "looking" call Varys's watch or look at 300 ms and finish at 700 ms.
+// "looking" call Varys's watch or look at once and finish once words are steered in.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -15,7 +15,7 @@ const notify = (method, params) => send({ method, params });
 
 let threadId;
 let turns = 0;
-/** The running turn: { id, words: [], deaf, finish }. */
+/** The running turn: { id, words: [], deaf, onSteer }. */
 let active;
 let total = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
 
@@ -86,8 +86,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (/watching|looking/.test(words)) {
       const tool = /watching/.test(words) ? "watch" : "look";
       const item = { type: "mcpToolCall", id: "v", server: "varys", tool, arguments: {} };
-      setTimeout(() => notify("item/started", { threadId, turnId: turn.id, item }), 300);
-      setTimeout(() => finish(turn, "completed", `Turn ${turns}: ${words}`), 700);
+      notify("item/started", { threadId, turnId: turn.id, item });
+      const answer = `Turn ${turns}: ${words}`;
+      turn.onSteer = () => finish(turn, "completed", [answer, ...turn.words].join(" + "));
       return;
     }
     if (/tool/.test(words)) {
@@ -122,7 +123,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return send({ id, error: { code: -32600, message: "no active turn to steer" } });
     }
     active.words.push(textOf(params.input));
-    return send({ id, result: { turnId: active.id } });
+    send({ id, result: { turnId: active.id } });
+    return active.onSteer?.();
   }
   if (method === "turn/interrupt") {
     if (active === undefined)
