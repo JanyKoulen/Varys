@@ -71,11 +71,15 @@ export function fail(output: Output, error: unknown): number {
 
 /**
  * What a command prints for an error: its message; for a network failure, which Node's fetch
- * calls only "fetch failed", the reason in words; for a bug, where it happened and where to
- * report it.
+ * calls only "fetch failed", the reason in words; for a full disk, which Node calls only
+ * "ENOSPC: no space left on device, write", what to do; for a bug, where it happened and where
+ * to report it.
  */
 export function failureLines(error: unknown): string[] {
   if (isBug(error)) return bugReport(error);
+  if (errorCode(error) === "ENOSPC") {
+    return ["The disk is full, so Varys can't save its files. Free some space, then try again."];
+  }
   return [
     errorMessage(error) === "fetch failed" ? explainNetworkError(error) : errorMessage(error),
   ];

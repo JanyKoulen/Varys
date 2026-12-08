@@ -329,6 +329,17 @@ describe("varys commands", () => {
     expect(result).toMatchObject({ code: 1, err: "Invalid URL" });
   });
 
+  it("says the disk is full in plain words when a write finds no space", async () => {
+    const full = Object.assign(new Error("ENOSPC: no space left on device, write"), {
+      code: "ENOSPC",
+    });
+    const result = await exec(["say", "hi"], { client: fakeClient({ failWith: full }).client });
+    expect(result).toMatchObject({
+      code: 1,
+      err: "The disk is full, so Varys can't save its files. Free some space, then try again.",
+    });
+  });
+
   it("says where config.json is and what to run once it has a problem fixed", async () => {
     await writeFile(join(home, "config.json"), JSON.stringify({ agent: { default: "hermes" } }));
     const { client } = fakeClient({ failWith: new NotRunningError() });
