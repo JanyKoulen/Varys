@@ -11,6 +11,8 @@ import { gradientImage } from "./fixtures.js";
 const photo = encodeJpeg(gradientImage(400, 300), 90);
 const preview = encodeJpeg(gradientImage(100, 75), 80);
 const liveFrame = encodeJpeg(gradientImage(64, 36), 70);
+// Larger than a still or a preview is shown; encoded once, as that is slow.
+const large = encodeJpeg(gradientImage(2000, 1500), 80);
 const at = new Date(2026, 10, 12, 19, 57, 16);
 
 function camera(takePhoto?: () => Promise<Photo | undefined>): FrameSource {
@@ -107,10 +109,9 @@ describe("takePhoto", () => {
   });
 
   it("makes a preview that is too large to look at smaller", async () => {
-    const large = encodeJpeg(gradientImage(2000, 1000), 80);
     const frames = camera(async () => ({ jpeg: large, preview: large }));
     const saved = await takePhoto({ frames, camera: "phone", folder, now: () => at });
-    expect(jpegSize(saved.preview)).toEqual({ width: 1024, height: 512 });
+    expect(jpegSize(saved.preview)).toEqual({ width: 1024, height: 768 });
     expect(new Uint8Array(await readFile(saved.path))).toEqual(large);
   });
 });
@@ -132,9 +133,8 @@ describe("takeStill", () => {
   });
 
   it("makes a very large still small enough to show, still big enough to read", async () => {
-    const big = encodeJpeg(gradientImage(3200, 2400), 85);
     const still = await takeStill(
-      camera(async () => ({ jpeg: big, preview })),
+      camera(async () => ({ jpeg: large, preview })),
       "phone",
     );
     expect(jpegSize(still.jpeg)).toEqual({ width: 1600, height: 1200 });

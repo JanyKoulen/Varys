@@ -30,7 +30,10 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 
 const look = parseVisionConfig({}).look;
 const cameraFrame = encodeJpeg(gradientImage(1600, 900), 90);
-const frames: FrameSource = { latestFrame: async () => cameraFrame };
+const camera: FrameSource = { latestFrame: async () => cameraFrame };
+/** Smaller frames, quick to save, for the tests where their size isn't the point. */
+const smallFrame = encodeJpeg(gradientImage(160, 90), 90);
+const frames: FrameSource = { latestFrame: async () => smallFrame };
 
 let workDir: string;
 
@@ -58,7 +61,11 @@ describe("downscaleJpeg", () => {
 
 describe("attachFrame", () => {
   it("saves a downscaled frame in the working folder until released", async () => {
-    const { frame, release } = await attachFrame(look, { frames, deviceId: "desk", workDir });
+    const { frame, release } = await attachFrame(look, {
+      frames: camera,
+      deviceId: "desk",
+      workDir,
+    });
     expect([frame.width, frame.height]).toEqual([1024, 576]);
     expect(dirname(frame.path)).toBe(join(workDir, framesFolder));
     expect(basename(frame.path)).toMatch(/^frame-[0-9a-f-]{36}\.jpg$/);
@@ -106,7 +113,11 @@ describe("attachFrame", () => {
 
   it("honours the configured size", async () => {
     const small = parseVisionConfig({ look: { provider: "agent", maxSize: 320 } }).look;
-    const { frame, release } = await attachFrame(small, { frames, deviceId: "desk", workDir });
+    const { frame, release } = await attachFrame(small, {
+      frames: camera,
+      deviceId: "desk",
+      workDir,
+    });
     expect([frame.width, frame.height]).toEqual([320, 180]);
     await release();
   });
