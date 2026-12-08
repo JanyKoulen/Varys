@@ -14,10 +14,6 @@ export interface MicDiagnosticsOptions {
    * yet, or that sends nothing but zeros, as a muted one does. Defaults to 30 s.
    */
   silenceMs?: number;
-  /** Root-mean-square at or below this counts as silence. */
-  silenceRms?: number;
-  /** Root-mean-square at or above this counts as speech. */
-  speechRms?: number;
   /** Ignore speech shorter than this. */
   minSpeechMs?: number;
   /** Quiet time that ends a speech segment. */
@@ -31,6 +27,10 @@ export interface MicDiagnostics {
 }
 
 const sampleRate = 16_000;
+/** Root-mean-square at or below this counts as silence. */
+const silenceRms = 0.003;
+/** Root-mean-square at or above this counts as speech. */
+const speechRms = 0.015;
 
 interface DeviceState {
   /** When the current run of silence started, if the latest audio was silent. */
@@ -59,8 +59,6 @@ export function createMicDiagnostics(options: MicDiagnosticsOptions): MicDiagnos
   const verbose = options.verbose;
   const levelIntervalMs = options.levelIntervalMs ?? 5000;
   const silenceMs = options.silenceMs ?? 30_000;
-  const silenceRms = options.silenceRms ?? 0.003;
-  const speechRms = options.speechRms ?? 0.015;
   const minSpeechSamples = Math.round(((options.minSpeechMs ?? 300) / 1000) * sampleRate);
   const hangoverSamples = Math.round(((options.hangoverMs ?? 400) / 1000) * sampleRate);
   const now = options.now ?? Date.now;

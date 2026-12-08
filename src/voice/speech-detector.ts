@@ -4,8 +4,6 @@ import { speechDetectorModel } from "./model-catalog.js";
 import { loadSherpa } from "./sherpa.js";
 
 export interface SpeechSegment {
-  /** Position of the first sample, counted from the first sample the detector was given. */
-  start: number;
   samples: Float32Array;
 }
 
@@ -48,8 +46,7 @@ export async function loadSpeechDetectors(
     const drain = () => {
       const segments: SpeechSegment[] = [];
       while (!vad.isEmpty()) {
-        const { start, samples } = vad.front(false);
-        segments.push({ start, samples });
+        segments.push({ samples: vad.front(false).samples });
         vad.pop();
       }
       return segments;

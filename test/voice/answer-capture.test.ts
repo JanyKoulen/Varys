@@ -17,7 +17,7 @@ function fakeDetector(): SpeechDetector {
   let speaking = false;
   const end = (): SpeechSegment => {
     speaking = false;
-    const segment = { start: 0, samples: Float32Array.from(current) };
+    const segment = { samples: Float32Array.from(current) };
     current = [];
     return segment;
   };
