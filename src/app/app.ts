@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import { agentKinds, defaultAgentId, findSessionAgent } from "../agents/kinds.js";
 import type { InboxResult, SendToInbox } from "../agents/session-inbox.js";
+import { isVoiceRun } from "../agents/voice-delegate.js";
 import {
   type AgentRegistry,
   type AgentStatus,
@@ -718,7 +719,15 @@ export function createApp(parts: AppParts): App {
       const device = place === deviceId ? undefined : deviceId;
       parts.bus.publish(customEvent({ ...request, place, device }));
     },
-    tell: (text, to, talk) => switchboard.tell(text, to, talk),
+    // Only the run answering what the user says out loud passes on their words; any other run,
+    // such as a routine's, may pass on words it read somewhere.
+    tell: (text, to, talk, run) =>
+      switchboard.tell(
+        text,
+        to,
+        talk,
+        run === undefined || isVoiceRun(run) ? undefined : "One of Varys's own runs",
+      ),
     when: (request, signal) => waits.when(request, signal),
     watches: () => waits.list(),
     cancelWhen: (event) => waits.cancel(event),

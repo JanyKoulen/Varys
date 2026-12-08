@@ -48,6 +48,8 @@ export interface Caller {
   checkIn: ((name?: string, role?: string) => Promise<string>) | undefined;
   /** A session the user opened, rather than a run Varys started. */
   userSession: boolean;
+  /** The id of the run Varys started (its VARYS_RUN); undefined for a session the user opened. */
+  run?: string | undefined;
   /**
    * Whether the agent already has the user's own tools: a session the user opened, or one of
    * Varys's runs given them, such as a spoken request. Only such an agent may leave a wait
@@ -854,8 +856,8 @@ const tell = tool({
   }),
   audience: "own runs",
   notForCaller: "Only Varys's own runs pass messages on.",
-  async run(args, client) {
-    return text(await client.tell(args));
+  async run(args, client, caller) {
+    return text(await client.tell({ ...args, ...defined({ run: caller.run }) }));
   },
 });
 

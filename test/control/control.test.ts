@@ -124,8 +124,8 @@ describe("control endpoint", () => {
       async places() {
         return [];
       },
-      async tell(text, to) {
-        calls.push(["tell", text, to]);
+      async tell(text, to, _talk, run) {
+        calls.push(run === undefined ? ["tell", text, to] : ["tell", text, to, run]);
         return "Told Claude in app; its answer is said when it comes.";
       },
       async checkIn(checkIn) {
@@ -240,6 +240,7 @@ describe("control endpoint", () => {
     expect(await client.tell({ text: "the zap is back" })).toBe(
       "Told Claude in app; its answer is said when it comes.",
     );
+    await client.tell({ text: "push it", run: "r1" });
     const agent = { id: "a1", name: "Claude in app" };
     expect(await client.checkIn({ agent, folder: "/work/app", harnessPid: 7 })).toBe(
       "Claude in app, fix the zap",
@@ -264,6 +265,7 @@ describe("control endpoint", () => {
       ["reset"],
       ["letGo"],
       ["tell", "the zap is back", undefined],
+      ["tell", "push it", undefined, "r1"],
       ["checkIn", { agent, folder: "/work/app", harnessPid: 7 }],
       ["status", { sessionId: "s1", folder: "/work/app", state: "working", task: "Fix it" }],
       ["checkOut", "a1", {}],

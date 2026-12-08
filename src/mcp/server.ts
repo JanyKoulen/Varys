@@ -90,6 +90,8 @@ export interface McpServerOptions {
   alwaysLoad?: boolean;
   /** The session's folder, for its spoken name. */
   folder?: string;
+  /** The id of the run of Varys's own this server serves (its VARYS_RUN), if it is one. */
+  run?: string;
   newId?: () => string;
   /** Finds the agent process this server runs under, e.g. Claude Code's. */
   harness?: () => Promise<Harness | undefined>;
@@ -301,6 +303,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             agent,
             checkIn: registration === undefined ? undefined : checkIn,
             userSession,
+            run: options.run,
             userTools: options.userTools !== false,
             takesMessages,
             signal: AbortSignal.any([call.signal, stopped.signal]),

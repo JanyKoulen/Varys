@@ -118,6 +118,8 @@ export const tellRequestSchema = z.object({
   to: z.string().min(1).max(80).optional(),
   /** What the user says next goes straight to that session too, until "back to Varys". */
   talk: z.boolean().optional(),
+  /** The id of the run of Varys's own that passes it on (its VARYS_RUN); none for the user. */
+  run: z.string().min(1).max(200).optional(),
 });
 /** What happened, in a sentence for the user, e.g. "Told my-app." */
 export const tellResponseSchema = z.object({ result: z.string() });

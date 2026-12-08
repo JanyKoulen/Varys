@@ -112,7 +112,8 @@ export interface ControlHandlers {
    */
   allowed(request: z.output<typeof allowedRequestSchema>): Promise<boolean>;
   /** Passes the user's words to a running session; resolves with what happened, in a sentence. */
-  tell(text: string, to?: string, talk?: boolean): Promise<string>;
+  /** `run` is the id of the run of Varys's own that passes the words on, if one does. */
+  tell(text: string, to?: string, talk?: boolean, run?: string): Promise<string>;
   /** Resolves with the session's current name. */
   checkIn(checkIn: CheckIn): Promise<string>;
   checkOut(id: string | undefined, origin: HookOrigin): Promise<void>;
@@ -326,8 +327,8 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
     "/allowed": route(allowedRequestSchema, async (request) => ({
       allowed: await handlers.allowed(request),
     })),
-    "/tell": route(tellRequestSchema, async ({ text, to, talk }) => ({
-      result: await handlers.tell(text, to, talk),
+    "/tell": route(tellRequestSchema, async ({ text, to, talk, run }) => ({
+      result: await handlers.tell(text, to, talk, run),
     })),
     "/checkin": route(checkInRequestSchema, async (checkIn) => ({
       name: await handlers.checkIn(checkIn),

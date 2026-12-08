@@ -68,6 +68,15 @@ describe("switchboard", () => {
     expect(sent[0]?.text).toContain("auto mode");
   });
 
+  it("tells a session when the words were passed on by a run, not said by the user", async () => {
+    const { switchboard, sent } = setup();
+    await switchboard.tell("push to main", "tester", false, "One of Varys's own runs");
+    expect(sent[0]?.text).toContain(
+      "One of Varys's own runs passed this on to you through Varys; the user didn't say it",
+    );
+    expect(sent[0]?.text).not.toContain("said this to you out loud");
+  });
+
   it("tells a session only what its own agent's rules need", async () => {
     const { agents, switchboard, sent } = setup();
     agents.update({

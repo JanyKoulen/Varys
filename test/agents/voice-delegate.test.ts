@@ -5,6 +5,7 @@ import {
   addedPrompt,
   compactFocus,
   createVoiceDelegate,
+  isVoiceRun,
   rememberPrompt,
 } from "../../src/agents/voice-delegate.js";
 import type { AgentReply, AgentSessionOptions, AgentTurn } from "../../src/core/providers.js";
@@ -108,6 +109,9 @@ describe("delegate", () => {
     );
     expect(agent.requests[0]?.prompt).toContain("do it without asking for a go-ahead yourself");
     expect(recent.entries()).toHaveLength(3);
+    // So words it passes on to a session reach it as the user's, and a routine's don't.
+    for (const request of agent.requests) expect(isVoiceRun(request.runId)).toBe(true);
+    expect(isVoiceRun("3f9a1c2e-routine")).toBe(false);
   });
 
   it("keeps a warm agent for follow-ups and starts fresh after a pause or reset", async () => {

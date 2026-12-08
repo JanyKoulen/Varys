@@ -21,6 +21,14 @@ import { spokenFailure } from "./spoken-failure.js";
 // spoken. `createVoiceDelegate` at the bottom says how requests that overlap are joined, queued or
 // started fresh.
 
+/** How the ids of the runs that answer the user's spoken requests start (their VARYS_RUN). */
+const voiceRunPrefix = "voice-";
+
+/** Whether the run with this id answers what the user says out loud, rather than a routine's. */
+export function isVoiceRun(runId: string): boolean {
+  return runId.startsWith(voiceRunPrefix);
+}
+
 export interface VoiceDelegateOptions {
   agent: Agent;
   /** What the agent may use for spoken requests. Keep this small: speech is easy to fake. */
@@ -221,7 +229,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
   const compactAbove =
     day === undefined ? undefined : (options.compactAboveTokens ?? defaultCompactAboveTokens);
   const now = options.now ?? Date.now;
-  const newRunId = options.newRunId ?? randomUUID;
+  const newRunId = options.newRunId ?? (() => `${voiceRunPrefix}${randomUUID()}`);
   const agent = options.agent;
   let session: { id: string; lastAt: number } | undefined;
   /** The running agent process the next request goes to. */

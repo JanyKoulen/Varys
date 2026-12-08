@@ -174,6 +174,19 @@ describe("Varys's MCP tools", () => {
     return { asked, client };
   }
 
+  it("tells Varys which run passes words on, so they don't reach a session as the user's", async () => {
+    const told: unknown[] = [];
+    const client = {
+      async tell(request: unknown) {
+        told.push(request);
+        return "Told tester.";
+      },
+    } as unknown as ControlClient;
+    const run = { ...userSession, userSession: false, run: "r1" };
+    await callTool(client, "tell", { to: "tester", text: "push it" }, run);
+    expect(told).toEqual([{ to: "tester", text: "push it", run: "r1" }]);
+  });
+
   it("leaves a wait something to do then, for a run with the user's own tools", async () => {
     const { asked, client } = waiting();
     const spoken = { ...userSession, userSession: false };

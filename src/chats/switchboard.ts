@@ -144,9 +144,10 @@ export interface Switchboard {
   /**
    * Passes the user's words to the session `to` names, e.g. typed with `varys tell`. With
    * `talk`, what they say next goes straight to it too, until "back to Varys"; `text` may then
-   * be empty. Resolves with what happened, in a sentence for the user.
+   * be empty. `by` names who passed them on when the user didn't say them, e.g. a routine's run.
+   * Resolves with what happened, in a sentence for the user.
    */
-  tell(text: string, to?: string, talk?: boolean): Promise<string>;
+  tell(text: string, to?: string, talk?: boolean, by?: string): Promise<string>;
   /** Passes words to this session's inbox; its answer is said when it comes. */
   tellAgent(agent: AgentStatus, text: string): Promise<Passed>;
   /**
@@ -459,11 +460,14 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
     }
   };
 
-  /** Writes the words to the session's inbox, so they reach it as the user's request. */
-  const sendTo = async (agent: AgentStatus, text: string): Promise<Passed> => {
+  /**
+   * Writes the words to the session's inbox, so they reach it as the user's request, or as one
+   * `by` passed on.
+   */
+  const sendTo = async (agent: AgentStatus, text: string, by?: string): Promise<Passed> => {
     if (agent.socket === undefined) return { result: "deaf", agent };
     const note = findSessionAgent(agent.harness, parts.kinds)?.messageNote;
-    const sent = await parts.send(agent.socket, inboxMessage(text, { note }), text);
+    const sent = await parts.send(agent.socket, inboxMessage(text, { by, note }), text);
     if (!sent.sent) {
       parts.log(
         sent.reason === "gone"
@@ -484,7 +488,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
    * Passes `text` to the one session `to` names; with no text, only finds it. Never guesses
    * between sessions: with several, the user says which.
    */
-  const pass = async (text: string, to: string | undefined): Promise<Passed> => {
+  const pass = async (text: string, to: string | undefined, by?: string): Promise<Passed> => {
     const message = messageOf(text);
     const found = parts.agents.match(to);
     if (found.length === 0) {
@@ -502,7 +506,7 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       return { result: "several", agents: found };
     }
     const agent = found[0] as AgentStatus;
-    if (message.trim() !== "") return sendTo(agent, sentence(message));
+    if (message.trim() !== "") return sendTo(agent, sentence(message), by);
     return agent.socket === undefined ? { result: "deaf", agent } : { result: "sent", agent };
   };
 
@@ -652,9 +656,9 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
       return passed.result === "sent" ? "" : spokenPassed(passed);
     },
 
-    async tell(text, to, talk = false) {
+    async tell(text, to, talk = false, by) {
       if (!talk && messageOf(text) === "") return "There is nothing to pass on.";
-      const passed = await pass(text, to);
+      const passed = await pass(text, to, by);
       if (!talk || passed.result !== "sent") return forUser(passed);
       focused = passed.agent.id;
       parts.log(`talking to ${passed.agent.name} until "back to Varys"`);
