@@ -151,6 +151,15 @@ describe("screenStepSchema", () => {
     expect(screenStepSchema.safeParse({ pages: 2 }).success).toBe(false);
     expect(screenStepSchema.safeParse({}).success).toBe(false);
   });
+
+  it("refuses an app or a link that would read as an option", () => {
+    expect(screenStepSchema.safeParse({ app: "--args" }).success).toBe(false);
+    expect(screenStepSchema.safeParse({ open: " --stdout=/tmp/x" }).success).toBe(false);
+    expect(screenStepSchema.safeParse({ open: "-a" }).success).toBe(false);
+    expect(screenStepSchema.safeParse({ app: "Mail" }).success).toBe(true);
+    expect(screenStepSchema.safeParse({ open: "./-notes.txt" }).success).toBe(true);
+    expect(screenStepSchema.safeParse({ open: "https://example.com/a-b" }).success).toBe(true);
+  });
 });
 
 describe("createScreenControl", () => {

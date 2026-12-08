@@ -66,6 +66,9 @@ export interface ScreenHands {
 
 const target = z.union([z.string().trim().min(1).max(200), z.number().int().min(1).max(999)]);
 
+/** The programs that open apps and links would read a leading dash as one of their own options. */
+const notAnOption = /^[^-]/;
+
 /** One move, as an agent asks for it. Each step does exactly one thing. */
 export const screenStepSchema = z
   .object({
@@ -102,6 +105,7 @@ export const screenStepSchema = z
       .trim()
       .min(1)
       .max(100)
+      .regex(notAnOption, "an app name can't start with a dash")
       .optional()
       .describe("Bring an app to the front by its name, opening it if it isn't running"),
     open: z
@@ -109,6 +113,7 @@ export const screenStepSchema = z
       .trim()
       .min(1)
       .max(2000)
+      .regex(notAnOption, "a link or path can't start with a dash; write a path as ./-name")
       .optional()
       .describe("Open a link, file or folder in the app that opens it"),
     wait: z
