@@ -289,7 +289,11 @@ export function createCastSpeaker(options: {
       appId: DEFAULT_MEDIA_RECEIVER,
       requestId: launch,
     });
-    const answer = await status;
+    // A speaker that never answers keeps the connection open, and each line would add another.
+    const answer = await status.catch((error: unknown) => {
+      current.close();
+      throw error;
+    });
     const apps = (answer.status as Json | undefined)?.applications;
     const app = Array.isArray(apps)
       ? (apps as Json[]).find((each) => each.appId === DEFAULT_MEDIA_RECEIVER)

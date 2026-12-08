@@ -37,6 +37,8 @@ export async function fakeSpeaker(
     breaks?: boolean;
     /** False for a speaker that takes connections but never says how it is. */
     tellsStatus?: boolean;
+    /** False for a speaker that never answers when asked to start its player. */
+    startsPlayer?: boolean;
   } = {},
 ) {
   const seen: { namespace: string; type: unknown; to: string }[] = [];
@@ -91,6 +93,7 @@ export async function fakeSpeaker(
           });
         } else if (data.type === "LAUNCH") {
           launches += 1;
+          if (options.startsPlayer === false) return;
           // Every other sender hears that Google's player started, as on a real speaker.
           for (const other of senders) {
             if (other === socket) continue;

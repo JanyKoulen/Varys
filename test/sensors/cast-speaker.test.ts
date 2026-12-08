@@ -219,6 +219,27 @@ describe("cast speaker", () => {
     }
     expect(most).toBe(1);
   });
+
+  it("closes a connection whose player never started, rather than keep one for each line", async () => {
+    const speaker = await fakeSpeaker({ startsPlayer: false });
+    const lines = createLineServer();
+    const player = createCastSpeaker({
+      name: "Kitchen",
+      where: speaker.where,
+      lines,
+      connectMs: 50,
+    });
+    cleanup.push(
+      () => player.close(),
+      () => lines.close(),
+      () => speaker.server.close(),
+    );
+    for (let tries = 0; tries < 3; tries++) {
+      await expect(player.play(line())).rejects.toThrow("didn't answer in time");
+    }
+    await vi.waitFor(() => expect(speaker.connections()).toBe(0));
+    expect(speaker.launches()).toBe(3);
+  });
 });
 
 describe("cast speakers from config.json", () => {
