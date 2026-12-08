@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { mkdir, readFile, rename } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import * as z from "zod/mini";
 import { writePrivateFile } from "../core/files.js";
 import { errorCode } from "../core/unknown.js";
@@ -63,7 +63,17 @@ function publicInfo({ tokenHash: _, ...info }: StoredDevice): DeviceInfo {
   return info;
 }
 
-async function readStore(path: string): Promise<StoredDevice[]> {
+/** Where a devices.json that can't be read is kept, beside it, e.g. devices.damaged.json. */
+function damagedPath(path: string): string {
+  return join(dirname(path), `${basename(path, ".json")}.damaged.json`);
+}
+
+/**
+ * The paired devices kept in `path`. A file that can't be read, e.g. one cut short when the
+ * computer lost power, is set aside rather than deleted, and Varys starts with none: phones
+ * pair again, and nobody has to fix a file by hand.
+ */
+async function readStore(path: string, log: (line: string) => void): Promise<StoredDevice[]> {
   let text: string;
   try {
     text = await readFile(path, "utf8");
@@ -71,21 +81,18 @@ async function readStore(path: string): Promise<StoredDevice[]> {
     if (errorCode(error) === "ENOENT") return [];
     throw error;
   }
-  let json: unknown;
   try {
-    json = JSON.parse(text);
+    const parsed = storeFile.safeParse(JSON.parse(text));
+    if (parsed.success) return parsed.data.devices;
   } catch {
-    throw new Error(
-      `${path} is not valid JSON. Delete it to forget all paired devices, then pair them again with \`varys pair\`.`,
-    );
+    // Not JSON, e.g. empty or cut short: set aside like any other file that can't be read.
   }
-  const parsed = storeFile.safeParse(json);
-  if (!parsed.success) {
-    throw new Error(
-      `${path} has an unexpected format. Delete it to forget all paired devices, then pair them again with \`varys pair\`.`,
-    );
-  }
-  return parsed.data.devices;
+  const aside = damagedPath(path);
+  await rename(path, aside);
+  log(
+    `couldn't read the paired devices, so they are kept aside in ${aside}; pair phones again with \`varys pair\``,
+  );
+  return [];
 }
 
 /**
@@ -109,9 +116,10 @@ function baseName(name: string): string {
 /** Paired devices, persisted as JSON readable by the owner only. */
 export async function openDeviceStore(
   path: string,
-  now: () => Date = () => new Date(),
+  options: { now?: () => Date; log?: (line: string) => void } = {},
 ): Promise<DeviceStore> {
-  let devices = await readStore(path);
+  const now = options.now ?? (() => new Date());
+  let devices = await readStore(path, options.log ?? (() => {}));
   let writing = Promise.resolve();
 
   const save = () => {

@@ -54,7 +54,7 @@ describe("device store", () => {
   });
 
   it("records when a device was last seen", async () => {
-    const store = await openDeviceStore(path, () => new Date("2026-10-18T08:00:00Z"));
+    const store = await openDeviceStore(path, { now: () => new Date("2026-10-18T08:00:00Z") });
     const { device } = await store.add("Hall phone");
     await store.touch(device.id);
     expect(store.get(device.id)?.lastSeenAt).toBe("2026-10-18T08:00:00.000Z");
@@ -83,11 +83,19 @@ describe("device store", () => {
     ]);
   });
 
-  it("refuses to start from a damaged file instead of forgetting devices", async () => {
-    await writeFile(path, "{ nope");
-    await expect(openDeviceStore(path)).rejects.toThrow("not valid JSON");
-    await writeFile(path, JSON.stringify({ version: 1, devices: [{ id: "x" }] }));
-    await expect(openDeviceStore(path)).rejects.toThrow("unexpected format");
+  it("sets a damaged file aside and starts with no devices, so phones can pair again", async () => {
+    const aside = join(dir, "devices.damaged.json");
+    for (const damaged of ["", "{ nope", JSON.stringify({ version: 1, devices: [{ id: "x" }] })]) {
+      await writeFile(path, damaged);
+      const lines: string[] = [];
+      const store = await openDeviceStore(path, { log: (line) => lines.push(line) });
+      expect(store.list()).toEqual([]);
+      expect(await readFile(aside, "utf8")).toBe(damaged);
+      expect(lines).toEqual([expect.stringContaining("devices.damaged.json")]);
+      await expect(stat(path)).rejects.toThrow();
+      const { device } = await store.add("Kitchen phone");
+      expect((await openDeviceStore(path)).list()).toEqual([device]);
+    }
   });
 
   it.skipIf(process.platform === "win32")("is readable by the owner only", async () => {

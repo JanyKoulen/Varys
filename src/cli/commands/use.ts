@@ -80,7 +80,7 @@ async function printPlaces({ output, paths, client }: UseContext): Promise<numbe
   }
   // Not running: what config.json picks, without what is connected.
   const config = parseAppConfig(await readConfigFile(paths.config));
-  const known = await configDevices(config, paths);
+  const known = await configDevices(config, paths, output);
   // A pick kept by its id, such as a Cast speaker's, is shown by its name.
   const shown = (ref: string) => known.find((device) => device.id === ref)?.name ?? ref;
   const several = Object.keys(config.places).length > 1;
@@ -98,8 +98,14 @@ async function printPlaces({ output, paths, client }: UseContext): Promise<numbe
 }
 
 /** The devices Varys knows without running: paired, added and listed in config.json. */
-async function configDevices(config: AppConfig, paths: VarysPaths): Promise<PoolDevice[]> {
-  const store = await openDeviceStore(join(paths.home, "devices.json"));
+async function configDevices(
+  config: AppConfig,
+  paths: VarysPaths,
+  output: Output,
+): Promise<PoolDevice[]> {
+  const store = await openDeviceStore(join(paths.home, "devices.json"), {
+    log: (line) => output.err(line),
+  });
   return [
     ...thisComputerDevices((id) =>
       id === MAC_AUDIO_DEVICE_ID
@@ -137,7 +143,7 @@ async function share(device: string, shared: boolean, context: UseContext): Prom
   // Varys isn't running: check the name against the devices it knows and keep it.
   try {
     const config = parseAppConfig(await readConfigFile(paths.config));
-    const devices = await configDevices(config, paths);
+    const devices = await configDevices(config, paths, output);
     const found = findChoice(
       new Map(Object.entries(config.places)),
       devices,
@@ -200,7 +206,7 @@ async function use(
   // Varys isn't running: check the name against the paired devices and keep the pick.
   try {
     const config = parseAppConfig(await readConfigFile(paths.config));
-    const devices = await configDevices(config, paths);
+    const devices = await configDevices(config, paths, output);
     const picked = findChoice(new Map(Object.entries(config.places)), devices, ref, place, parsed);
     await savePlaceChoice(paths.config, picked.place, parsed, picked.stored);
     output.out(

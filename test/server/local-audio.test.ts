@@ -126,7 +126,8 @@ describe("this computer's own audio", () => {
 
   it("closes it when Varys can't start because its paired devices can't be read", async () => {
     const home = await mkdtemp(join(tmpdir(), "varys-home-"));
-    await writeFile(join(home, "devices.json"), "{ not json");
+    // A folder where the file should be: it can't be read, nor set aside as a damaged file is.
+    await mkdir(join(home, "devices.json"));
     const mac = createFakePeer();
     const computerReady = later<ReturnType<typeof createFakePeer>>();
     try {
@@ -142,7 +143,7 @@ describe("this computer's own audio", () => {
           macAudio: Promise.resolve(mac),
           computerAudio: computerReady.promise,
         }),
-      ).rejects.toThrow(/devices\.json is not valid JSON/);
+      ).rejects.toThrow(/EISDIR/);
       await tick();
       expect(mac.closed).toBe(true);
 

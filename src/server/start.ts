@@ -290,7 +290,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
   /** Told when the addresses change, so an open console shows the new one. */
   const addressListeners = new Set<() => void>();
 
-  const devices = await openDeviceStore(join(home, "devices.json")).catch(giveUp);
+  const devices = await openDeviceStore(join(home, "devices.json"), { log }).catch(giveUp);
   const pairing = createPairingTokens();
   /** The devices config.json adds, as they are now. */
   let addedList: readonly AddedDevice[] = listAddedDevices(options.addedDevices ?? {});
