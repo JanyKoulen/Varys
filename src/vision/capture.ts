@@ -13,17 +13,12 @@ import { sharedPictures } from "./pictures.js";
 /** Folder inside the agent working folder that holds frames for the current run. */
 export const framesFolder = "varys-frames";
 
-/** A frame handed to a routine run. Cloud vision providers will add their own variants. */
-interface FileFrame {
-  kind: "file";
+/** A frame handed to a routine run. */
+export interface AttachedFrame {
   path: string;
-  /** Path relative to the agent working folder, for the prompt. */
-  relativePath: string;
   width: number;
   height: number;
 }
-
-export type AttachedFrame = FileFrame;
 
 export interface AttachOptions {
   frames: FrameSource;
@@ -32,7 +27,7 @@ export interface AttachOptions {
   workDir: string;
 }
 
-async function saveFrame(config: LookConfig, options: AttachOptions): Promise<FileFrame> {
+async function saveFrame(config: LookConfig, options: AttachOptions): Promise<AttachedFrame> {
   const frame = await options.frames.latestFrame(options.deviceId);
   const { jpeg, width, height } = await sharedPictures().shrink(
     frame,
@@ -40,8 +35,7 @@ async function saveFrame(config: LookConfig, options: AttachOptions): Promise<Fi
     config.quality,
   );
   const dir = join(options.workDir, framesFolder);
-  const name = `frame-${randomUUID()}.jpg`;
-  const path = join(dir, name);
+  const path = join(dir, `frame-${randomUUID()}.jpg`);
   for (let attempt = 1; ; attempt++) {
     await mkdir(dir, { recursive: true, mode: 0o700 });
     try {
@@ -52,10 +46,10 @@ async function saveFrame(config: LookConfig, options: AttachOptions): Promise<Fi
       if (errorCode(error) !== "ENOENT" || attempt >= 3) throw error;
     }
   }
-  return { kind: "file", path, relativePath: `${framesFolder}/${name}`, width, height };
+  return { path, width, height };
 }
 
-async function removeFile(frame: FileFrame, workDir: string): Promise<void> {
+async function removeFile(frame: AttachedFrame, workDir: string): Promise<void> {
   await rm(frame.path, { force: true });
   try {
     await rmdir(join(workDir, framesFolder));
@@ -76,20 +70,6 @@ export async function attachFrame(
       const frame = await saveFrame(config, options);
       return { frame, release: () => removeFile(frame, options.workDir) };
     }
-  }
-}
-
-/** Runs `run` with a frame attached and always removes the frame afterwards. */
-export async function withAttachedFrame<T>(
-  config: LookConfig,
-  options: AttachOptions,
-  run: (frame: AttachedFrame) => Promise<T>,
-): Promise<T> {
-  const { frame, release } = await attachFrame(config, options);
-  try {
-    return await run(frame);
-  } finally {
-    await release();
   }
 }
 

@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameSource } from "../../src/core/providers.js";
 import {
@@ -8,7 +8,6 @@ import {
   framesFolder,
   removeLeftoverFrames,
   removeOldPictures,
-  withAttachedFrame,
 } from "../../src/vision/capture.js";
 import { parseVisionConfig } from "../../src/vision/config.js";
 import { decodeJpeg, downscaleJpeg, encodeJpeg } from "../../src/vision/image.js";
@@ -60,10 +59,9 @@ describe("downscaleJpeg", () => {
 describe("attachFrame", () => {
   it("saves a downscaled frame in the working folder until released", async () => {
     const { frame, release } = await attachFrame(look, { frames, deviceId: "desk", workDir });
-    expect(frame.kind).toBe("file");
     expect([frame.width, frame.height]).toEqual([1024, 576]);
-    expect(frame.path).toBe(join(workDir, frame.relativePath));
-    expect(frame.relativePath).toMatch(/^varys-frames\/frame-[0-9a-f-]{36}\.jpg$/);
+    expect(dirname(frame.path)).toBe(join(workDir, framesFolder));
+    expect(basename(frame.path)).toMatch(/^frame-[0-9a-f-]{36}\.jpg$/);
     const saved = decodeJpeg(new Uint8Array(await readFile(frame.path)));
     expect([saved.width, saved.height]).toEqual([1024, 576]);
     if (process.platform !== "win32") {
@@ -111,30 +109,6 @@ describe("attachFrame", () => {
     const { frame, release } = await attachFrame(small, { frames, deviceId: "desk", workDir });
     expect([frame.width, frame.height]).toEqual([320, 180]);
     await release();
-  });
-});
-
-describe("withAttachedFrame", () => {
-  it("removes the frame after the run", async () => {
-    const result = await withAttachedFrame(
-      look,
-      { frames, deviceId: "desk", workDir },
-      async (f) => {
-        expect((await stat(f.path)).isFile()).toBe(true);
-        return "done";
-      },
-    );
-    expect(result).toBe("done");
-    expect(await readdir(workDir)).toEqual([]);
-  });
-
-  it("removes the frame when the run fails", async () => {
-    await expect(
-      withAttachedFrame(look, { frames, deviceId: "desk", workDir }, async () => {
-        throw new Error("agent failed");
-      }),
-    ).rejects.toThrow("agent failed");
-    expect(await readdir(workDir)).toEqual([]);
   });
 });
 
