@@ -1336,6 +1336,7 @@ describe("app", () => {
           return [{ harness: "claude-code", sessions: open, readAt: 0 }];
         },
         sessionPollMs: 20,
+        chatBundleMs: 20,
       },
     });
     await eventually(async () =>
@@ -1344,13 +1345,11 @@ describe("app", () => {
         { name: "site", state: "approval", note: "Has a question for you." },
       ]),
     );
-    // No hook says a question out loud: Varys does, once, at the next pause (four seconds).
-    await vi.waitFor(
-      () =>
-        expect(tts.spoken.map((line) => line.text)).toEqual([
-          "site says: I have a question for you, waiting in the chat.",
-        ]),
-      { timeout: 10_000, interval: 20 },
+    // No hook says a question out loud: Varys does, once, at the next pause.
+    await eventually(() =>
+      expect(tts.spoken.map((line) => line.text)).toEqual([
+        "site says: I have a question for you, waiting in the chat.",
+      ]),
     );
     open = open.slice(0, 1);
     await eventually(async () =>
@@ -1362,7 +1361,7 @@ describe("app", () => {
       ]),
     );
     expect(knowsOpen).toBe(true);
-  }, 15_000);
+  });
 
   it("keeps sessions on the shelf, and lists them again after a restart", async () => {
     await setup();

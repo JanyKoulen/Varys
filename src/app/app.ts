@@ -202,6 +202,8 @@ export interface AppParts {
   routinePollMs?: number;
   /** The pause after a conversation before Varys says more there; tests take none. */
   afterConversationMs?: number;
+  /** How long chats' updates gather before they are said together; tests take less. */
+  chatBundleMs?: number;
   now?: () => Date;
 }
 
@@ -405,6 +407,7 @@ export function createApp(parts: AppParts): App {
     // Created below, like `ask`.
     offer: (agent, news, deviceId) => chatOffer(agent, news, placeFor(deviceId)),
     log: (line) => log(line),
+    bundleMs: parts.chatBundleMs,
   });
 
   function kindOf(event: VarysEvent): ActivityDetail {

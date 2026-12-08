@@ -79,7 +79,10 @@ describe("varys start", () => {
         models,
       },
     );
-    await vi.waitFor(() => expect(lines).toContain("Varys is running."), { timeout: 10_000 });
+    await vi.waitFor(() => expect(lines).toContain("Varys is running."), {
+      timeout: 10_000,
+      interval: 5,
+    });
   }
 
   it("comes up with nothing set up, and says what is off", async () => {
