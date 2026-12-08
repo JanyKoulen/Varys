@@ -166,6 +166,15 @@ export async function readJsonObject(path: string): Promise<Json> {
   return parsed;
 }
 
+/** Rewrites a JSON settings file through `change`; resolves with whether anything changed. */
+export async function updateJsonFile(path: string, change: (file: Json) => Json): Promise<boolean> {
+  const file = await readJsonObject(path);
+  const next = change(file);
+  if (JSON.stringify(next) === JSON.stringify(file)) return false;
+  await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
+  return true;
+}
+
 /** Event groups without any of Varys's hooks; groups that held only ours disappear. */
 export function withoutVarys(
   groups: unknown,
@@ -201,21 +210,20 @@ async function updateHookFile(
   wanted: readonly WantedHook[],
   isOurs: (command: unknown) => boolean,
 ): Promise<boolean> {
-  const file = await readJsonObject(path);
-  const hooks: Json = { ...recordOrEmpty(file.hooks) };
-  for (const event of events) {
-    const kept = withoutVarys(hooks[event], isOurs);
-    for (const [wantedEvent, hook, matcher] of wanted) {
-      if (wantedEvent === event) kept.push({ matcher, hooks: [hook] });
+  return updateJsonFile(path, (file) => {
+    const hooks: Json = { ...recordOrEmpty(file.hooks) };
+    for (const event of events) {
+      const kept = withoutVarys(hooks[event], isOurs);
+      for (const [wantedEvent, hook, matcher] of wanted) {
+        if (wantedEvent === event) kept.push({ matcher, hooks: [hook] });
+      }
+      if (kept.length === 0) delete hooks[event];
+      else hooks[event] = kept;
     }
-    if (kept.length === 0) delete hooks[event];
-    else hooks[event] = kept;
-  }
-  const next: Json = { ...file, hooks };
-  if (Object.keys(hooks).length === 0) delete next.hooks;
-  if (JSON.stringify(next) === JSON.stringify(file)) return false;
-  await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
-  return true;
+    const next: Json = { ...file, hooks };
+    if (Object.keys(hooks).length === 0) delete next.hooks;
+    return next;
+  });
 }
 
 /** Puts Varys's hooks in Claude Code's settings.json, or takes them out without `cli`. */

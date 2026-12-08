@@ -2,10 +2,10 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { hookQuote as quote } from "../agents/claude-code.js";
-import { exists, writePrivateFile } from "../core/files.js";
+import { exists } from "../core/files.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import { toolTimeoutSeconds } from "./codex-config.js";
-import { readJsonObject, withoutVarys } from "./hooks.js";
+import { readJsonObject, updateJsonFile, withoutVarys } from "./hooks.js";
 import type { Exec } from "./plugin.js";
 
 // Gemini CLI, Cursor and OpenCode: Varys doesn't start them, but the user's sessions in them
@@ -203,15 +203,6 @@ export function openCodePluginFile(entry: string): string {
   ].join("\n");
 }
 
-/** Rewrites a JSON settings file through `change`; resolves with whether anything changed. */
-async function updateJson(path: string, change: (file: Json) => Json): Promise<boolean> {
-  const file = await readJsonObject(path);
-  const next = change(file);
-  if (JSON.stringify(next) === JSON.stringify(file)) return false;
-  await writePrivateFile(path, `${JSON.stringify(next, null, 2)}\n`);
-  return true;
-}
-
 export interface MoreAgentOptions {
   /** The agents to connect, or take Varys out of; by default, each one that is installed. */
   agents?: readonly MoreAgent[];
@@ -246,7 +237,7 @@ export async function connectMoreAgents(
   let problems = 0;
   const attempt = async (path: string, change: (file: Json) => Json): Promise<boolean> => {
     try {
-      await updateJson(path, change);
+      await updateJsonFile(path, change);
       return true;
     } catch (error) {
       problems += 1;
