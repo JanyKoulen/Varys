@@ -253,6 +253,30 @@ describe("view source eye for the console", () => {
     expect(await source.eye()).toBeUndefined();
     source.close();
   });
+
+  it("sends a frame as small as a phone's as it came, without decoding it", async () => {
+    const width = 640;
+    const height = 360;
+    const jpeg = encodeJpeg(
+      { width, height, data: new Uint8Array(width * height * 3).fill(90) },
+      80,
+    );
+    const source = createViewSource({
+      app: () => undefined,
+      places: {
+        list: () => [
+          { id: "home", name: "desk", using: { camera: { id: "phone", name: "iPhone" } } },
+        ],
+      } as never,
+      microphones: { onAudio: () => () => {} },
+      conductor: { state: () => "idle" },
+      frames: { latestFrame: async () => jpeg } as never,
+      now: () => 5,
+    });
+    const eye = await source.eye();
+    expect(eye?.image).toBe(`data:image/jpeg;base64,${Buffer.from(jpeg).toString("base64")}`);
+    source.close();
+  });
 });
 
 describe("view source glance", () => {

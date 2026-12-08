@@ -3,11 +3,12 @@ import type { ViewState, VoiceState } from "../control/control-protocol.js";
 import type { Conductor, DeviceState } from "../conversation/conductor.js";
 import { speakerName } from "../conversation/conversation-log.js";
 import type { Unsubscribe } from "../core/event-bus.js";
-import type { AudioSource, FrameSource } from "../core/providers.js";
+import type { AudioSource, FrameSource, JpegBytes } from "../core/providers.js";
 import { taskIdPrefix } from "../memory/shelf.js";
 import type { Routine, Trigger } from "../routines/routine.js";
 import { nextFireTime } from "../routines/schedule.js";
 import type { FacesInView } from "../senses/faces-in-view.js";
+import { jpegSize } from "../sensors/jpeg-size.js";
 import type { Places, Role } from "../server/places.js";
 import { decodeJpeg, encodeJpeg, fitWithin, resizeRgb } from "../vision/image.js";
 import type { App } from "./app.js";
@@ -74,6 +75,12 @@ const eyeEveryMs = 1000;
 /** The console's picture of what Varys sees: small, so it is cheap to send every second. */
 const consoleEyeWidth = 480;
 const consoleEyeHeight = 270;
+/**
+ * A frame no longer than this on its long side, as phones and the computer's camera send them,
+ * goes to the console as it came: making it smaller would take its decoding and encoding again,
+ * 50 ms of Varys's main thread every second, for a picture on this same computer.
+ */
+const consoleEyeAsSent = 640;
 /** The picture is only taken while a view asked for the state this recently. */
 const watchedMs = 3000;
 
@@ -127,6 +134,18 @@ export function audioLevel(audio: Int16Array): number {
   if (rms <= 0) return 0;
   const db = 20 * Math.log10(rms);
   return Math.min(1, Math.max(0, (db + 60) / 50));
+}
+
+/** The console's picture of a camera frame, as base64 JPEG. */
+function consolePicture(frame: JpegBytes): string {
+  const sent = jpegSize(frame);
+  if (sent !== undefined && Math.max(sent.width, sent.height) <= consoleEyeAsSent) {
+    return Buffer.from(frame.buffer, frame.byteOffset, frame.byteLength).toString("base64");
+  }
+  const image = decodeJpeg(frame);
+  const size = fitWithin(image.width, image.height, consoleEyeWidth, consoleEyeHeight);
+  const small = size.width === image.width ? image : resizeRgb(image, size.width, size.height);
+  return Buffer.from(encodeJpeg(small, 70)).toString("base64");
 }
 
 export function createViewSource(parts: ViewSourceParts): ViewSource {
@@ -352,15 +371,12 @@ export function createViewSource(parts: ViewSourceParts): ViewSource {
       if (current === undefined || camera === undefined || parts.frames === undefined) {
         return undefined;
       }
-      let frame: ReturnType<typeof decodeJpeg>;
+      let jpeg: string;
       try {
-        frame = decodeJpeg(await parts.frames.latestFrame(camera.id));
+        jpeg = consolePicture(await parts.frames.latestFrame(camera.id));
       } catch {
         return undefined;
       }
-      const size = fitWithin(frame.width, frame.height, consoleEyeWidth, consoleEyeHeight);
-      const small = size.width === frame.width ? frame : resizeRgb(frame, size.width, size.height);
-      const jpeg = Buffer.from(encodeJpeg(small, 70)).toString("base64");
       const at = now();
       return {
         camera: camera.name,
