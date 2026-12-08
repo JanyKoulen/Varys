@@ -3,7 +3,7 @@ import { type Output, UsageError } from "../core/output.js";
 import { varysPaths } from "../core/paths.js";
 import { closestName } from "../core/spelling.js";
 import { errorCode, errorMessage, isRecord } from "../core/unknown.js";
-import { ConfigError } from "../setup/config.js";
+import { ConfigError } from "../setup/config-error.js";
 import { type Command, type CommandContext, failureLines } from "./command.js";
 import { loadCommand } from "./commands/index.js";
 import { closestCommand, helpFor, usage } from "./help.js";

@@ -20,6 +20,7 @@ import { type DeviceEntry, type DeviceKind, deviceIdFrom } from "../sensors/devi
 import { type AddedDevices, deviceKinds } from "../sensors/device-kinds.js";
 import { type PlaceSettings, type Role, roles, type SpeakerOwners } from "../server/places.js";
 import { type ConnectableAgent, connectableAgents } from "./agents.js";
+import { ConfigError } from "./config-error.js";
 
 // The agent, places and conversation sections of ~/.varys/config.json. Voice and vision read
 // their own sections from the same file.
@@ -294,10 +295,6 @@ export interface AppConfig {
   findSpeakers: boolean;
   findCameras: boolean;
   sounds: SoundsConfig;
-}
-
-export class ConfigError extends Error {
-  override name = "ConfigError";
 }
 
 /**

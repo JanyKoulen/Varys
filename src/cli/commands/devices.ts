@@ -8,12 +8,12 @@ import { deviceKinds, listAddedDevices } from "../../sensors/device-kinds.js";
 import { foundNotInUse } from "../../server/places.js";
 import {
   ADDED_DEVICES_CHECK_MS,
-  ConfigError,
   parseAppConfig,
   readConfigFile,
   removeAddedDevice,
   saveAddedDevice,
 } from "../../setup/config.js";
+import { ConfigError } from "../../setup/config-error.js";
 import type { Command, CommandContext } from "../command.js";
 
 // Adds, changes and takes out the devices config.json adds, such as cameras by address and

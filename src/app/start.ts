@@ -35,7 +35,6 @@ import { startMacAudio } from "../sensors/mac-audio.js";
 import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
 import {
-  ConfigError,
   keepCameraNews,
   keepCastSpeaker,
   keepSatelliteNews,
@@ -43,6 +42,7 @@ import {
   savePlaceChoice,
   saveSpeakerOwners,
 } from "../setup/config.js";
+import { ConfigError } from "../setup/config-error.js";
 import { defaultCliCommand } from "../setup/doctor.js";
 import { hookLocations, hookStatus } from "../setup/hooks.js";
 import { type ModelInstaller, modelInstallers } from "../setup/models.js";

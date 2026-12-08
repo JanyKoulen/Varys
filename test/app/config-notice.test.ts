@@ -3,7 +3,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createConfigNotice } from "../../src/app/config-notice.js";
-import { ConfigError, lastGoodConfigPath, loadConfig } from "../../src/setup/config.js";
+import { lastGoodConfigPath, loadConfig } from "../../src/setup/config.js";
+import { ConfigError } from "../../src/setup/config-error.js";
 
 function notice(answers: string[], agent = true) {
   const asked: string[] = [];

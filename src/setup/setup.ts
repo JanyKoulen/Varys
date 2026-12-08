@@ -13,7 +13,6 @@ import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
 import { type AgentCheck, type ConnectableAgent, connectAgents, findAgents } from "./agents.js";
 import {
-  ConfigError,
   defaultConfig,
   parseAppConfig,
   readConfigFile,
@@ -21,6 +20,7 @@ import {
   saveDefaultAgent,
   saveVoicePick,
 } from "./config.js";
+import { ConfigError } from "./config-error.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
 import type { Exec } from "./plugin.js";

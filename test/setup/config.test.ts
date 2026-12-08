@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defined } from "../../src/core/defined.js";
 import {
-  ConfigError,
   keepCastSpeaker,
   parseAppConfig,
   readConfigFile,
@@ -16,6 +15,7 @@ import {
   saveUserName,
   saveVoicePick,
 } from "../../src/setup/config.js";
+import { ConfigError } from "../../src/setup/config-error.js";
 import { pickedKeys } from "../../src/voice/config.js";
 
 describe("places in config.json", () => {
