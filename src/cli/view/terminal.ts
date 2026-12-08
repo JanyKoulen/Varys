@@ -482,11 +482,19 @@ export async function runView(options: ViewOptions): Promise<number> {
     };
     started.stdout?.on("data", collect);
     started.stderr?.on("data", collect);
-    started.once("exit", () => {
+    const ended = () => {
+      if (child !== started) return;
       child = undefined;
       frame.ownsVarys = false;
       if (!quitting) frame.connection = "not running";
       redraw();
+    };
+    started.once("exit", ended);
+    // It couldn't start at all, e.g. once an update took away the Node it runs with: no exit
+    // follows, and s tries again.
+    started.once("error", (error) => {
+      ended();
+      failed(error);
     });
     redraw();
   };

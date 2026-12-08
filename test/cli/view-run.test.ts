@@ -255,6 +255,32 @@ describe("a Varys started from the view", () => {
     expect(varys.signals).toEqual(["SIGINT"]);
   });
 
+  it("says so when Varys can't start, and starts it again on s", async () => {
+    const io = terminal();
+    const failing = fakeVarys();
+    const varys = fakeVarys();
+    const children = [failing.child, varys.child];
+    let started = 0;
+    const done = view(io, {
+      client: notRunning,
+      startVarys: () => children[started++] ?? varys.child,
+    });
+    await vi.waitFor(() => {
+      io.stdin.write("s");
+      expect(started).toBe(1);
+    });
+    // As a spawn does when the program is gone: an error and no exit.
+    failing.child.emit("error", Object.assign(new Error("spawn node ENOENT"), { code: "ENOENT" }));
+    await vi.waitFor(() => expect(io.written.join("")).toContain("spawn node ENOENT"), {
+      timeout: 3000,
+    });
+    io.stdin.write("s");
+    expect(started).toBe(2);
+    io.stdin.write("q");
+    expect(await done).toBe(0);
+    expect([failing.signals, varys.signals]).toEqual([[], ["SIGINT"]]);
+  });
+
   it("stops a Varys it was handed, e.g. by setup, when it quits", async () => {
     const io = terminal();
     const varys = fakeVarys();
