@@ -64,7 +64,9 @@ describe("Codex's open sessions from its shared service", () => {
   let methods: string[];
 
   beforeEach(async () => {
-    home = await mkdtemp(join(tmpdir(), "codex-home-"));
+    // A socket's path holds at most 103 bytes on macOS, and its temporary folder takes about
+    // half of them: the service's socket under it wouldn't fit, so CODEX_HOME is under /tmp.
+    home = await mkdtemp(join(process.platform === "win32" ? tmpdir() : "/tmp", "codex-home-"));
     methods = [];
   });
 
