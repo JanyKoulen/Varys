@@ -156,7 +156,7 @@ export function openCodexSession(
   const command = options.command ?? "codex";
   const prefix = options.commandArgs ?? [];
   const killGraceMs = options.killGraceMs ?? 5000;
-  const read = codexPolicy(session.tools);
+  const read = codexPolicy(session.tools, options.varysMcp);
 
   let alive = read.ok;
   let current: Turn | undefined;

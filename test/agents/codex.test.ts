@@ -83,6 +83,16 @@ describe("codexArgs", () => {
     ]);
   });
 
+  it("tells Varys's server which run it serves, as Codex passes it few variables", () => {
+    const varysMcp = ["/usr/local/bin/node", "/opt/varys/dist/cli/main.js", "mcp"];
+    const built = codexArgs(request({ tools: [{ kind: "read" }] }), { cwd, varysMcp }, files);
+    expect(built.ok && configValues(built.args).slice(2)).toEqual([
+      'mcp_servers.varys.command="/usr/local/bin/node"',
+      'mcp_servers.varys.args=["/opt/varys/dist/cli/main.js","mcp"]',
+      'mcp_servers.varys.env_vars=["VARYS_RUN","VARYS_USER_TOOLS"]',
+    ]);
+  });
+
   it("attaches images before the other options", () => {
     const image = join(cwd, "frames", "frame-1.jpg");
     const args = argsFor([], { images: [image] });

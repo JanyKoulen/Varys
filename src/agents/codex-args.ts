@@ -1,4 +1,5 @@
 import type { AgentRequest } from "../core/providers.js";
+import { userToolsVariable } from "./environment.js";
 import { checkEditPath, checkImage, checkName } from "./grants.js";
 import { replyInstructionsIn } from "./reply.js";
 
@@ -12,6 +13,11 @@ export interface CodexOptions {
   /** Arguments placed before Varys's own, e.g. a script path when `command` is node. */
   commandArgs?: string[];
   model?: string;
+  /**
+   * The command that runs Varys's MCP server, e.g. `node main.js mcp`. Varys's runs get it in
+   * place of the varys server the user registered, told which run it serves.
+   */
+  varysMcp?: readonly string[];
   env?: NodeJS.ProcessEnv;
   killGraceMs?: number;
   /** The language spoken answers are written in, by name; English when unset. */
@@ -44,6 +50,7 @@ export interface CodexPolicy {
  */
 export function codexPolicy(
   tools: AgentRequest["tools"],
+  varysMcp: readonly string[] = [],
 ): { ok: true; policy: CodexPolicy } | { ok: false; reason: string } {
   let sandbox: CodexPolicy["sandbox"];
   let web = false;
@@ -93,6 +100,16 @@ export function codexPolicy(
     }
   }
 
+  const [mcpCommand, ...mcpArgs] = varysMcp;
+  if (mcpCommand !== undefined) {
+    // Codex starts MCP servers with only a few of its variables, so Varys's server would take
+    // the run for a session of the user's, with all their grants. The whole table, since Codex
+    // refuses a server without its command when the user registered none.
+    config["mcp_servers.varys.command"] = mcpCommand;
+    config["mcp_servers.varys.args"] = mcpArgs;
+    config["mcp_servers.varys.env_vars"] = ["VARYS_RUN", userToolsVariable];
+  }
+
   const policy: CodexPolicy = { config };
   const mode = sandbox ?? (user ? undefined : "read-only");
   if (mode !== undefined) policy.sandbox = mode;
@@ -103,10 +120,10 @@ export function codexPolicy(
 /** Builds the `codex exec` arguments, from the grants as `codexPolicy` reads them. */
 export function codexArgs(
   request: AgentRequest,
-  options: Pick<CodexOptions, "cwd" | "model">,
+  options: Pick<CodexOptions, "cwd" | "model" | "varysMcp">,
   files: CodexFiles,
 ): CodexArgs {
-  const read = codexPolicy(request.tools);
+  const read = codexPolicy(request.tools, options.varysMcp);
   if (!read.ok) return read;
   const { policy } = read;
   const mcpConfig = Object.entries(policy.config).flatMap(([key, value]) => [

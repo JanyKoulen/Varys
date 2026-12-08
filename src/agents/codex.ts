@@ -104,10 +104,11 @@ export const codexKind: AgentKind = {
   can: { resume: true, session: true, deliver: true },
   loginAdvice: "Codex needs you to log in again: run `codex login`",
   settings: { key: "codex", schema: codexSettings },
-  create({ cwd, settings, language }) {
+  create({ cwd, cli, settings, language }) {
     const { model } = codexSettings.parse(settings);
     return createCodexAgent({
       cwd,
+      varysMcp: [...cli, "mcp"],
       model,
       language,
     });
