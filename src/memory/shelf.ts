@@ -113,10 +113,12 @@ export interface Shelf {
 export interface ShelfOptions {
   file: string;
   now?: () => number;
-  keepMs?: number;
-  limit?: number;
 }
 
+/** An entry drops off the shelf this long after it last changed. */
+const keepMs = 24 * 3_600_000;
+/** The most entries the shelf keeps, the oldest dropped first. */
+const limit = 300;
 const maxText = 300;
 const writeDelayMs = 1000;
 
@@ -127,8 +129,6 @@ function short(text: string): string {
 
 export function createShelf(options: ShelfOptions): Shelf {
   const now = options.now ?? Date.now;
-  const keepMs = options.keepMs ?? 24 * 3_600_000;
-  const limit = options.limit ?? 300;
   let entries: ShelfEntry[] = [];
   let asked = 0;
   let writing: Promise<void> = Promise.resolve();

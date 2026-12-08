@@ -39,10 +39,11 @@ export interface RecentEvents {
 export interface RecentEventsOptions {
   /** Markdown file rewritten after every change, so agents can read it too. */
   file?: string;
-  limit?: number;
   now?: () => Date;
 }
 
+/** The most entries kept, the oldest dropped first. */
+const limit = 50;
 const maxQuoteLength = 200;
 
 function quote(text: string): string {
@@ -67,16 +68,15 @@ export function describeEvent(event: VarysEvent): string {
         ? `the "${event.routine}" schedule fired`
         : `the "${event.routine}" schedule fired late (it was due at ${clockTime(new Date(event.due))}, while the computer was asleep or Varys wasn't running)`;
     case "custom": {
+      const where = event.deviceId === undefined ? "" : ` on ${event.deviceId}`;
       const sound = event.source === "microphone" ? soundKind(event.name) : undefined;
       if (sound !== undefined) {
-        const where = event.deviceId === undefined ? "" : ` on ${event.deviceId}`;
         const sureness = soundSureness(event.data);
         const sure = sureness === undefined ? "" : `, ${sureness}`;
         return `heard ${sound.words} (${event.name}${where}${sure})`;
       }
       const stopped = event.source === "microphone" ? stoppedSound(event.name) : undefined;
       if (stopped !== undefined) {
-        const where = event.deviceId === undefined ? "" : ` on ${event.deviceId}`;
         const after = soundStoppedAfter(event.data);
         const words = soundKind(stopped)?.words ?? stopped.replaceAll("_", " ");
         return `${words} stopped (${event.name}${where}${after === undefined ? "" : `, ${after}`})`;
@@ -86,15 +86,14 @@ export function describeEvent(event: VarysEvent): string {
           ? (objectEventText(event.name, event.data) ?? personEventText(event.name, event.data))
           : undefined;
       if (seen !== undefined) {
-        const where = event.deviceId === undefined ? "" : ` on ${event.deviceId}`;
         const detail = seen.detail === undefined ? "" : `, ${seen.detail}`;
         return `${seen.text} (${event.name}${where}${detail})`;
       }
       const from = event.source === undefined ? "" : ` from ${event.source}`;
-      const where = event.deviceId === undefined ? "" : ` (on ${event.deviceId})`;
+      const on = event.deviceId === undefined ? "" : ` (on ${event.deviceId})`;
       const data =
         event.data === undefined || event.data.trim() === "" ? "" : `: ${quote(event.data)}`;
-      return `the ${event.name} event came${from}${where}${data}`;
+      return `the ${event.name} event came${from}${on}${data}`;
     }
   }
 }
@@ -110,7 +109,6 @@ function formatLines(entries: readonly RecentEntry[]): string {
 
 /** A short log of what happened and what Varys said, kept in memory and mirrored to a file. */
 export function createRecentEvents(options: RecentEventsOptions = {}): RecentEvents {
-  const limit = options.limit ?? 50;
   const now = options.now ?? (() => new Date());
   const entries: RecentEntry[] = [];
   let writing: Promise<void> = Promise.resolve();

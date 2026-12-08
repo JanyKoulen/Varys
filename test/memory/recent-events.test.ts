@@ -173,16 +173,15 @@ describe("recent events", () => {
     expect(recent.digest()).not.toContain("empty");
   });
 
-  it("keeps only the newest entries", () => {
-    const recent = createRecentEvents({ limit: 3, now: () => morning });
-    for (let minute = 0; minute < 5; minute++) {
+  it("keeps only the newest 50 entries", () => {
+    const recent = createRecentEvents({ now: () => morning });
+    for (let minute = 0; minute < 52; minute++) {
       recent.recordSpoken(`line ${minute}`, new Date(2026, 9, 18, 8, minute));
     }
-    expect(recent.entries().map((entry) => entry.text)).toEqual([
-      'Varys said "line 2"',
-      'Varys said "line 3"',
-      'Varys said "line 4"',
-    ]);
+    const texts = recent.entries().map((entry) => entry.text);
+    expect(texts).toHaveLength(50);
+    expect(texts[0]).toBe('Varys said "line 2"');
+    expect(texts.at(-1)).toBe('Varys said "line 51"');
   });
 
   it("mirrors entries to a Markdown file", async () => {

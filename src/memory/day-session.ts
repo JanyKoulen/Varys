@@ -65,30 +65,28 @@ export function dayChatName(day: string): string {
 
 function isShown(value: unknown): value is SavedDay["shown"] {
   if (value === undefined) return true;
-  if (!isRecord(value)) return false;
-  const record = value;
   return (
-    typeof record.id === "string" &&
-    record.id !== "" &&
-    typeof record.url === "string" &&
-    /^https:\/\//.test(record.url) &&
-    typeof record.name === "string"
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    value.id !== "" &&
+    typeof value.url === "string" &&
+    /^https:\/\//.test(value.url) &&
+    typeof value.name === "string"
   );
 }
 
 function isSavedDay(value: unknown): value is SavedDay {
-  if (!isRecord(value)) return false;
-  const record = value;
   return (
-    typeof record.day === "string" &&
-    typeof record.agent === "string" &&
-    typeof record.sessionId === "string" &&
-    record.sessionId !== "" &&
-    (record.briefTurns === undefined || typeof record.briefTurns === "number") &&
-    (record.profile === undefined || typeof record.profile === "string") &&
-    (record.contextTokens === undefined || typeof record.contextTokens === "number") &&
-    (record.handedOver === undefined || typeof record.handedOver === "boolean") &&
-    isShown(record.shown)
+    isRecord(value) &&
+    typeof value.day === "string" &&
+    typeof value.agent === "string" &&
+    typeof value.sessionId === "string" &&
+    value.sessionId !== "" &&
+    (value.briefTurns === undefined || typeof value.briefTurns === "number") &&
+    (value.profile === undefined || typeof value.profile === "string") &&
+    (value.contextTokens === undefined || typeof value.contextTokens === "number") &&
+    (value.handedOver === undefined || typeof value.handedOver === "boolean") &&
+    isShown(value.shown)
   );
 }
 
