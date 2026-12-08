@@ -1,14 +1,6 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { inspect } from "node:util";
-import { afterEach, describe, expect, it } from "vitest";
-import {
-  loadVoiceConfig,
-  parseVoiceConfig,
-  spokenLanguage,
-  type VoiceConfig,
-} from "../../src/voice/config.js";
+import { describe, expect, it } from "vitest";
+import { parseVoiceConfig, spokenLanguage, type VoiceConfig } from "../../src/voice/config.js";
 import { VoiceConfigError } from "../../src/voice/config-values.js";
 import { settingsOf } from "../../src/voice/provider.js";
 import { openaiSpeechToText } from "../../src/voice/speech-to-text/openai.js";
@@ -225,39 +217,5 @@ describe("voice config", () => {
         { env: {}, modelsDir },
       ),
     ).toThrow("voice.textToSpeech.kokoro.speed must be between 0.5 and 2");
-  });
-});
-
-describe("loadVoiceConfig", () => {
-  let home: string | undefined;
-
-  afterEach(async () => {
-    if (home !== undefined) await rm(home, { recursive: true, force: true });
-    home = undefined;
-  });
-
-  it("uses defaults when config.json does not exist", async () => {
-    home = await mkdtemp(join(tmpdir(), "varys-voice-"));
-    const config = await loadVoiceConfig({ VARYS_HOME: home });
-    expect(config.settings.textToSpeech.provider).toBe("openai");
-    expect(config.modelsDir).toBe(join(home, "models"));
-  });
-
-  it("reads config.json from VARYS_HOME", async () => {
-    home = await mkdtemp(join(tmpdir(), "varys-voice-"));
-    await writeFile(
-      join(home, "config.json"),
-      JSON.stringify({ voice: { textToSpeech: { provider: "kokoro" } } }),
-    );
-    const config = await loadVoiceConfig({ VARYS_HOME: home });
-    expect(config.settings.textToSpeech.provider).toBe("kokoro");
-  });
-
-  it("reports invalid JSON", async () => {
-    home = await mkdtemp(join(tmpdir(), "varys-voice-"));
-    await writeFile(join(home, "config.json"), "{ not json");
-    await expect(loadVoiceConfig({ VARYS_HOME: home })).rejects.toThrow(
-      "config.json is not valid JSON",
-    );
   });
 });

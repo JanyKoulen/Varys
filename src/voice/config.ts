@@ -1,8 +1,5 @@
 import { defined } from "../core/defined.js";
-import { readEditedFile } from "../core/files.js";
-import { jsonMistakeWords } from "../core/json-mistake.js";
-import { varysPaths } from "../core/paths.js";
-import { errorCode, errorMessage, recordOrEmpty } from "../core/unknown.js";
+import { recordOrEmpty } from "../core/unknown.js";
 import {
   optionalChoice,
   optionalLanguage,
@@ -91,30 +88,6 @@ export interface VoiceConfig {
 }
 
 type Env = NodeJS.ProcessEnv;
-
-export async function loadVoiceConfig(env: Env = process.env): Promise<VoiceConfig> {
-  const paths = varysPaths(env);
-  return parseVoiceConfig(await readConfigFile(paths.config), { env, modelsDir: paths.models });
-}
-
-async function readConfigFile(path: string): Promise<unknown> {
-  let text: string;
-  try {
-    text = await readEditedFile(path);
-  } catch (error) {
-    if (isMissingFile(error)) return {};
-    throw error;
-  }
-  try {
-    return JSON.parse(text);
-  } catch (error) {
-    throw new VoiceConfigError(jsonMistakeWords(path, text, errorMessage(error)));
-  }
-}
-
-function isMissingFile(error: unknown): boolean {
-  return errorCode(error) === "ENOENT";
-}
 
 export function parseVoiceConfig(
   raw: unknown,
