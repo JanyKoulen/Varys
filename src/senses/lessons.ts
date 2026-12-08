@@ -153,7 +153,7 @@ function yourFaceIn(faces: readonly SeenFace[]): { embedding: number[] } | { pro
  * The face of someone the user names, in this frame: the one face that isn't the user's. Or
  * why it can't be learned from, said to the user, who is there with them.
  */
-export function personFace(
+function personFace(
   faces: readonly SeenFace[],
   name: string,
   isYou: (embedding: readonly number[]) => boolean,

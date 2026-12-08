@@ -15,10 +15,10 @@ import { DEVICE_PROTOCOL } from "./protocol.js";
 // Homebridge plugins.
 
 /** Names an adapter and its folder can take: "home-assistant", "webhook". */
-export const adapterNamePattern = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const adapterNamePattern = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 /** Keys of a device's entry that are Varys's own, so no setting may take them. */
-export const entryKeys: readonly string[] = ["name", "adapter", "run", "id"];
+const entryKeys: readonly string[] = ["name", "adapter", "run", "id"];
 
 const setting = z
   .object({
@@ -37,7 +37,7 @@ const setting = z
 const command = z.array(z.string().min(1).max(4096)).min(1).max(64);
 
 /** What adapter.json holds. */
-export const adapterManifest = z
+const adapterManifest = z
   .object({
     name: z.string().regex(adapterNamePattern, "use lowercase letters, digits, _ or -"),
     version: z.string().min(1).max(32),

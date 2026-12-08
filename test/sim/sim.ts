@@ -33,7 +33,7 @@ import {
 import { Secret } from "../../src/voice/secret.js";
 import { unheardSpeech } from "../../src/voice/speech.js";
 import type { TurnModel } from "../../src/voice/turn-model.js";
-import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/wake-phrase.js";
+import { withoutWakePhrase } from "../../src/voice/wake-phrase.js";
 import type { VoiceCheck } from "../../src/voice/your-voice.js";
 import { type AgentScript, createSimAgent, type SimVarysTools } from "./agent.js";
 import {
@@ -263,7 +263,7 @@ export async function createSim(options: SimOptions) {
         pause = setTimeout(() => {
           // As speech-to-text does: "Hey Varys" before the words is dropped, and alone it is
           // no answer, so listening goes on.
-          const said = startsWithWakePhrase(words) ? withoutWakePhrase(words) : words;
+          const said = withoutWakePhrase(words);
           words = "";
           if (said !== "") done(said);
         }, answerPauseMs);

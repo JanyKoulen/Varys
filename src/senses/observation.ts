@@ -673,7 +673,7 @@ export interface ScreenWatchInput {
 const maxFronts = 15;
 
 /** The summary and key frames of watching the screen, from what was gathered. */
-export function describeScreenWatch(input: ScreenWatchInput): Observation {
+function describeScreenWatch(input: ScreenWatchInput): Observation {
   const length = input.end - input.start;
   const lines = [
     `Watched the screen for ${offset(length)} (${clockSeconds(input.start)} to ${clockSeconds(input.end)}).`,

@@ -119,7 +119,7 @@ const sendOkNote =
  * where it happened, and the wait's place for what happens nowhere in particular. Only a caller
  * that already has the user's own tools may give one (src/mcp/tools.ts, `varys when`).
  */
-export function actionRoutine(watch: Watch & { action: string }): Routine {
+function actionRoutine(watch: Watch & { action: string }): Routine {
   const asked = `Earlier, ${watch.by} asked Varys to do this once when ${happening(watch)}, and it just did:\n${watch.action}`;
   return {
     name: `when-${watch.event}-${watch.id}`,

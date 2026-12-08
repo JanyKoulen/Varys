@@ -9,7 +9,7 @@ import {
   tapeEnd,
 } from "../../src/recording/tape.js";
 import { closeMinDb } from "../../src/voice/hearing.js";
-import { startsWithWakePhrase, withoutWakePhrase } from "../../src/voice/wake-phrase.js";
+import { withoutWakePhrase } from "../../src/voice/wake-phrase.js";
 import { voiceThreshold } from "../../src/voice/your-voice.js";
 import type { AgentScript } from "./agent.js";
 import { createReplayLive, overlap, type ReplayLive } from "./replay-live.js";
@@ -183,7 +183,7 @@ export function soundsOf(tape: Tape): ReplaySound[] {
       });
       continue;
     }
-    const rest = startsWithWakePhrase(sound.text) ? withoutWakePhrase(sound.text) : sound.text;
+    const rest = withoutWakePhrase(sound.text);
     const end = sound.at + sound.ms;
     const wakeEnd = Math.min(end, Math.max(entry.t, sound.at + minSoundMs));
     sound.ms = wakeEnd - sound.at;

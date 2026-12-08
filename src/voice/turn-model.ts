@@ -41,7 +41,7 @@ export async function loadTurnModel(modelsDir: string): Promise<TurnModel> {
 }
 
 /** Once the user has been quiet this long, the model hears whether they are done. */
-export const turnPauseMs = 200;
+const turnPauseMs = 200;
 /** As sure as this that they finished, they did. */
 const finishedAt = 0.5;
 

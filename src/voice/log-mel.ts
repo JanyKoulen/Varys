@@ -4,8 +4,8 @@
 // mean and unit variance, a periodic Hann window of 400 samples every 160, the power spectrum
 // on Slaney's mel scale, log10, at most 8 below the loudest, then (x + 4) / 4.
 
-export const melSampleRate = 16_000;
-export const melSeconds = 8;
+const melSampleRate = 16_000;
+const melSeconds = 8;
 export const melBands = 80;
 export const melFrames = 800;
 const windowLength = 400;

@@ -84,11 +84,7 @@ function names(refs: readonly string[], device: PoolDevice, all: readonly PoolDe
 }
 
 /** Whether a device is a speaker others use too: a TV, or one the user said is, unless they said it is theirs. */
-export function isShared(
-  device: PoolDevice,
-  owners: SpeakerOwners,
-  all: readonly PoolDevice[],
-): boolean {
+function isShared(device: PoolDevice, owners: SpeakerOwners, all: readonly PoolDevice[]): boolean {
   if (names(owners.personal, device, all)) return false;
   return device.model === "TV" || names(owners.shared, device, all);
 }

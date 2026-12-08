@@ -352,7 +352,7 @@ const perRole = <T extends z.ZodType>(schema: T) =>
  * A device Varys found on the network that it can't use until the user adds it, such as a camera
  * that needs its password.
  */
-export const nearbyDeviceSchema = z.object({
+const nearbyDeviceSchema = z.object({
   id: z.string(),
   kind: z.enum(["camera"]),
   name: z.string(),
@@ -409,14 +409,7 @@ export const screenResponseSchema = z.object({ text: z.string() });
 export const typedRequestSchema = z.object({ text: z.string().min(1).max(4000) });
 export const typedResponseSchema = z.object({ answer: z.string() });
 /** What the voice is doing in the place the view shows. */
-export const voiceStateSchema = z.enum([
-  "no mic",
-  "ready",
-  "listening",
-  "working",
-  "asking",
-  "speaking",
-]);
+const voiceStateSchema = z.enum(["no mic", "ready", "listening", "working", "asking", "speaking"]);
 const viewSessionSchema = z.object({
   /** Varys's id for the session. */
   id: z.string(),

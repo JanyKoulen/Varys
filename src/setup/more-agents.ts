@@ -42,7 +42,7 @@ export function moreAgentFiles(home: string): MoreAgentFiles {
 }
 
 /** Whether the agent is installed for this user: it keeps its settings in this folder. */
-export const moreAgentFolders = {
+const moreAgentFolders = {
   "gemini-cli": ".gemini",
   cursor: ".cursor",
   opencode: join(".config", "opencode"),

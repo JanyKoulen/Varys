@@ -30,7 +30,7 @@ import { createRetries } from "./retries.js";
 // keeps it running, starting it again when it stops, less often the longer it keeps stopping.
 
 /** One entry of `adapters` in config.json: its name, its adapter, and that adapter's settings. */
-export const adapterDeviceEntry = z
+const adapterDeviceEntry = z
   .object({
     name: deviceName,
     /** The adapter's name, in ~/.varys/adapters or among those Varys ships, or its folder. */
