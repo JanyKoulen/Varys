@@ -15,12 +15,6 @@ export interface RunQueueOptions {
   now?: () => Date;
 }
 
-export interface QueuedAgent extends Agent {
-  pending(): number;
-  /** Runs Varys started by itself in the last hour. */
-  unaskedRunsThisHour(): number;
-}
-
 interface Waiting {
   request: AgentRequest;
   signal: AbortSignal | undefined;
@@ -35,7 +29,7 @@ const hourMs = 60 * 60 * 1000;
  * for waits ahead of runs Varys starts by itself, such as a routine, and is the last to be dropped
  * when too many wait, the way an operating system lets what someone is waiting on go first.
  */
-export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): QueuedAgent {
+export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Agent {
   const maxPending = options.maxPending ?? 3;
   const maxUnasked = options.maxUnaskedRunsPerHour ?? 60;
   const now = options.now ?? (() => new Date());
@@ -44,19 +38,15 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
   /** When each unasked run of the last hour started. */
   let unasked: number[] = [];
 
-  function countUnasked(): number {
-    const since = now().getTime() - hourMs;
-    unasked = unasked.filter((at) => at > since);
-    return unasked.length;
-  }
-
   /**
    * Whether a run may start, counting it if so. The user's own requests always may; runs Varys
    * starts by itself stop once too many started within the hour.
    */
   function mayStart(asked: boolean | undefined): boolean {
     if (asked === true) return true;
-    if (countUnasked() >= maxUnasked) return false;
+    const since = now().getTime() - hourMs;
+    unasked = unasked.filter((at) => at > since);
+    if (unasked.length >= maxUnasked) return false;
     unasked.push(now().getTime());
     return true;
   }
@@ -149,9 +139,6 @@ export function createRunQueue(agent: Agent, options: RunQueueOptions = {}): Que
             };
           },
         }),
-    pending: () => waiting.length,
-    unaskedRunsThisHour: countUnasked,
-
     run(request, signal) {
       // Its abort has already fired, so it would never leave the queue, yet could push out a
       // run that is really waiting.

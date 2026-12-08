@@ -47,7 +47,6 @@ describe("run queue", () => {
     const queue = createRunQueue(controlled.agent);
 
     const replies = [queue.run(request("a")), queue.run(request("b")), queue.run(request("c"))];
-    expect(queue.pending()).toBe(2);
     for (let i = 0; i < 3; i++) {
       await controlled.finishNext();
     }
@@ -148,7 +147,6 @@ describe("run queue", () => {
     controller.abort();
 
     expect(await cancelled).toMatchObject({ ok: false, error: "cancelled" });
-    expect(queue.pending()).toBe(0);
     await controlled.finishNext();
     expect(await active).toMatchObject({ spoken: "active" });
   });
@@ -161,7 +159,6 @@ describe("run queue", () => {
     const waiting = queue.run(request("waiting"));
     const cancelled = queue.run(request("cancelled"), AbortSignal.abort());
 
-    expect(queue.pending()).toBe(1);
     await controlled.finishNext();
     await controlled.finishNext();
     expect(await cancelled).toMatchObject({ ok: false, error: "cancelled" });
@@ -182,7 +179,8 @@ describe("run queue", () => {
     for (const id of ["1", "2", "3"]) {
       expect(await queue.run({ ...request(id), asked: true })).toMatchObject({ ok: true });
     }
-    expect(queue.unaskedRunsThisHour()).toBe(0);
+    // None of them counted against the hour's runs Varys starts by itself.
+    expect((await queue.run(request("4"))).ok).toBe(true);
   });
 
   it("stops runs nobody asked for after too many in an hour, and lets them go again later", async () => {
@@ -202,11 +200,9 @@ describe("run queue", () => {
     expect(await queue.run(request("3"))).toMatchObject({ ok: false, error: "run_limit" });
     // What the user asks for still runs.
     expect(await queue.run({ ...request("4"), asked: true })).toMatchObject({ ok: true });
-    expect(queue.unaskedRunsThisHour()).toBe(2);
 
     // An hour after the first, there is room for one again.
     now = new Date(2026, 9, 18, 10, 1);
-    expect(queue.unaskedRunsThisHour()).toBe(1);
     expect((await queue.run(request("5"))).ok).toBe(true);
     expect(await queue.run(request("6"))).toMatchObject({ ok: false, error: "run_limit" });
   });
