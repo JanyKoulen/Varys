@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { defined } from "../../src/core/defined.js";
 import {
   keepCastSpeaker,
+  loadConfig,
   parseAppConfig,
   readConfigFile,
   saveDefaultAgent,
@@ -53,7 +54,6 @@ describe("places in config.json", () => {
   it.each([
     ["no places", { places: {} }],
     ["a bad name", { places: { "My Garage": {} } }],
-    ["an unknown role", { places: { home: { nose: "phone" } } }],
   ])("rejects %s", (_label, raw) => {
     expect(() => parseAppConfig(raw)).toThrow(ConfigError);
   });
@@ -441,7 +441,6 @@ describe("Cast speakers in config.json", () => {
       [{ name: "Den", address: "den.local; rm -rf" }],
       [{ name: "" }],
       [{ name: "Den" }, { name: "den" }],
-      [{ name: "Den", url: "http://x" }],
     ]) {
       expect(() => parseAppConfig({ castSpeakers })).toThrow(ConfigError);
     }
@@ -470,6 +469,32 @@ describe("reading config.json", () => {
     const path = join(folder, "config.json");
     await writeFile(path, '﻿{"agent":{"default":"codex"}}\n');
     expect(await readConfigFile(path)).toEqual({ agent: { default: "codex" } });
+  });
+
+  it("starts with a setting it doesn't know left out and named, e.g. one an upgrade dropped", async () => {
+    const path = join(folder, "config.json");
+    await writeFile(
+      path,
+      JSON.stringify({
+        conversation: { quietSeconds: 60, quietSecond: 30 },
+        places: { home: { devices: "all", nose: "phone" } },
+        castSpeakers: [{ name: "Speaker X", url: "http://example.invalid" }],
+        computerAudio: { microphone: "mic", mic: "x" },
+        agent: { maxRuns: 5 },
+      }),
+    );
+    const loaded = await loadConfig(path);
+    expect(loaded.mistake).toBeUndefined();
+    expect(loaded.config.conversation.quietSeconds).toBe(60);
+    expect(loaded.config.castSpeakers).toEqual([{ name: "Speaker X" }]);
+    expect(loaded.config.computerAudio).toEqual({ microphone: "mic" });
+    expect(loaded.ignored.sort()).toEqual([
+      "agent.maxRuns",
+      "castSpeakers.0.url",
+      "computerAudio.mic",
+      "conversation.quietSecond",
+      "places.home.nose",
+    ]);
   });
 
   it.each([

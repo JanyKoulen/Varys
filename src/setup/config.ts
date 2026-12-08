@@ -7,6 +7,7 @@ import type { AgentSettings } from "../agents/kind.js";
 import { builtInAgents } from "../agents/kinds.js";
 import { readEditedFile, writePrivateFile } from "../core/files.js";
 import { jsonMistakeWords } from "../core/json-mistake.js";
+import { parseKnownSettings } from "../core/known-settings.js";
 import { soundEventNames } from "../core/sounds.js";
 import { errorCode, errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
 import type { ComputerAudioSettings } from "../sensors/audio-backend.js";
@@ -242,9 +243,16 @@ const addedDevicesSchema = z
     }
   });
 
-export function parseAppConfig(raw: unknown): AppConfig {
-  const result = fileSchema.safeParse(raw ?? {});
-  const added = addedDevicesSchema.safeParse(recordOrEmpty(raw));
+/**
+ * config.json's settings for Varys as a whole. A setting it doesn't know is left out and named
+ * to `ignore`, rather than refused: an upgrade that drops a setting mustn't stop Varys.
+ */
+export function parseAppConfig(raw: unknown, ignore?: (setting: string) => void): AppConfig {
+  const file = parseKnownSettings(fileSchema, raw ?? {});
+  const devices = parseKnownSettings(addedDevicesSchema, recordOrEmpty(raw));
+  for (const setting of new Set([...file.ignored, ...devices.ignored])) ignore?.(setting);
+  const result = file.result;
+  const added = devices.result;
   const issues = [...(result.error?.issues ?? []), ...(added.error?.issues ?? [])];
   if (!result.success || !added.success) {
     throw new ConfigError(`config.json has problems:\n${z.prettifyError(new z.ZodError(issues))}`);
@@ -719,6 +727,8 @@ export interface LoadedConfig {
   config: AppConfig;
   /** What is wrong with config.json, when Varys runs on the last copy that worked instead. */
   mistake?: string;
+  /** Settings it doesn't know and leaves out, e.g. `conversation.quietSecond`. */
+  ignored: string[];
 }
 
 /**
@@ -732,21 +742,23 @@ export async function loadConfig(path: string): Promise<LoadedConfig> {
   const keep = lastGoodConfigPath(path);
   try {
     const raw = await readConfigFile(path);
-    const config = parseAppConfig(raw);
+    const ignored: string[] = [];
+    const config = parseAppConfig(raw, (setting) => ignored.push(setting));
     const text = `${JSON.stringify(raw, null, 2)}\n`;
     const kept = await readFile(keep, "utf8").catch(() => undefined);
     if (kept !== text) await writePrivateFile(keep, text).catch(() => {});
-    return { raw, config };
+    return { raw, config, ignored };
   } catch (error) {
     if (!(error instanceof ConfigError)) throw error;
     const raw = await readConfigFile(keep).catch(() => undefined);
     if (raw === undefined || Object.keys(raw).length === 0) throw error;
+    const ignored: string[] = [];
     let config: AppConfig;
     try {
-      config = parseAppConfig(raw);
+      config = parseAppConfig(raw, (setting) => ignored.push(setting));
     } catch {
       throw error;
     }
-    return { raw, config, mistake: error.message };
+    return { raw, config, mistake: error.message, ignored };
   }
 }

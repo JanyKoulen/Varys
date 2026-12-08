@@ -74,7 +74,6 @@ describe("config", () => {
       parseAppConfig({ computerAudio: { microphone: "alsa_input.usb", noEcho: true } })
         .computerAudio,
     ).toEqual({ microphone: "alsa_input.usb", noEcho: true });
-    expect(() => parseAppConfig({ computerAudio: { mic: "x" } })).toThrow(/config.json/);
   });
 
   it("listens for every sound by default and refuses one it doesn't know", () => {
@@ -85,9 +84,8 @@ describe("config", () => {
     expect(() => parseAppConfig({ sounds: { listen: ["doorbel"] } })).toThrow(/must be one of/);
   });
 
-  it("rejects unknown agent settings", () => {
+  it("rejects an unknown agent", () => {
     expect(() => parseAppConfig({ agent: { default: "hermes" } })).toThrow("config.json");
-    expect(() => parseAppConfig({ agent: { maxRuns: 5 } })).toThrow();
   });
 });
 

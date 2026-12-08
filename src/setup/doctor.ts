@@ -238,12 +238,25 @@ interface Settings {
 
 async function checkConfig(
   path: string,
-  { pass, problem }: Report,
+  { pass, problem, note }: Report,
   voice: Parameters<typeof parseVoiceConfig>[1],
 ): Promise<Settings> {
   try {
     const config = await readConfigFile(path);
-    const agents = parseAppConfig(config).agent;
+    const ignored: string[] = [];
+    const agents = parseAppConfig(config, (setting) => ignored.push(setting)).agent;
+    try {
+      parseVisionConfig(recordOrEmpty(config).vision ?? {}, (setting) =>
+        ignored.push(`vision.${setting}`),
+      );
+    } catch {
+      // `varys start` reads the vision settings on their own and says what is wrong there.
+    }
+    for (const setting of ignored) {
+      note(
+        `config.json has a setting Varys doesn't know, so it leaves it out: ${setting}. Check its spelling, or remove it.`,
+      );
+    }
     // `varys start` reads the voice settings on their own and turns only the voice off.
     try {
       parseVoiceConfig(config, voice);

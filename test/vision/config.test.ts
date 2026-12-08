@@ -32,16 +32,23 @@ describe("parseVisionConfig", () => {
     });
   });
 
-  it("rejects unknown providers, bad values and typos", () => {
+  it("leaves out a setting it doesn't know, and names it", () => {
+    const ignored: string[] = [];
+    const config = parseVisionConfig(
+      { detector: { provider: "rf-detr-nano", treshold: 0.4 } },
+      (setting) => ignored.push(setting),
+    );
+    expect(config.detector).toMatchObject({ provider: "rf-detr-nano", threshold: 0.5 });
+    expect(ignored).toEqual(["detector.treshold"]);
+  });
+
+  it("rejects unknown providers and bad values", () => {
     expect(() => parseVisionConfig({ detector: { provider: "yolo" } })).toThrow(
       /config.json.s "vision" has problems/,
     );
     expect(() =>
       parseVisionConfig({ detector: { provider: "rf-detr-nano", threshold: 2 } }),
     ).toThrow(/threshold/);
-    expect(() =>
-      parseVisionConfig({ detector: { provider: "rf-detr-nano", treshold: 0.4 } }),
-    ).toThrow(/treshold/);
     expect(() => parseVisionConfig({ presence: { enterFrames: 0 } })).toThrow(/enterFrames/);
     expect(() => parseVisionConfig({ presence: { framesPerSecond: 60 } })).toThrow(
       /framesPerSecond/,

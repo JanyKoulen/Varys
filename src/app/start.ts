@@ -182,12 +182,16 @@ async function runVarys(
   );
 
   // A mistake in config.json doesn't stop Varys: it runs on the last copy that worked.
-  const { raw, config, mistake } = await loadConfig(paths.config);
+  const { raw, config, mistake, ignored } = await loadConfig(paths.config);
   if (mistake !== undefined) {
     warn(
       `config.json has a mistake, so Varys runs on the last settings that worked until it's fixed: ${mistake.split("\n").slice(0, 3).join(" ")}`,
     );
   }
+  /** A setting this Varys doesn't know, e.g. one a later version dropped, is left out. */
+  const ignoreSetting = (setting: string) =>
+    warn(`config.json has a setting Varys doesn't know, so it leaves it out: ${setting}`);
+  for (const setting of ignored) ignoreSetting(setting);
   await ensureAgentWorkspace(paths);
   for (const place of Object.keys(config.places)) {
     await mkdir(placeTasksFolder(paths, place), { recursive: true, mode: 0o700 });
@@ -282,7 +286,11 @@ async function runVarys(
   /** When Varys last heard the user and stayed quiet, and why, for the terminal view. */
   let stayedQuiet: { at: number; why: string } | undefined;
 
-  const vision = asConfigError(() => parseVisionConfig((raw as { vision?: unknown }).vision ?? {}));
+  const vision = asConfigError(() =>
+    parseVisionConfig((raw as { vision?: unknown }).vision ?? {}, (setting) =>
+      ignoreSetting(`vision.${setting}`),
+    ),
+  );
   /** Lessons that learn the user's voice and face on purpose; made once the app is. */
   let lessons: Lessons | undefined;
   // The person detector loads in a thread of its own, so sounds and the voice load here meanwhile.

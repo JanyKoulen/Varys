@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { parseKnownSettings } from "../core/known-settings.js";
 
 // The `vision` section of ~/.varys/config.json. Each provider is one variant of a union, with
 // its own options.
@@ -74,8 +75,13 @@ export type PresenceConfig = z.infer<typeof presenceConfigSchema>;
 export type LookConfig = z.infer<typeof lookConfigSchema>;
 export type VisionConfig = z.infer<typeof visionConfigSchema>;
 
-export function parseVisionConfig(raw: unknown = {}): VisionConfig {
-  const result = visionConfigSchema.safeParse(raw);
+/** config.json's "vision" section; a setting it doesn't know is left out and named to `ignore`. */
+export function parseVisionConfig(
+  raw: unknown = {},
+  ignore?: (setting: string) => void,
+): VisionConfig {
+  const { result, ignored } = parseKnownSettings(visionConfigSchema, raw);
+  for (const setting of ignored) ignore?.(setting);
   if (!result.success) {
     throw new Error(`config.json's "vision" has problems:\n${z.prettifyError(result.error)}`);
   }
