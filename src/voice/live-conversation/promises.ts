@@ -20,9 +20,13 @@ export function promisesWork(reply: string): boolean {
   return said.split(/(?<=[.!?])\s+/).some((sentence) => promise.test(sentence));
 }
 
-/** "Mhm.", "Yeah.", "I see.": the live voice listening while the user thinks, not an answer. */
+/**
+ * "Mhm.", "Yeah.", "I see.": the live voice listening while the user thinks, not an answer. Each
+ * word is followed by a pause or the end, and can be read only one way: otherwise a long "Hmmmm"
+ * or many "Mm-"s followed by more words took exponential time to turn down, and froze Varys.
+ */
 const listening =
-  /^(?:(?:m+h?m+|mm+|hm+|uh[- ]?h?uh|uh-?h+|aha|ah|oh|yeah|yep|yes|right|i see|okay|ok|sure|go on|got it)[\s.,!?…-]*)+$/i;
+  /^(?:(?:m+(?:hm+|m)|hm+|uh[- ]?h?uh|uh-?h+|aha|ah|oh|yeah|yep|yes|right|i see|okay|ok|sure|go on|got it)(?:[\s.,!?…-]+|$))+$/i;
 
 /** The live voice only showed it was listening: "Mhm.", "Yes?", "I see." */
 export function onlyListens(reply: string): boolean {

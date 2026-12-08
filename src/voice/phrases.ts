@@ -84,8 +84,10 @@ const acknowledgements = [
 /** Asking nicely, before the request itself: "please", "could you". */
 export const politeAsks = ["please", "can you", "could you", "would you", "will you"];
 
-const fillerOnly = new RegExp(String.raw`^(?:${oneOf(fillers)}\W*)+$`, "i");
-const acknowledgementOnly = new RegExp(String.raw`^(?:${oneOf(acknowledgements)}\W*)+$`, "i");
+// Each word is followed by a pause or the end: with none needed, a long "Hmmmm" followed by
+// more words took exponential time to turn down, and froze Varys.
+const fillerOnly = new RegExp(String.raw`^(?:${oneOf(fillers)}(?:\W+|$))+$`, "i");
+const acknowledgementOnly = new RegExp(String.raw`^(?:${oneOf(acknowledgements)}(?:\W+|$))+$`, "i");
 /** What comes before a request: "Okay Varys, can you…". */
 const requestLead = new RegExp(leading([...leadIns, ...politeAsks, ...nameSpellings]), "i");
 

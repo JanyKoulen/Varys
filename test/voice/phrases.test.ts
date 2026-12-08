@@ -179,6 +179,16 @@ describe("the small words", () => {
     expect(saysOnlyFillers(words)).toBe(false);
   });
 
+  it("turns down a long hum followed by words at once", () => {
+    // Each "m" could start a new word, and with no pause needed between words this took
+    // exponential time: seconds here, and minutes a few letters on.
+    const said = `H${"m".repeat(40)}, what time is it?`;
+    const started = performance.now();
+    expect(saysOnlyFillers(said)).toBe(false);
+    expect(acknowledges(said)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it.each([
     ["Okay Varys, can you play some jazz", "play some jazz"],
     ["So, um, could you check the build?", "check the build?"],
