@@ -832,6 +832,16 @@ describe("switchboard", () => {
     expect(await switchboard.direct("what's the weather?")).toBeUndefined();
   });
 
+  it("stops talking to a session that closed, so what the user says next reaches Varys", async () => {
+    let open = true;
+    const { switchboard } = setup(() => (open ? { sent: true } : { sent: false, reason: "gone" }));
+    await switchboard.tell("hi", "tester", true);
+    open = false;
+    expect(await switchboard.direct("are you done?")).toBe("tester in web isn't open any more.");
+    expect(switchboard.focus()).toBeUndefined();
+    expect(await switchboard.direct("what's the weather?")).toBeUndefined();
+  });
+
   it("answers `varys tell` in a sentence", async () => {
     const { switchboard } = setup();
     expect(await switchboard.tell("run the suite", "tester")).toBe(

@@ -646,6 +646,8 @@ export function createSwitchboard(parts: SwitchboardParts): Switchboard {
         return "Okay, back with you.";
       }
       const passed = await sendTo(agent, sentence(words.trim()));
+      // It closed: what the user says next is for Varys again.
+      if (passed.result === "gone" && focused === agent.id) focused = undefined;
       // Talking to one session: its answer is the reply.
       return passed.result === "sent" ? "" : spokenPassed(passed);
     },
