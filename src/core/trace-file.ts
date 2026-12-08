@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, mkdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { removeFilesBefore } from "./files.js";
@@ -20,6 +20,8 @@ export interface TraceFileOptions {
   dir: string;
   now?: () => Date;
   keepDays?: number;
+  /** The most a day's file grows to; past it, one last line says the trace was cut. */
+  maxBytes?: number;
   /**
    * Told once when the file can't be written, e.g. on a full disk. Tracing tries again a minute
    * later, and is told again only once it worked in between.
@@ -31,6 +33,8 @@ const prefix = "varys-";
 const suffix = ".log";
 /** How long tracing waits after a failed write before it tries again. */
 const retryMs = 60_000;
+/** A day's file stops here, so a chatty source can't fill the disk. */
+const defaultMaxBytes = 50 * 1024 * 1024;
 /** What `varys start` logs when a live conversation opens; a conversation's trace starts here. */
 const conversationStartMarker = "heard Hey Varys on ";
 
@@ -43,10 +47,23 @@ export function traceFilePath(dir: string, date: Date): string {
   return join(dir, `${prefix}${day(date)}${suffix}`);
 }
 
+/** The size of the file at `path`, or 0 when there is none yet. */
+function sizeOf(path: string): number {
+  try {
+    return statSync(path).size;
+  } catch {
+    return 0;
+  }
+}
+
 export function createTraceFile(options: TraceFileOptions): TraceFile {
   const now = options.now ?? (() => new Date());
   const keepDays = options.keepDays ?? 7;
+  const maxBytes = options.maxBytes ?? defaultMaxBytes;
   let today = "";
+  /** How big today's file is, and whether it was cut. */
+  let size = 0;
+  let cut = false;
   /** When writing last failed, while it hasn't worked since. */
   let failedAt: number | undefined;
 
@@ -70,17 +87,27 @@ export function createTraceFile(options: TraceFileOptions): TraceFile {
           mkdirSync(options.dir, { recursive: true, mode: 0o700 });
           today = day(date);
           prune(date);
+          size = sizeOf(traceFilePath(options.dir, date));
+          cut = size >= maxBytes;
+        }
+        if (cut) return;
+        let line = `${text}\n`;
+        if (size + Buffer.byteLength(line) > maxBytes) {
+          line = "(today's trace was cut here, at its size limit; it goes on tomorrow)\n";
+          cut = true;
         }
         const append = () =>
-          appendFileSync(traceFilePath(options.dir, date), `${text}\n`, { mode: 0o600 });
+          appendFileSync(traceFilePath(options.dir, date), line, { mode: 0o600 });
         try {
           append();
         } catch (error) {
           // The folder went away, e.g. the user cleared the logs to make room.
           if (errorCode(error) !== "ENOENT") throw error;
           mkdirSync(options.dir, { recursive: true, mode: 0o700 });
+          size = 0;
           append();
         }
+        size += Buffer.byteLength(line);
         failedAt = undefined;
       } catch (error) {
         today = "";

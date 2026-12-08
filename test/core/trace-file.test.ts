@@ -32,6 +32,25 @@ describe("trace file", () => {
     expect((await readdir(dir)).sort()).toEqual(["varys-2026-10-23.log", "varys-2026-10-29.log"]);
   });
 
+  it("stops a day's file at its size limit, says so once, and goes on the next day", async () => {
+    let now = new Date(2026, 9, 22, 9, 0);
+    const cutLine = "(today's trace was cut here, at its size limit; it goes on tomorrow)\n";
+    const trace = createTraceFile({ dir, now: () => now, maxBytes: 20 });
+    trace.write("0123456789");
+    trace.write("one line too many");
+    trace.write("and more");
+    expect(await readFile(trace.path, "utf8")).toBe(`0123456789\n${cutLine}`);
+
+    // A restart the same day finds the file full.
+    const again = createTraceFile({ dir, now: () => now, maxBytes: 20 });
+    again.write("after a restart");
+    expect(await readFile(trace.path, "utf8")).toBe(`0123456789\n${cutLine}`);
+
+    now = new Date(2026, 9, 23, 9, 0);
+    trace.write("next day");
+    expect(await readFile(trace.path, "utf8")).toBe("next day\n");
+  });
+
   it("makes the folder again when the user cleared the logs", async () => {
     const trace = createTraceFile({ dir });
     trace.write("before");
