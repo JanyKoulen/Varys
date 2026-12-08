@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ACTIVITY_LIMIT, createActivityLog } from "../../src/server/activity.js";
 import { messageQueue, ofType, openSocket, startTestServer, type TestServer } from "./helpers.js";
 
@@ -175,16 +175,21 @@ describe("console picture of what Varys sees", () => {
       const messages = messageQueue(socket);
       await messages.next(ofType("usage"));
       expect(taken).toBe(0);
+      // The picture is taken again each second on a fake clock, so the seconds pass at once.
+      vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
       socket.send(JSON.stringify({ type: "eye", on: true }));
       type Eye = { eye?: { camera: string } };
+      expect((await messages.next<Eye>(ofType("eye"))).eye?.camera).toBe("iPhone");
+      vi.advanceTimersByTime(1000);
       expect((await messages.next<Eye>(ofType("eye"))).eye?.camera).toBe("iPhone");
       socket.send(JSON.stringify({ type: "eye", on: false }));
       await new Promise((resolve) => setTimeout(resolve, 100));
       const after = taken;
-      await new Promise((resolve) => setTimeout(resolve, 1200));
+      vi.advanceTimersByTime(5000);
       expect(taken).toBe(after);
       socket.close();
     } finally {
+      vi.useRealTimers();
       await t.cleanup();
     }
   });

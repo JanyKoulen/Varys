@@ -491,6 +491,8 @@ describe("control endpoint", () => {
       queued = Math.max(queued, this.writableLength);
       return ok;
     });
+    // The view is checked for a change on a fake clock, so twenty checks take no time.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
     try {
       // A `varys` view suspended with Ctrl+Z: connected, reading nothing.
       const { token } = JSON.parse(await readFile(controlFilePath({ home }), "utf8"));
@@ -500,14 +502,22 @@ describe("control endpoint", () => {
       viewer.write(
         `POST /view HTTP/1.1\r\nHost: 127.0.0.1:${server.port}\r\nAuthorization: Bearer ${token}\r\nContent-Length: 2\r\n\r\n{}`,
       );
-      await new Promise((resolve) => setTimeout(resolve, 2000));
+      await vi.waitFor(() => expect(tick).toBeGreaterThan(0));
+      const first = tick;
+      for (let check = 0; check < 20; check++) {
+        vi.advanceTimersByTime(100);
+        // A turn of the event loop, for the socket to take what it will.
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      expect(tick - first).toBe(20);
       viewer.destroy();
       // At most the state it was sending when the viewer stopped reading, not one per change.
       expect(queued).toBeLessThan(3_000_000);
     } finally {
+      vi.useRealTimers();
       spy.mockRestore();
     }
-  }, 10_000);
+  });
 
   it("ends a view it can't draw, and keeps serving", async () => {
     viewState = {

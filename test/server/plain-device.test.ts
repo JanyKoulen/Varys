@@ -56,15 +56,15 @@ describe("a device that streams plain audio", () => {
 
   it("is sent Varys's speech at its own rate, as it plays", async () => {
     async function* speech() {
-      yield { sampleRate: 24_000, channels: 1, samples: new Int16Array(12_000).fill(2000) };
+      yield { sampleRate: 24_000, channels: 1, samples: new Int16Array(4800).fill(2000) };
     }
     const started = Date.now();
     await t.server.speakers.play("home", speech());
-    // Half a second of speech at 16 kHz, after a lead of silence, in about real time.
-    expect(Date.now() - started).toBeGreaterThanOrEqual(500);
+    // A fifth of a second of speech at 16 kHz, after a lead of silence, in about real time.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(200);
     await expect
       .poll(() => played.filter((sample) => sample === 2000).length)
-      .toBeGreaterThan(7500);
+      .toBeGreaterThan(3000);
     const first = played.findIndex((sample) => sample !== 0);
     expect(first).toBeGreaterThanOrEqual(1900);
   });

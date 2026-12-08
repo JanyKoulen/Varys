@@ -78,8 +78,8 @@ describe("sensor streaming", () => {
   it("passes what the phone's microphone hears to listeners, at 16 kHz", async () => {
     const heard: number[] = [];
     const stop = t.server.microphones.onAudio(deviceId, (samples) => heard.push(...samples));
-    await call.say(sine(440, 400, 48_000));
-    await expect.poll(() => heard.length, { timeout: 2000 }).toBeGreaterThanOrEqual(4800);
+    await call.say(sine(440, 200, 48_000));
+    await expect.poll(() => heard.length, { timeout: 2000 }).toBeGreaterThanOrEqual(2400);
     stop();
     expect(peak(heard)).toBeGreaterThan(5000);
   });
@@ -89,9 +89,9 @@ describe("sensor streaming", () => {
     const started = Date.now();
     await t.server.speakers.play(
       deviceId,
-      audioStreamOf([{ sampleRate: 24_000, channels: 1, samples: sine(440, 500, 24_000) }]),
+      audioStreamOf([{ sampleRate: 24_000, channels: 1, samples: sine(440, 200, 24_000) }]),
     );
-    expect(Date.now() - started).toBeGreaterThanOrEqual(500);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(200);
     await expect
       .poll(() => peak(call.heard.slice(before)), { timeout: 2000 })
       .toBeGreaterThan(5000);
