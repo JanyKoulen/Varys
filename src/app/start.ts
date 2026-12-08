@@ -32,7 +32,6 @@ import { createObserver, type Observer } from "../senses/observation.js";
 import { createSightJudge } from "../senses/sight-judge.js";
 import { startComputerAudio } from "../sensors/computer-audio.js";
 import { startMacAudio } from "../sensors/mac-audio.js";
-import { thisComputerDevices } from "../sensors/this-computer.js";
 import { localName } from "../server/network.js";
 import { startServer } from "../server/start.js";
 import {
@@ -433,14 +432,6 @@ async function runVarys(
     warn,
   });
 
-  // The console on this computer streams as its own device, which is never in the paired list.
-  const physicalDevices = (): Device[] => [
-    ...thisComputerDevices((id) => server.sensorStatus(id) !== undefined),
-    ...server.devices.list().map(({ id, name }) => ({ id, name })),
-    ...server.addedDevices().map(({ id, name }) => ({ id, name })),
-    ...server.castSpeakers(),
-    ...server.dlnaSpeakers(),
-  ];
   // Listeners follow places: each hears its microphone, looks through its camera and speaks
   // through its speaker, whichever devices those are right now.
   const listPlaces = async (): Promise<Device[]> =>
@@ -721,7 +712,7 @@ async function runVarys(
           signal,
         ),
       sensors: async () =>
-        physicalDevices().map(({ id, name }) => {
+        server.physicalDevices().map(({ id, name }) => {
           const status = server.sensorStatus(id);
           return {
             name,

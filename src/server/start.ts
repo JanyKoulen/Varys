@@ -182,6 +182,8 @@ export interface RunningServer {
   addedDevices(): readonly AddedDevice[];
   /** Follows a change to the devices config.json adds, without a restart. */
   setAddedDevices(added: AddedDevices): void;
+  /** Every device Varys can use: this computer, paired ones, added ones and speakers found. */
+  physicalDevices(): PoolDevice[];
   /** The Cast speakers in config.json, found or not, then the others found on the network. */
   castSpeakers(): PoolDevice[];
   /** The speakers and TVs found on the network that play over DLNA and aren't Cast devices. */
@@ -425,18 +427,19 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
         model,
       }),
     );
+  // The console on this computer streams as its own device, which is never in the paired list.
+  // The computer is one speaker and one microphone: the ones its sound settings use, so
+  // headphones, AirPods or a Bluetooth speaker are the computer's to pick, not Varys's.
+  const physicalDevices = (): PoolDevice[] => [
+    ...thisComputerDevices((id) => localAudio.has(id)),
+    ...devices.list().map(({ id, name }) => ({ id, name })),
+    ...addedList.map(({ id, name }) => ({ id, name })),
+    ...castSpeakerList(),
+    ...dlnaSpeakerList(),
+  ];
   const places = createPlaces({
     places: options.places ?? {},
-    // The console on this computer streams as its own device, which is never in the paired list.
-    // The computer is one speaker and one microphone: the ones its sound settings use, so
-    // headphones, AirPods or a Bluetooth speaker are the computer's to pick, not Varys's.
-    devices: () => [
-      ...thisComputerDevices((id) => localAudio.has(id)),
-      ...devices.list().map(({ id, name }) => ({ id, name })),
-      ...addedList.map(({ id, name }) => ({ id, name })),
-      ...castSpeakerList(),
-      ...dlnaSpeakerList(),
-    ],
+    devices: physicalDevices,
     // Casting a line stops what plays there, so Varys speaks elsewhere while it can.
     busy: (deviceId) => busySpeakers.has(deviceId),
     // A speaker only found on the network, not in config.json, speaks only once it is picked.
@@ -638,6 +641,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       addedEntries = next;
       places.refresh();
     },
+    physicalDevices,
     castSpeakers: castSpeakerList,
     dlnaSpeakers: dlnaSpeakerList,
     nearby: () => search.nearby(),
