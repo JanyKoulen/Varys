@@ -2,6 +2,7 @@ import {
   lstat,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
   rm,
@@ -11,7 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   exists,
   removeFilesBefore,
@@ -56,6 +57,31 @@ describe("writePrivateFile", () => {
     expect(await readFile(real, "utf8")).toBe("new\n");
     expect((await stat(real)).mode & 0o777).toBe(0o600);
     expect(await readdir(join(folder, "dotfiles"))).toEqual(["settings.json"]);
+  });
+
+  it("puts the new contents on the disk before the file is replaced", async () => {
+    const file = join(folder, "state.json");
+    await writeFile(file, "old");
+    const probe = await open(join(folder, "probe"), "w");
+    await probe.close();
+    await rm(join(folder, "probe"));
+    const handles = Object.getPrototypeOf(probe) as { sync(): Promise<void> };
+    const flush = handles.sync;
+    /** What the file held when the new contents were put on the disk. */
+    const before: string[] = [];
+    const sync = vi.spyOn(handles, "sync").mockImplementation(async function (this: unknown) {
+      before.push(await readFile(file, "utf8"));
+      return flush.call(this);
+    });
+    try {
+      await writePrivateFile(file, "new\n");
+      expect(before).toEqual(["old"]);
+      expect(await readdir(folder)).toEqual(["state.json"]);
+      expect(await readFile(file, "utf8")).toBe("new\n");
+      if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
+    } finally {
+      sync.mockRestore();
+    }
   });
 
   it("gives up without leaving a temporary file when it can't write", async () => {

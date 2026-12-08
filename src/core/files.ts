@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { access, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { access, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 
 // Varys's own files hold the user's settings, keys, voice, face and chats. Each is written whole
@@ -33,7 +33,15 @@ export async function writePrivateFile(
   const target = await realpath(path).catch(() => path);
   const temporary = temporaryFor(target);
   try {
-    await writeFile(temporary, contents, { mode });
+    const file = await open(temporary, "w", mode);
+    try {
+      await file.writeFile(contents);
+      // On the disk before it takes the file's place: after a power cut some file systems
+      // otherwise leave the renamed file empty.
+      await file.sync();
+    } finally {
+      await file.close();
+    }
     await rename(temporary, target);
   } catch (error) {
     await rm(temporary, { force: true });
@@ -41,7 +49,7 @@ export async function writePrivateFile(
   }
 }
 
-/** {@link writePrivateFile}, for the few places that can't wait. */
+/** {@link writePrivateFile}, for the few places that can't wait, so without waiting for the disk. */
 export function writePrivateFileSync(path: string, contents: string): void {
   const target = realTarget(path);
   const temporary = temporaryFor(target);
