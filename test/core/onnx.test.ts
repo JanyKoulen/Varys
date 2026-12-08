@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadOnnxModel } from "../../src/core/onnx.js";
+import { loadOnnxModel, onnxSessionOptions } from "../../src/core/onnx.js";
 import { tinyOnnxModel } from "../vision/fixtures.js";
 
 describe("loadOnnxModel", () => {
@@ -29,5 +29,12 @@ describe("loadOnnxModel", () => {
       dims: [1, 2],
     });
     await expect(loadOnnxModel(model)).rejects.toThrow(/one input/);
+  });
+
+  it("lets the runtime's threads sleep between runs instead of spinning", () => {
+    expect(onnxSessionOptions({ threads: 2 })).toMatchObject({
+      intraOpNumThreads: 2,
+      extra: { session: { intra_op: { allow_spinning: "0" } } },
+    });
   });
 });

@@ -16,20 +16,29 @@ export interface OnnxOptions {
   threads?: number;
 }
 
-export async function loadOnnxModel(
-  model: string | Uint8Array,
-  options: OnnxOptions = {},
-): Promise<ModelRunner> {
-  // Loaded lazily so importing a module that may run a model never pulls in the native runtime.
-  const ort = await import("onnxruntime-node");
-  const sessionOptions: InferenceSession.SessionOptions = {
+/** How a model's session is set up: on the CPU, light enough to stay on all day. */
+export function onnxSessionOptions(options: OnnxOptions = {}): InferenceSession.SessionOptions {
+  return {
     executionProviders: ["cpu"],
     intraOpNumThreads: options.threads ?? 2,
     interOpNumThreads: 1,
     graphOptimizationLevel: "all",
     // Errors only: some exported models make the runtime warn at length about harmless things.
     logSeverityLevel: 3,
+    // A model run now and then, like the person check a few times a second, gains nothing
+    // from threads that keep spinning after each step waiting for more: they burn about a
+    // fifth of its CPU time for the same speed. They sleep instead.
+    extra: { session: { intra_op: { allow_spinning: "0" } } },
   };
+}
+
+export async function loadOnnxModel(
+  model: string | Uint8Array,
+  options: OnnxOptions = {},
+): Promise<ModelRunner> {
+  // Loaded lazily so importing a module that may run a model never pulls in the native runtime.
+  const ort = await import("onnxruntime-node");
+  const sessionOptions = onnxSessionOptions(options);
   const session =
     typeof model === "string"
       ? await ort.InferenceSession.create(model, sessionOptions)
