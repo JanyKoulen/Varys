@@ -134,7 +134,7 @@ export interface ControlClient {
   approve(request: ApproveRequest, signal?: AbortSignal): Promise<ApproveResponse>;
   /** Whether a tool call is the retry of a stopped step the user allowed out loud; uses it up. */
   allowed(request: AllowedRequest): Promise<boolean>;
-  notify(request: NotifyRequest, timeoutMs?: number): Promise<void>;
+  notify(request: NotifyRequest): Promise<void>;
   /** Publishes a custom event for routines with a matching `on:`. */
   emit(request: EmitRequest): Promise<void>;
   /** Waits once for an event, then says a line and tells the session that asked. */
@@ -164,7 +164,7 @@ export interface ControlClient {
   tell(request: TellRequest): Promise<string>;
   /** Lists this session or keeps it listed; resolves with its current name. */
   checkIn(request: CheckInRequest): Promise<string>;
-  checkOut(request: CheckOutRequest, timeoutMs?: number): Promise<void>;
+  checkOut(request: CheckOutRequest): Promise<void>;
   /**
    * A hook's report of what its session is doing. At the end of a turn, resolves with a note
    * that hands the turn back, when Varys has one.
@@ -236,19 +236,6 @@ async function readControlInfo(paths: Pick<VarysPaths, "home">): Promise<Control
   return parsed.data;
 }
 
-/** The JSON of a response as `schema` describes it; anything else is an invalid answer. */
-async function answer<T extends z.ZodType>(
-  response: Promise<Response>,
-  schema: T,
-): Promise<z.output<T>> {
-  const parsed = schema.safeParse(await (await response).json().catch(() => undefined));
-  if (!parsed.success)
-    throw new ControlError(
-      `Varys sent an answer this command can't read, as happens when the running Varys is another version. ${restart}`,
-    );
-  return parsed.data;
-}
-
 /** The JSON of a response as `schema` describes it, or undefined, for answers with a default. */
 async function answerOrNothing<T extends z.ZodType>(
   response: Promise<Response>,
@@ -256,6 +243,19 @@ async function answerOrNothing<T extends z.ZodType>(
 ): Promise<z.output<T> | undefined> {
   const parsed = schema.safeParse(await (await response).json().catch(() => undefined));
   return parsed.success ? parsed.data : undefined;
+}
+
+/** The JSON of a response as `schema` describes it; anything else is an invalid answer. */
+async function answer<T extends z.ZodType>(
+  response: Promise<Response>,
+  schema: T,
+): Promise<z.output<T>> {
+  const parsed = await answerOrNothing(response, schema);
+  if (parsed === undefined)
+    throw new ControlError(
+      `Varys sent an answer this command can't read, as happens when the running Varys is another version. ${restart}`,
+    );
+  return parsed;
 }
 
 /** Each line of a streamed response, parsed as JSON, as it arrives. */
@@ -360,8 +360,8 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
       const reply = await answerOrNothing(post("/checkin", request, 5000), checkInResponseSchema);
       return reply?.name ?? request.agent.name;
     },
-    async checkOut(request, timeoutMs = 1000) {
-      await post("/checkout", request, timeoutMs);
+    async checkOut(request) {
+      await post("/checkout", request, 1000);
     },
     async status(request, timeoutMs = 1000) {
       const reply = await answerOrNothing(
@@ -497,8 +497,8 @@ export function createControlClient(paths: Pick<VarysPaths, "home">): ControlCli
         observeResponseSchema,
       );
     },
-    async notify(request, timeoutMs = 1000) {
-      await post("/notify", request, timeoutMs);
+    async notify(request) {
+      await post("/notify", request, 1000);
     },
   };
 }
