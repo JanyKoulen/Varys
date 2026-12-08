@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createSocket } from "node:dgram";
+import { multicast } from "./multicast.js";
 import { cleanDeviceName, namedApart } from "./protocol.js";
 
 // Finds the cameras on the home network that speak ONVIF, as most network cameras do (Reolink,
@@ -86,38 +86,17 @@ export function parseOnvifAnswer(packet: Buffer): FoundCamera[] {
   });
 }
 
-/** How long after the first probe the second is sent, in case one got lost. */
-const AGAIN_MS = 500;
-
 /** Asks the network for ONVIF cameras and collects the answers for `waitMs`. Never throws. */
-export function findOnvifCameras({ waitMs = 2500 } = {}): Promise<FoundCamera[]> {
-  return new Promise((resolve) => {
-    const found = new Map<string, FoundCamera>();
-    const socket = createSocket({ type: "udp4", reuseAddr: true });
-    let done = false;
-    let timer: NodeJS.Timeout | undefined;
-    let again: NodeJS.Timeout | undefined;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      clearTimeout(again);
-      socket.close();
-      resolve(namedApart([...found.values()]));
-    };
-    socket.on("error", finish);
-    socket.on("message", (packet) => {
+export async function findOnvifCameras({ waitMs = 2500 } = {}): Promise<FoundCamera[]> {
+  const found = new Map<string, FoundCamera>();
+  await multicast({
+    message: onvifProbe(),
+    group: GROUP,
+    port: PORT,
+    waitMs,
+    heard: (packet) => {
       for (const camera of parseOnvifAnswer(packet)) found.set(camera.id, camera);
-    });
-    socket.bind(0, () => {
-      const probe = onvifProbe();
-      const send = () =>
-        socket.send(probe, PORT, GROUP, (error) => {
-          if (error !== null) finish();
-        });
-      send();
-      again = setTimeout(send, AGAIN_MS);
-      timer = setTimeout(finish, waitMs);
-    });
+    },
   });
+  return namedApart([...found.values()]);
 }

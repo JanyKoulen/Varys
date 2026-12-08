@@ -1,4 +1,4 @@
-import { createSocket } from "node:dgram";
+import { multicast } from "./multicast.js";
 
 // Asks the home network for the devices that offer a service, the way phones and computers find
 // printers, speakers and satellites (multicast DNS, DNS-SD): one question for the service, e.g.
@@ -121,9 +121,6 @@ export function parseMdnsAnswer(packet: Buffer, service: string): MdnsService[] 
   return found;
 }
 
-/** How long after the first question the second is asked, in case one got lost. */
-const AGAIN_MS = 500;
-
 /**
  * Asks the network for the devices offering `service` and collects the answers for `waitMs`,
  * one per instance. Never throws.
@@ -137,46 +134,25 @@ export async function findMdnsServices(
   service: string,
   { waitMs = 2000 } = {},
 ): Promise<MdnsService[]> {
-  return (await ask(service, MDNS_PORT, waitMs)) ?? (await ask(service, 0, waitMs)) ?? [];
+  return (await ask(service, true, waitMs)) ?? (await ask(service, false, waitMs)) ?? [];
 }
 
-/** The devices found asking from `port`; undefined when that port can't be used. */
-function ask(service: string, port: number, waitMs: number): Promise<MdnsService[] | undefined> {
-  return new Promise((resolve) => {
-    const found = new Map<string, MdnsService>();
-    const socket = createSocket({ type: "udp4", reuseAddr: true });
-    let done = false;
-    let timer: NodeJS.Timeout | undefined;
-    let again: NodeJS.Timeout | undefined;
-    const finish = (devices: MdnsService[] | undefined) => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      clearTimeout(again);
-      socket.close();
-      resolve(devices);
-    };
-    socket.on("error", () => finish(found.size > 0 ? [...found.values()] : undefined));
-    socket.on("message", (packet) => {
+/** The devices found, joining the group or not; undefined when asking failed with none found. */
+async function ask(
+  service: string,
+  join: boolean,
+  waitMs: number,
+): Promise<MdnsService[] | undefined> {
+  const found = new Map<string, MdnsService>();
+  const ok = await multicast({
+    message: mdnsQuery(service),
+    group: MDNS_ADDRESS,
+    port: MDNS_PORT,
+    waitMs,
+    join,
+    heard: (packet) => {
       for (const device of parseMdnsAnswer(packet, service)) found.set(device.instance, device);
-    });
-    socket.bind(port, () => {
-      if (port === MDNS_PORT) {
-        try {
-          socket.addMembership(MDNS_ADDRESS);
-        } catch {
-          finish(undefined);
-          return;
-        }
-      }
-      const query = mdnsQuery(service);
-      const send = () =>
-        socket.send(query, MDNS_PORT, MDNS_ADDRESS, (error) => {
-          if (error !== null) finish(found.size > 0 ? [...found.values()] : undefined);
-        });
-      send();
-      again = setTimeout(send, AGAIN_MS);
-      timer = setTimeout(() => finish([...found.values()]), waitMs);
-    });
+    },
   });
+  return ok || found.size > 0 ? [...found.values()] : undefined;
 }

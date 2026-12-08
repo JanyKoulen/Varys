@@ -1,4 +1,4 @@
-import { createSocket } from "node:dgram";
+import { multicast } from "./multicast.js";
 import { cleanDeviceName, namedApart } from "./protocol.js";
 
 // Finds the speakers and TVs on the home network that play what they are sent over UPnP (DLNA
@@ -130,9 +130,6 @@ async function describe(url: string, fetcher: typeof fetch): Promise<DlnaDevice 
   }
 }
 
-/** How long after the first search the second is sent, in case one got lost. */
-const AGAIN_MS = 500;
-
 /**
  * Asks the network for media renderers, collects the answers for `waitMs` and reads each one's
  * description. Never throws.
@@ -144,36 +141,17 @@ export async function findDlnaDevices({
   waitMs?: number;
   fetcher?: typeof fetch;
 } = {}): Promise<DlnaDevice[]> {
-  const locations = await new Promise<Set<string>>((resolve) => {
-    const found = new Set<string>();
-    const socket = createSocket({ type: "udp4", reuseAddr: true });
-    let done = false;
-    let timer: NodeJS.Timeout | undefined;
-    let again: NodeJS.Timeout | undefined;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(timer);
-      clearTimeout(again);
-      socket.close();
-      resolve(found);
-    };
-    socket.on("error", finish);
-    socket.on("message", (packet, from) => {
-      const location = descriptionAt(packet, from.address);
+  const locations = new Set<string>();
+  await multicast({
+    message: ssdpSearch(),
+    group: GROUP,
+    port: PORT,
+    waitMs,
+    heard: (packet, from) => {
+      const location = descriptionAt(packet, from);
       // A few at most: a network that answers with hundreds isn't a home's.
-      if (location !== undefined && found.size < 32) found.add(location);
-    });
-    socket.bind(0, () => {
-      const search = ssdpSearch();
-      const send = () =>
-        socket.send(search, PORT, GROUP, (error) => {
-          if (error !== null) finish();
-        });
-      send();
-      again = setTimeout(send, AGAIN_MS);
-      timer = setTimeout(finish, waitMs);
-    });
+      if (location !== undefined && locations.size < 32) locations.add(location);
+    },
   });
   const devices = await Promise.all([...locations].map((url) => describe(url, fetcher)));
   const byId = new Map<string, DlnaDevice>();
