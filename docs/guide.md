@@ -47,7 +47,7 @@ npx varys start
 
 To use `varys` from any folder, run `npm link` once inside the Varys folder. After that, `varys start`, `varys say …` and the other commands work everywhere.
 
-**Without a clone.** `npm install -g github:JanyKoulen/Varys` installs Varys as the `varys` command from GitHub (with your own GitHub access while the repository is private), and npm builds it on the way. A file works too: `npm pack` in a Varys folder makes `varys-0.0.0.tgz`, and `npm install -g ./varys-0.0.0.tgz` installs it anywhere. Then run `varys` for the setup. Setup points Claude Code's Varys plugin at that installed copy, so installing a newer one the same way updates every session.
+**Without a clone.** `npm install -g github:JanyKoulen/Varys` installs Varys as the `varys` command from GitHub, and npm builds it on the way. A file works too: `npm pack` in a Varys folder makes `varys-0.0.0.tgz`, and `npm install -g ./varys-0.0.0.tgz` installs it anywhere. Then run `varys` for the setup. Setup points Claude Code's Varys plugin at that installed copy, so installing a newer one the same way updates every session.
 
 No key? Run `npx varys setup --local` instead, and the voice and transcription run on your computer.
 

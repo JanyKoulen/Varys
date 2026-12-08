@@ -36,7 +36,7 @@ describe("a DLNA speaker", () => {
       'Play"',
       'Stop"',
     ]);
-    expect(requests[0]?.body).toMatch(/http:\/\/192\.168\.0\.31:\d+\/cast\/[0-9a-f]{32}\.wav/);
+    expect(requests[0]?.body).toMatch(/http:\/\/192\.168\.1\.31:\d+\/cast\/[0-9a-f]{32}\.wav/);
   });
 
   it("says why when the renderer says no", async () => {

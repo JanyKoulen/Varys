@@ -86,7 +86,9 @@ const known = async () =>
 describe("speakers on the Wi-Fi in setup", () => {
   it("shows what it found, by model, and talks through the one picked", async () => {
     const { shown, asked } = await step([mini, tv], "Hall speaker (Google Home Mini)");
-    expect(shown[0]).toBe('✓ On your Wi-Fi: Hall speaker (Google Home Mini) and Living room 55" screen (TV)');
+    expect(shown[0]).toBe(
+      '✓ On your Wi-Fi: Hall speaker (Google Home Mini) and Living room 55" screen (TV)',
+    );
     expect(asked).toEqual([
       "Which of these do others in your home use too? Varys talks there only when you're beside it or ask. Hall speaker (Google Home Mini) / [x] Living room 55\" screen (TV)",
       "Where should Varys talk to you? This computer / Hall speaker (Google Home Mini)",

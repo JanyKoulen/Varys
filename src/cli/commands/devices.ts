@@ -149,7 +149,7 @@ async function report(
   );
 }
 
-/** A device's name as one word on a command line: "Kitchen" in double quotes, Living room 55" screen in single. */
+/** A device's name as one word on a command line: "Kitchen" in double quotes, Den 55" in single. */
 function quoted(name: string): string {
   return name.includes('"') && !name.includes("'")
     ? `'${name}'`

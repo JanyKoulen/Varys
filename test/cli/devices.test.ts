@@ -207,7 +207,9 @@ describe("varys devices", () => {
     };
     const result = await devices([], () => [home]);
     expect(result.out).toContain("Found on the network, not in use yet:");
-    expect(result.out).toContain(`Living room 55" screen (TV, speaker): varys use speaker 'Living room 55" screen'`);
+    expect(result.out).toContain(
+      `Living room 55" screen (TV, speaker): varys use speaker 'Living room 55" screen'`,
+    );
     expect(result.out).not.toContain("Hall speaker (speaker)");
     const none = await devices([], () => [
       { ...home, chosen: {}, using: {}, options: { ...home.options, speaker: [] } },
