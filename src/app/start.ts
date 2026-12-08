@@ -70,7 +70,7 @@ import { recordLogin } from "./login-state.js";
 import { repairModels } from "./repair-models.js";
 import { startComputerScreen } from "./screen.js";
 import { createShutdown, listenForStop } from "./shutdown.js";
-import { startSight } from "./sight.js";
+import { type Sight, startSight } from "./sight.js";
 import { startSounds } from "./sounds.js";
 import { noSenses, startBanner } from "./start-banner.js";
 import { createViewSource } from "./view-source.js";
@@ -285,7 +285,10 @@ async function runVarys(
   const vision = asConfigError(() => parseVisionConfig((raw as { vision?: unknown }).vision ?? {}));
   /** Lessons that learn the user's voice and face on purpose; made once the app is. */
   let lessons: Lessons | undefined;
-  const sight = await startSight({
+  // The person detector loads in a thread of its own, so sounds and the voice load here meanwhile.
+  /** Sight, once it has started. */
+  let seeing: Sight | undefined;
+  const sightStarting = startSight({
     vision,
     home: paths.home,
     configFile: paths.config,
@@ -298,13 +301,20 @@ async function runVarys(
     warn,
     app: () => app,
     trace: (line) => traceFile.write(line),
+  }).then((started) => {
+    seeing = started;
+    return started;
   });
-  if (sight.listener !== undefined) listeners.push(sight.listener);
-  status.sees.push(...sight.sees);
+  // A failure is thrown where sight is awaited, below.
+  sightStarting.catch(() => {});
+  // Should a part fail to start before then, sight's thread still closes.
+  const sightStarted = defer("sight", async () => {
+    const started = await sightStarting.catch(() => undefined);
+    started?.listener?.close();
+  });
 
   /** Watches for the `watch` tool, once they can be made; a conversation can end them early. */
   let watcher: Observer | undefined;
-  sight.downloadFaces();
   // Everyday sounds, such as a doorbell or a smoke alarm, heard on this computer.
   const hearing = config.sounds.enabled
     ? await startSounds({
@@ -331,7 +341,7 @@ async function runVarys(
     binDir: join(paths.home, "bin"),
     env,
     places: server.places,
-    facing: (place, at) => sight.faces()?.watching(place, at),
+    facing: (place, at) => seeing?.faces()?.watching(place, at),
     log: (line) => app?.log(line),
   });
   defer("the screen helper", () => screen.close());
@@ -402,7 +412,7 @@ async function runVarys(
     tasks,
     agent: agents.ownLabels,
     language,
-    sight,
+    sight: () => seeing,
     app: () => app,
     watcher: () => watcher,
     lessons: () => lessons,
@@ -421,6 +431,13 @@ async function runVarys(
   if (voice.listener !== undefined) listeners.push(voice.listener);
   /** Whether the user can talk to Varys, so today's conversation is worth starting ahead. */
   const talks = voice.listener !== undefined;
+
+  const sight = await sightStarting;
+  // From here the listeners close it, as the first of them.
+  sightStarted();
+  if (sight.listener !== undefined) listeners.unshift(sight.listener);
+  status.sees.push(...sight.sees);
+  sight.downloadFaces();
 
   await checkOwnAgent({
     agents,

@@ -67,7 +67,8 @@ export interface VoiceParts {
   agent: { label: string; shortLabel: string | undefined } | undefined;
   /** The language the user speaks with Varys. */
   language: string | undefined;
-  sight: Pick<Sight, "userSpoke">;
+  /** Sight, once it has started. */
+  sight: () => Pick<Sight, "userSpoke"> | undefined;
   /** The running app, once it is made. */
   app: () => App | undefined;
   /** Watches for the `watch` tool, once they are made; a conversation can end them early. */
@@ -359,7 +360,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
           ...(yourVoice === undefined
             ? {}
             : { voice: tape === undefined ? yourVoice : tape.voice(yourVoice) }),
-          onUserSpoke: (deviceId, startedAt) => parts.sight.userSpoke(deviceId, startedAt),
+          onUserSpoke: (deviceId, startedAt) => parts.sight()?.userSpoke(deviceId, startedAt),
           onHeard: (deviceId, utterance) => parts.lessons()?.heard(deviceId, utterance),
           stayedQuiet: (_deviceId, why) => parts.onStayedQuiet(why),
           ...(speechToText === undefined
