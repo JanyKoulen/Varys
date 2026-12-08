@@ -575,7 +575,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       },
       // Claude reporting by itself, e.g. once background work is done: said when it comes.
       onUnprompted: (spoken) => {
-        app.conversation.add(folder === undefined ? "varys" : basename(folder), spoken);
+        app.conversation.add(basename(folder), spoken);
         void app.speak(spoken).catch(() => {});
       },
       now,
@@ -676,7 +676,7 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
         use: (said) => useByVoice(parts.places, said),
         // Words for the session the user talks with directly go straight to it.
         switchboard: app.switchboard,
-        task: (words, options) => task(words, options),
+        task,
         // Words said while Claude works join its request.
         steer: (words) => delegates.get(parts.home)?.steer(words) === true,
         routine: (said, deviceId) => app.fireSpoken(said, deviceId),

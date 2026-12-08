@@ -859,12 +859,10 @@ export function createConversation(parts: ConversationParts): Conversation {
     lastHeardAt = now();
     detail(`${name()} heard: "${words}"`, { kind: "heard" });
     step("Varys passes it on itself, as it already heard it");
+    fillers.hush();
     // "Varys, I think it was the other song" promises nothing: the agent decides what it needs.
-    if (asksVarys(words)) {
-      // The heard sound, where there is one, says what "On it." would.
-      fillers.hush();
-      if (!fillers.heardBySound()) fillers.acknowledged(tell(passingOn));
-    } else fillers.hush();
+    // The heard sound, where there is one, says what "On it." would.
+    if (asksVarys(words) && !fillers.heardBySound()) fillers.acknowledged(tell(passingOn));
     session.inform?.(
       `${live.profile().userName} just said to you: "${words}". Varys has passed it on and the answer will be said out loud. Say nothing about it.`,
     );
