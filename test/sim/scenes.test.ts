@@ -120,7 +120,8 @@ describe("scenes", () => {
     s.camera.personEntered();
     await s.wait(200);
     await s.user.says("what's on my calendar tonight");
-    await s.wait(15_000);
+    // The routine's file reads take real time, which the fake clock doesn't wait for.
+    await s.waitWhileReading(15_000, () => !s.heard().includes("tts: You have two new emails."));
 
     expect(s.overlaps()).toEqual([]);
     expect(s.heard()).toEqual(
@@ -175,7 +176,7 @@ describe("scenes", () => {
     await s.user.says("what's on my calendar tonight");
     await s.wait(3500);
     s.camera.personEntered();
-    await s.wait(15_000);
+    await s.waitWhileReading(15_000, () => !s.heard().includes("tts: You have two new emails."));
 
     expect(s.overlaps()).toEqual([]);
     expect(s.heard()).toEqual(
