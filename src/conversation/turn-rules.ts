@@ -137,7 +137,7 @@ export interface TurnTiming {
   handedOn: boolean;
   /**
    * What the turn model heard in the user's pause: done, or more coming. Undefined until it has
-   * heard this pause, or where it can't run. Only "more coming" changes anything for now: it
+   * heard this pause, or where it can't run. Only "more coming" changes anything: it
    * keeps Varys from cutting the user off, and done keeps the usual wait.
    */
   finished?: boolean;

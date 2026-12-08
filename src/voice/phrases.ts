@@ -2,7 +2,7 @@
 // speech-to-text writes it, the small words said on the way to the point, and the words that
 // stop Varys, take a request back, answer yes or no, or end the conversation. Everything else
 // that listens builds on these lists, so a phrase means the same in every part of Varys. They
-// are English only, for now; another language is another set of these lists.
+// are English only; another language is another set of these lists.
 //
 // An entry is a regular expression for whole words, matched without case: "um+" is also "umm",
 // and "never ?mind" is also "nevermind".
@@ -270,8 +270,6 @@ const changeOfMind = new RegExp(
 export function changesMind(words: string): boolean {
   return changeOfMind.test(words.trim());
 }
-
-// Words that went to the wrong chat.
 
 // Starting over and saying goodbye.
 

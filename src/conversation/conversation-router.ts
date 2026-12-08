@@ -19,10 +19,7 @@ import { callsVarys } from "./attention.js";
 // passes them to one of the user's sessions. This file also writes the short notes on sessions
 // that Claude is given as background.
 
-/**
- * Claude's work on one request: streams its answer to `onText` and resolves with all of it.
- * `onTool` is told each tool it uses, with a short note of the input.
- */
+/** Claude's work on one request: streams its answer to `onText` and resolves with all of it. */
 export type TaskRun = (onText: (text: string) => void, signal: AbortSignal) => Promise<string>;
 
 /** Where the user's words went. */
