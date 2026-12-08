@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createScreenContext,
   type ScreenRead,
@@ -58,19 +58,27 @@ describe("what the screen shows", () => {
   });
 
   it("waits only a moment for a read under way", async () => {
-    let finish: (focus: ScreenFocus) => void = () => {};
-    const context = createScreenContext({
-      focus: () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    });
-    context.refresh();
-    const started = Date.now();
-    expect(await context.read()).toBeUndefined();
-    expect(Date.now() - started).toBeGreaterThanOrEqual(500);
-    finish({ app: "Mail" });
-    expect((await context.read())?.focus.app).toBe("Mail");
+    // The moment passes on a fake clock, at once.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      let finish: (focus: ScreenFocus) => void = () => {};
+      const context = createScreenContext({
+        focus: () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      });
+      context.refresh();
+      const started = Date.now();
+      const read = context.read();
+      await vi.runAllTimersAsync();
+      expect(await read).toBeUndefined();
+      expect(Date.now() - started).toBeGreaterThanOrEqual(500);
+      finish({ app: "Mail" });
+      expect((await context.read())?.focus.app).toBe("Mail");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reads the screen now for an agent that asks", async () => {

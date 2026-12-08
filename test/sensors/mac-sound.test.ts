@@ -67,7 +67,9 @@ function voice(seconds: number, seed = 2): Float64Array {
 
 function noise(length: number, seed = 3): Float64Array {
   const rand = random(seed);
-  return Float64Array.from({ length }, () => rand() * 2 - 1);
+  const out = new Float64Array(length);
+  for (let i = 0; i < length; i++) out[i] = rand() * 2 - 1;
+  return out;
 }
 
 /** What a microphone hears of `sound` from a speaker: late, with a few reflections. */
@@ -105,12 +107,13 @@ function at(level: number, samples: Float64Array): Float64Array {
 }
 
 function pcm(...parts: Float64Array[]): Int16Array {
-  const length = parts[0]?.length ?? 0;
-  return Int16Array.from({ length }, (_, i) => {
+  const out = new Int16Array(parts[0]?.length ?? 0);
+  for (let i = 0; i < out.length; i++) {
     let sum = 0;
     for (const part of parts) sum += part[i] ?? 0;
-    return Math.max(-32_768, Math.min(32_767, Math.round(sum * 32_768)));
-  });
+    out[i] = Math.max(-32_768, Math.min(32_767, Math.round(sum * 32_768)));
+  }
+  return out;
 }
 
 /** Runs it over the audio in pieces of uneven sizes, as the helper sends them. */

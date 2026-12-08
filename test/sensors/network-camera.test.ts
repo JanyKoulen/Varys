@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -39,6 +39,18 @@ function handMade(): Uint8Array {
   const sos = [0xff, 0xda, 0x00, 0x04, 0x01, 0x02];
   const scan = [0x12, 0xff, 0x00, 0x34, 0xff, 0xd0, 0x56, 0xff, 0xff, 0xd9];
   return new Uint8Array([0xff, 0xd8, ...app1, ...sos, ...scan]);
+}
+
+/**
+ * A picture of about `size` bytes, made by hand as encoding one that large takes most of a
+ * second: its compressed data is random, with each 0xff followed by a stuffed 0 as an encoder's.
+ */
+function large(size: number): Uint8Array {
+  const scan = randomBytes(size);
+  for (let at = scan.indexOf(0xff); at >= 0; at = scan.indexOf(0xff, at + 2)) scan[at + 1] = 0;
+  scan[size - 1] = 0;
+  const sos = [0xff, 0xda, 0x00, 0x04, 0x01, 0x02];
+  return join(new Uint8Array([0xff, 0xd8, ...sos]), scan, new Uint8Array([0xff, 0xd9]));
 }
 
 function join(...parts: Uint8Array[]): Uint8Array {
@@ -108,21 +120,7 @@ describe("createJpegSplitter", () => {
 
   it("cuts large pictures that come in many small chunks, and keeps each whole", () => {
     // A 4K camera's pictures, a few megabytes each, in the network's small pieces.
-    const width = 1600;
-    const height = 1200;
-    const data = Buffer.alloc(width * height * 4);
-    for (let index = 0; index < data.length; index++) data[index] = (index * 7 + 1) % 251;
-    const big = new Uint8Array(jpeg.encode({ data, width, height }, 95).data);
-    // Encoding is slow, so the others are the first with a byte of its picture data changed.
-    const changed = (shade: number) => {
-      const copy = Uint8Array.from(big);
-      let at = Math.floor(copy.length / 2);
-      // Not a marker's byte, and not one that becomes 0xff.
-      while ((copy[at] ?? 0) >= 0xfc || copy[at - 1] === 0xff) at++;
-      copy[at] = (copy[at] ?? 0) ^ shade;
-      return copy;
-    };
-    const pictures = [big, changed(1), changed(2)];
+    const pictures = [large(3_000_000), large(3_000_000), large(3_000_000)];
     const stream = join(...pictures);
     const found: Uint8Array[] = [];
     const split = createJpegSplitter((jpeg) => found.push(jpeg));
@@ -414,11 +412,14 @@ describe("startNetworkCamera over http", () => {
       response.on("close", () => clearInterval(timer));
     });
     servers.push(server);
-    const seen = watch(`${url}/video.mjpg`, 10);
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    // About 60 pictures were sent; at 10 a second, about 6 are kept.
-    expect(seen.pictures.length).toBeGreaterThanOrEqual(3);
-    expect(seen.pictures.length).toBeLessThanOrEqual(9);
+    const seen = watch(`${url}/video.mjpg`, 20);
+    await vi.waitFor(() => expect(seen.pictures.length).toBeGreaterThan(0));
+    const before = seen.pictures.length;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // About 30 more pictures were sent; at 20 a second, about 6 of them are kept.
+    const kept = seen.pictures.length - before;
+    expect(kept).toBeGreaterThanOrEqual(3);
+    expect(kept).toBeLessThanOrEqual(9);
     expect(seen.live).toEqual([true]);
   });
 

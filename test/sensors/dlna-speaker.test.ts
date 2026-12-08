@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createLineServer } from "../../src/sensors/cast-lines.js";
 import { createDlnaSpeaker, lineMetadata, soapBody } from "../../src/sensors/dlna-speaker.js";
 
@@ -26,9 +26,13 @@ describe("a DLNA speaker", () => {
       fetcher,
       localAddress: async () => "192.168.1.31",
     });
+    // The line and the time the renderer gets after it pass on a fake clock, at once.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.setTimerTickMode("nextTimerAsync");
     try {
       await speaker.play(line());
     } finally {
+      vi.useRealTimers();
       lines.close();
     }
     expect(requests.map((request) => request.action.split("#")[1])).toEqual([

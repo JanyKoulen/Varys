@@ -75,7 +75,7 @@ describe("checking an adapter", () => {
     const picturePath = join(dir, "last.jpg");
     const report = await checkAdapter(await fake("good"), {
       settings: { token: "s3cret-key" },
-      seconds: 0.5,
+      seconds: 0.2,
       picturePath,
     });
     expect(texts(report.lines, "fail")).toEqual([]);
@@ -101,17 +101,17 @@ describe("checking an adapter", () => {
   it("fails one that never says hello", async () => {
     const report = await checkAdapter(await fake("silent"), {
       settings: { token: "s3cret-key" },
-      seconds: 0.5,
-      helloMs: 300,
+      seconds: 0.2,
+      helloMs: 100,
     });
     expect(report.ok).toBe(false);
-    expect(texts(report.lines, "fail")).toEqual(["It didn't say hello within 0.3 seconds."]);
+    expect(texts(report.lines, "fail")).toEqual(["It didn't say hello within 0.1 seconds."]);
   });
 
   it("fails one that prints its secret, and hides it in what it reports", async () => {
     const report = await checkAdapter(await fake("leaky"), {
       settings: { token: "s3cret-key" },
-      seconds: 0.5,
+      seconds: 0.2,
     });
     expect(report.ok).toBe(false);
     expect(texts(report.lines, "fail")).toEqual([
@@ -124,7 +124,7 @@ describe("checking an adapter", () => {
   it("says how many messages Varys can't read, and the first", async () => {
     const report = await checkAdapter(await fake("junk"), {
       settings: { token: "s3cret-key" },
-      seconds: 0.5,
+      seconds: 0.2,
     });
     expect(report.ok).toBe(true);
     expect(texts(report.lines, "warn")).toContain(
@@ -135,7 +135,7 @@ describe("checking an adapter", () => {
   it("reads what it sends as a running Varys does, so a call offer is not taken", async () => {
     const report = await checkAdapter(await fake("caller"), {
       settings: { token: "s3cret-key" },
-      seconds: 0.5,
+      seconds: 0.2,
     });
     expect(texts(report.lines, "warn")).toContain(
       "Wrote 1 message Varys can't read; the first: sent a call-offer message, which Varys doesn't take from an adapter.",
@@ -145,7 +145,7 @@ describe("checking an adapter", () => {
   it("says how much sound it sent once it said how it sends it", async () => {
     const report = await checkAdapter(await fake("talker"), {
       settings: { token: "s3cret-key" },
-      seconds: 0.5,
+      seconds: 0.2,
     });
     expect(report.ok).toBe(true);
     expect(texts(report.lines, "ok")).toContain("Sent 0.5 s of microphone sound.");
@@ -154,7 +154,7 @@ describe("checking an adapter", () => {
   it("fails one whose hello Varys can't read, or that speaks a newer protocol", async () => {
     const stringy = await checkAdapter(await fake("stringy"), {
       settings: { token: "s3cret-key" },
-      seconds: 0.5,
+      seconds: 0.2,
       helloMs: 300,
     });
     expect(texts(stringy.lines, "fail")).toEqual(["It didn't say hello within 0.3 seconds."]);
@@ -163,7 +163,7 @@ describe("checking an adapter", () => {
     );
     const newer = await checkAdapter(await fake("newer"), {
       settings: { token: "s3cret-key" },
-      seconds: 0.5,
+      seconds: 0.2,
     });
     expect(texts(newer.lines, "fail")).toEqual(["It speaks device protocol 2; update Varys."]);
   });
@@ -181,8 +181,8 @@ describe("checking an adapter", () => {
   it("warns about one that keeps running once its input closes", async () => {
     const report = await checkAdapter(await fake("stubborn"), {
       settings: { token: "s3cret-key" },
-      seconds: 0.3,
-      stopMs: 300,
+      seconds: 0.2,
+      stopMs: 100,
     });
     expect(report.ok).toBe(true);
     expect(texts(report.lines, "warn")).toContain(
@@ -191,7 +191,7 @@ describe("checking an adapter", () => {
   });
 
   it("doesn't start one without its required settings", async () => {
-    const report = await checkAdapter(await fake("good"), { settings: {}, seconds: 0.5 });
+    const report = await checkAdapter(await fake("good"), { settings: {}, seconds: 0.2 });
     expect(report).toEqual({
       ok: false,
       lines: [{ level: "fail", text: "It can't start: it needs --token." }],
@@ -203,7 +203,7 @@ describe("checking an adapter", () => {
     const adapter = await findAdapter("webhook", [shippedAdaptersFolder()]);
     const report = await checkAdapter(adapter, {
       settings: { token: "a-long-test-token", port: 0 },
-      seconds: 0.5,
+      seconds: 0.2,
     });
     expect(texts(report.lines, "fail")).toEqual([]);
     expect(report.ok).toBe(true);

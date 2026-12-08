@@ -165,7 +165,8 @@ describe("cast speaker", () => {
       () => speaker.server.close(),
     );
     await player.play(line());
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    // More pings than a speaker that doesn't answer gets before it is given up on.
+    await vi.waitFor(() => expect(speaker.pings()).toBeGreaterThanOrEqual(5));
     await player.play(line());
     expect(speaker.launches()).toBe(1);
   });
@@ -189,12 +190,11 @@ describe("cast speaker", () => {
     );
     await player.play(line());
     speaker.hang();
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await vi.waitFor(() => expect(log).toHaveBeenCalledWith("Kitchen: stopped answering"));
     const started = Date.now();
     await player.play(line());
     expect(Date.now() - started).toBeLessThan(1000);
     expect(speaker.launches()).toBe(2);
-    expect(log).toHaveBeenCalledWith("Kitchen: stopped answering");
   });
   it("closes a watching connection the speaker never answered, before it watches again", async () => {
     const speaker = await fakeSpeaker({ tellsStatus: false });
@@ -213,7 +213,7 @@ describe("cast speaker", () => {
     );
     player.watch(() => {});
     let most = 0;
-    for (let tick = 0; tick < 20; tick++) {
+    for (let tick = 0; tick < 10; tick++) {
       await new Promise((resolve) => setTimeout(resolve, 25));
       most = Math.max(most, speaker.connections());
     }
@@ -342,8 +342,7 @@ describe("cast speakers from config.json", () => {
     );
     await player.quieter(true);
     expect(speaker.volume.level).toBe(0.2);
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    expect(speaker.volume.level).toBe(0.8);
+    await vi.waitFor(() => expect(speaker.volume.level).toBe(0.8));
   });
 
   it("names a speaker's device after its Cast id, else its name", () => {
