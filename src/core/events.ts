@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as z from "zod/mini";
 
 // The events that move through Varys: someone came or went, the user said something, an agent sent
 // a notification, a schedule fired, or a custom event: a sound such as `doorbell`, a light going
@@ -8,7 +8,7 @@ import { z } from "zod";
 // microphone, a camera or another program.
 
 const timestamp = z.iso.datetime({ offset: true });
-const deviceId = z.string().min(1).max(128);
+const deviceId = z.string().check(z.minLength(1), z.maxLength(128));
 
 const personEnteredSchema = z.object({
   type: z.literal("person_entered"),
@@ -27,22 +27,22 @@ const userSaidSchema = z.object({
   type: z.literal("user_said"),
   deviceId,
   at: timestamp,
-  transcript: z.string().max(2000),
+  transcript: z.string().check(z.maxLength(2000)),
 });
 
 const agentNotificationSchema = z.object({
   type: z.literal("agent_notification"),
-  source: z.string().min(1).max(64),
-  message: z.string().max(4000),
+  source: z.string().check(z.minLength(1), z.maxLength(64)),
+  message: z.string().check(z.maxLength(4000)),
   at: timestamp,
 });
 
 const scheduleTickSchema = z.object({
   type: z.literal("schedule_tick"),
-  routine: z.string().min(1).max(128),
+  routine: z.string().check(z.minLength(1), z.maxLength(128)),
   at: timestamp,
   /** When it was due, set only when it fires late, e.g. because the computer was asleep. */
-  due: timestamp.optional(),
+  due: z.optional(timestamp),
 });
 
 /** Lowercase letters, digits, `_` and `-`, e.g. `lights_on` or `build-failed`. */
@@ -54,17 +54,17 @@ export const customEventNamePattern = /^[a-z][a-z0-9_-]{0,63}$/;
  */
 const customEventSchema = z.object({
   type: z.literal("custom"),
-  name: z.string().regex(customEventNamePattern, "use lowercase letters, digits, _ or -"),
+  name: z.string().check(z.regex(customEventNamePattern, "use lowercase letters, digits, _ or -")),
   /** Who emitted it, e.g. "camera" or "my-app". */
-  source: z.string().min(1).max(80).optional(),
-  data: z.string().max(2000).optional(),
+  source: z.optional(z.string().check(z.minLength(1), z.maxLength(80))),
+  data: z.optional(z.string().check(z.maxLength(2000))),
   /** The place it happened in, if any, so a routine can attach its frame or speak there. */
-  deviceId: deviceId.optional(),
+  deviceId: z.optional(deviceId),
   /**
    * The device that sent it, when one did, such as a doorbell that says it was pressed: a
    * routine's picture comes from its camera, since it may have sent one with the event.
    */
-  device: deviceId.optional(),
+  device: z.optional(deviceId),
   at: timestamp,
 });
 

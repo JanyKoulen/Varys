@@ -61,7 +61,7 @@ describe("eventSchema", () => {
 
 describe("reservedEventNames", () => {
   it("keeps every one of Varys's own event types from custom events", () => {
-    const types = eventSchema.options.map((option) => option.shape.type.value);
+    const types = eventSchema.def.options.flatMap((option) => option.shape.type.def.values);
     expect(types.filter((type) => !reservedEventNames.includes(type))).toEqual([]);
   });
 });
