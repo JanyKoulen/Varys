@@ -31,6 +31,24 @@ function readStdin(timeoutMs = 1000): Promise<string> {
   });
 }
 
+/**
+ * Lines written to the terminal, or to whatever reads Varys's output. Once that reader is gone,
+ * e.g. `head` in `varys trace | head`, a write fails with EPIPE, which Node raises where nothing
+ * can catch it: the rest goes nowhere instead of ending the command, or a running Varys, with a
+ * stack trace.
+ */
+export function terminalOutput(
+  stdout: NodeJS.WritableStream,
+  stderr: NodeJS.WritableStream,
+): Output {
+  stdout.on("error", () => {});
+  stderr.on("error", () => {});
+  return {
+    out: (line) => stdout.write(`${line}\n`),
+    err: (line) => stderr.write(`${line}\n`),
+  };
+}
+
 function defaultContext(output: Output): CommandContext {
   const paths = varysPaths();
   return {
