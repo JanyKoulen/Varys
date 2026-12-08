@@ -122,7 +122,8 @@ afterEach(async () => {
 function startAdapter(settings: Message, env: Record<string, string> = {}): Adapter {
   const child = spawn(process.execPath, ["main.mjs"], {
     cwd: folder,
-    env: { ...process.env, ...env },
+    // It tries again after 50 ms rather than a second, so tests of coming back are quick.
+    env: { ...process.env, VARYS_TEST_RETRY_MS: "50", ...env },
   });
   const sent: Message[] = [];
   const log: string[] = [];
@@ -311,9 +312,7 @@ describe("Home Assistant adapter", () => {
     const { home, adapter } = await started(
       { "binary_sensor.front_door": frontDoor },
       {},
-      {
-        VARYS_TEST_PING_MS: "100",
-      },
+      { VARYS_TEST_PING_MS: "100" },
     );
     home.silent = true;
     await waitUntil(() => adapter.log.find((line) => line === "Home Assistant stopped answering"));
@@ -377,7 +376,7 @@ describe("Home Assistant adapter", () => {
     const adapter = startAdapter({ url: home.url, token: "wrong-token" });
     await waitUntil(() => adapter.log.find((line) => line.includes("token")));
     // It doesn't try again: each try is a failed login Home Assistant tells the user about.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await new Promise((resolve) => setTimeout(resolve, 300));
     expect(home.received.filter((message) => message.type === "auth")).toHaveLength(1);
     expect(adapter.log).toEqual([
       "Home Assistant didn't accept the token: make a new one in its profile, Security",

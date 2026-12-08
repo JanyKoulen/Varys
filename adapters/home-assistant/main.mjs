@@ -73,7 +73,8 @@ watchHome({
   token,
   domains: watchedDomains,
   log,
-  // Only tests set it, so as not to wait half a minute for a ping.
+  // Only tests set these, so as not to wait a second to try again or half a minute for a ping.
+  retryMs: Number(process.env.VARYS_TEST_RETRY_MS) || undefined,
   pingMs: Number(process.env.VARYS_TEST_PING_MS) || undefined,
   onStates(states) {
     const names = new Set(
