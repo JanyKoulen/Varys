@@ -60,7 +60,7 @@ import { portProblem } from "./port-problem.js";
 import type { SatelliteNews } from "./satellite-addresses.js";
 import { createSensorChannel } from "./sensor-channel.js";
 import { localDate, openUsageLog, type UsageLog } from "./usage.js";
-import { type CallAnswerer, createWebRtcCalls } from "./webrtc.js";
+import type { CallAnswerer } from "./webrtc.js";
 
 // Starts the server phones and the console connect to, and everything that hangs off it: the HTTPS
 // server and its certificate, the paired devices, the sensor and console WebSockets, audio calls,
@@ -321,7 +321,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     devices,
     pairing,
     hub,
-    calls: options.calls ?? createWebRtcCalls(),
+    calls: options.calls ?? webRtcOnFirstCall(),
     ownHosts: () => [
       "localhost",
       ...(currentName === undefined ? [] : [currentName.toLowerCase()]),
@@ -722,6 +722,20 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
       await new Promise((resolve) => setImmediate(resolve));
       await devices.flush();
       await usage.flush();
+    },
+  };
+}
+
+/**
+ * WebRTC, loaded when a device first calls: the library and its certificate code take a tenth
+ * of a second and megabytes to load, which a start without phones or the console page needn't.
+ */
+function webRtcOnFirstCall(): CallAnswerer {
+  let calls: Promise<CallAnswerer> | undefined;
+  return {
+    async answer(offerSdp) {
+      calls ??= import("./webrtc.js").then(({ createWebRtcCalls }) => createWebRtcCalls());
+      return (await calls).answer(offerSdp);
     },
   };
 }
