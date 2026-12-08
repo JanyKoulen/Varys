@@ -262,6 +262,40 @@ describe("Codex session", () => {
     expect(reply).toMatchObject({ ok: false, error: "rate_limit" });
   });
 
+  it("reports a crash mid-turn at once when a process Codex started holds its output", async () => {
+    const pidFile = join(scratch, "helper.pid");
+    const live = await openScript(`
+      import { spawn } from "node:child_process";
+      import { writeFileSync } from "node:fs";
+      import { createInterface } from "node:readline";
+      const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
+      createInterface({ input: process.stdin }).on("line", (line) => {
+        const { id, method } = JSON.parse(line);
+        if (method === "initialize") send({ id, result: {} });
+        if (method === "thread/start") send({ id, result: { thread: { id: "thread-1" } } });
+        if (method !== "turn/start") return;
+        const helper = spawn(process.execPath, ["-e", "setTimeout(() => {}, 10000)"], { stdio: "inherit" });
+        writeFileSync(${JSON.stringify(pidFile)}, String(helper.pid));
+        process.exit(3);
+      });
+    `);
+    try {
+      const started = Date.now();
+      expect(await live.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({ error: "crash" });
+      expect(Date.now() - started).toBeLessThan(2500);
+      expect(live.alive).toBe(false);
+    } finally {
+      const pid = Number(await readFile(pidFile, "utf8").catch(() => ""));
+      if (pid > 0) {
+        try {
+          process.kill(pid);
+        } catch {
+          // Gone already.
+        }
+      }
+    }
+  });
+
   it("refuses grants Codex can't hold to", async () => {
     const reply = await open(undefined, [{ kind: "browser" }]).send({
       prompt: "hi",

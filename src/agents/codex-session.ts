@@ -387,6 +387,16 @@ export function openCodexSession(
       detail: missing ? "codex was not found on PATH" : error.message,
     });
   });
+  child?.on("exit", () => {
+    // A process Codex started can hold its pipes open after it ends, and Node says the session
+    // closed only once they are let go: past a grace for the rest of its output, they are.
+    const release = setTimeout(() => {
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, killGraceMs);
+    release.unref();
+    child.once("close", () => clearTimeout(release));
+  });
   child?.on("close", (code, signal) => {
     ended({
       ok: false,
