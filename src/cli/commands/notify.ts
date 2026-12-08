@@ -10,7 +10,7 @@ import {
 } from "../../chats/notify.js";
 import { ControlError } from "../../control/control-client.js";
 import { errorMessage, isRecord } from "../../core/unknown.js";
-import { loadAgentKinds } from "../../setup/config.js";
+import { loadAgentKinds } from "../../setup/agent-config.js";
 import type { Command } from "../command.js";
 
 /**

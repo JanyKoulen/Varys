@@ -1,7 +1,7 @@
 import { userToolsVariable } from "../../agents/environment.js";
 import { defined } from "../../core/defined.js";
 import { serveMcp } from "../../mcp/server.js";
-import { loadAgentKinds } from "../../setup/config.js";
+import { loadAgentKinds } from "../../setup/agent-config.js";
 import type { Command } from "../command.js";
 import { readVersion } from "../version.js";
 
