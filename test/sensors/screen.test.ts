@@ -102,7 +102,11 @@ describe("screen", () => {
   });
 
   it("says how long the keyboard and mouse have been still", async () => {
-    expect(await mac(undefined, 12_000_000_000).screen.idleMs()).toBe(12_000);
+    // A clock that stands still, as the real one may move on a millisecond during the look.
+    const screen = createScreen(async () => '    | |   "HIDIdleTime" = 12000000000\n', "darwin", {
+      now: () => 50_000,
+    });
+    expect(await screen.idleMs()).toBe(12_000);
   });
 
   it("shares one look at the keyboard and mouse among askers within a second", async () => {
