@@ -8,6 +8,7 @@ import { type AgentInfo, agentName } from "../chats/agent-registry.js";
 import { type Harness, harnessOf } from "../chats/harness.js";
 import type { ControlClient } from "../control/control-client.js";
 import { defined } from "../core/defined.js";
+import { isRecord } from "../core/unknown.js";
 import { callTool, offeredTo, type Progress, toolListing, tools } from "./tools.js";
 
 // A minimal MCP server over stdio (newline-delimited JSON-RPC 2.0). Varys only needs a few
@@ -110,22 +111,19 @@ export interface McpHandler {
   close(): Promise<void>;
 }
 
-/** The id of a request too broken to handle, so the error still answers it when it can. */
-function idOf(message: unknown): string | number | null {
-  if (typeof message !== "object" || message === null || !("id" in message)) return null;
-  return typeof message.id === "string" || typeof message.id === "number" ? message.id : null;
+/** A request's id or a progress token, kept under `key` in a JSON object, when it holds one. */
+function idUnder(value: unknown, key: string): string | number | undefined {
+  const id = isRecord(value) ? value[key] : undefined;
+  return typeof id === "string" || typeof id === "number" ? id : undefined;
+}
+
+/** The JSON-RPC answer to a request that failed, `id` being null when it can't be told. */
+function rpcError(id: string | number | null, code: number, message: string): Json {
+  return { jsonrpc: "2.0", id, error: { code, message } };
 }
 
 /** How often a watch says how far it has got. */
 const progressEveryMs = 10_000;
-
-/** The token a call asks to hear its progress by (MCP: `params._meta.progressToken`). */
-function progressToken(params: Record<string, unknown> | undefined): string | number | undefined {
-  const meta = params?._meta;
-  if (typeof meta !== "object" || meta === null || !("progressToken" in meta)) return undefined;
-  const token = meta.progressToken;
-  return typeof token === "string" || typeof token === "number" ? token : undefined;
-}
 
 /**
  * Reports one call's progress by its token. MCP wants the count to go up with every report,
@@ -231,21 +229,14 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
 
   const handle = async (message: unknown): Promise<Json | undefined> => {
     const parsed = requestSchema.safeParse(message);
-    if (!parsed.success) {
-      return {
-        jsonrpc: "2.0",
-        id: idOf(message),
-        error: { code: -32600, message: "Invalid request" },
-      };
-    }
+    // A request too broken to handle still gets its id back when it has one.
+    if (!parsed.success) return rpcError(idUnder(message, "id") ?? null, -32600, "Invalid request");
     const { id: requestId, method, params } = parsed.data;
     if (requestId === undefined) {
       // The agent gave up on a call, e.g. the user pressed Esc: stop asking or watching.
       if (method === "notifications/cancelled") {
-        const cancelled = params?.requestId;
-        if (typeof cancelled === "string" || typeof cancelled === "number") {
-          running.get(cancelled)?.abort();
-        }
+        const cancelled = idUnder(params, "requestId");
+        if (cancelled !== undefined) running.get(cancelled)?.abort();
       }
       return undefined;
     }
@@ -258,10 +249,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
     switch (method) {
       case "initialize": {
         const clientInfo = params?.clientInfo;
-        from =
-          typeof clientInfo === "object" && clientInfo !== null && "name" in clientInfo
-            ? askerName(clientInfo.name, options.kinds)
-            : undefined;
+        from = isRecord(clientInfo) ? askerName(clientInfo.name, options.kinds) : undefined;
         if (options.inbox === true && registration === undefined) {
           baseName = agentName(from, folder);
           agent = { id, name: baseName };
@@ -297,15 +285,12 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
       case "tools/call": {
         // MCP answers a call to a tool it doesn't list with a protocol error, not a result.
         if (!tools.some((tool) => tool.name === params?.name)) {
-          return {
-            jsonrpc: "2.0",
-            id: requestId,
-            error: { code: -32602, message: `Unknown tool: ${String(params?.name)}` },
-          };
+          return rpcError(requestId, -32602, `Unknown tool: ${String(params?.name)}`);
         }
         const call = new AbortController();
         running.set(requestId, call);
-        const token = progressToken(params);
+        // MCP: a call asks to hear its progress by `params._meta.progressToken`.
+        const token = idUnder(params?._meta, "progressToken");
         const progress =
           token === undefined || options.notify === undefined
             ? undefined
@@ -319,10 +304,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
             userTools: options.userTools !== false,
             takesMessages,
             signal: AbortSignal.any([call.signal, stopped.signal]),
-            ...(options.toolTimeoutSeconds === undefined
-              ? {}
-              : { toolTimeoutSeconds: options.toolTimeoutSeconds }),
-            ...defined({ progress }),
+            ...defined({ progress, toolTimeoutSeconds: options.toolTimeoutSeconds }),
           });
           // Nobody waits for the answer to a cancelled call: MCP says to send none.
           return call.signal.aborted || stopped.signal.aborted ? undefined : reply(result);
@@ -332,11 +314,7 @@ export function createMcpHandler(options: McpServerOptions): McpHandler {
         }
       }
       default:
-        return {
-          jsonrpc: "2.0",
-          id: requestId,
-          error: { code: -32601, message: `Unknown method: ${method}` },
-        };
+        return rpcError(requestId, -32601, `Unknown method: ${method}`);
     }
   };
 
@@ -383,7 +361,7 @@ export async function serveMcp(
     try {
       message = JSON.parse(line);
     } catch {
-      send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      send(rpcError(null, -32700, "Parse error"));
       continue;
     }
     // Requests run concurrently, so a slow `ask` doesn't hold up pings or other calls.
@@ -404,7 +382,7 @@ export async function serveMcp(
 async function answer(handle: McpHandler, message: unknown): Promise<Json | Json[] | undefined> {
   if (!Array.isArray(message)) return handle(message);
   if (message.length === 0) {
-    return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } };
+    return rpcError(null, -32600, "Invalid request");
   }
   const replies = (await Promise.all(message.map(handle))).filter(
     (reply): reply is Json => reply !== undefined,
