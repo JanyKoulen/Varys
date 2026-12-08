@@ -30,6 +30,7 @@
   "files": [
     "adapters",
     "dist",
+    "!dist/**/*.map",
     "native",
     "plugin",
     ".claude-plugin",
@@ -39,7 +40,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json && node scripts/build-pages.mjs && node scripts/stamp-build.mjs",
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/build-pages.mjs && node scripts/stamp-build.mjs",
     "prepare": "npm run build",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pages.json && tsc -p adapters/tsconfig.json",
     "lint": "biome check .",
