@@ -14,6 +14,11 @@ const maxBody = 1.5 * 1024 * 1024;
 const maxPicture = 1024 * 1024;
 const maxData = 2000;
 const perSecond = 5;
+const shortestToken = 16;
+// Wrong tokens one address may try in a minute before it has to wait out the rest of it.
+const wrongPerMinute = 10;
+// The most addresses whose wrong tokens are counted at once.
+const maxCounted = 1000;
 // Varys's own events, which no device may send.
 const reserved =
   "user_said person_entered person_left agent_notification schedule schedule_tick custom";
@@ -102,6 +107,11 @@ function readSettings(settings) {
     fail("port must be a number from 1 to 65535");
   }
   if (typeof token !== "string" || token.length === 0) fail("the token setting is missing");
+  if (token.length < shortestToken) {
+    fail(
+      `the token must be at least ${shortestToken} characters; make one with: openssl rand -hex 16`,
+    );
+  }
   if (events !== undefined && !(Array.isArray(events) && events.every(isName))) {
     fail("events must be a list of event names, such as doorbell_pressed");
   }
@@ -137,6 +147,11 @@ function start(given) {
 
   /** @type {number[]} */
   const recent = [];
+  /**
+   * Wrong tokens by the address they came from, counted from the first in the last minute.
+   * @type {Map<string, { count: number, since: number }>}
+   */
+  const wrong = new Map();
   /** @type {Promise<unknown>} */
   let queue = Promise.resolve();
 
@@ -150,12 +165,24 @@ function start(given) {
       response.end(JSON.stringify(body));
     };
     const url = new URL(request.url ?? "/", "http://adapter");
+    const now = Date.now();
+    const address = request.socket.remoteAddress ?? "";
+    const tries = wrong.get(address);
+    if (tries !== undefined && now - tries.since > 60_000) wrong.delete(address);
+    else if (tries !== undefined && tries.count >= wrongPerMinute) {
+      return answer(429, { error: "Too many wrong tokens; try again in a minute" });
+    }
     const bearer = /^Bearer (.+)$/.exec(request.headers.authorization ?? "")?.[1];
     if (!rightToken(bearer ?? url.searchParams.get("token") ?? undefined)) {
+      const counted = wrong.get(address);
+      if (counted === undefined) {
+        // The oldest address counted makes room for a new one.
+        if (wrong.size >= maxCounted) wrong.delete(wrong.keys().next().value ?? "");
+        wrong.set(address, { count: 1, since: now });
+      } else counted.count += 1;
       return answer(401, { error: "Needs the token" });
     }
     // Counted once the token is right, so calls without it can't hold back the real ones.
-    const now = Date.now();
     while (recent.length > 0 && (recent[0] ?? 0) < now - 1000) recent.shift();
     if (recent.length >= perSecond) return answer(429, { error: "Too many requests; slow down" });
     recent.push(now);

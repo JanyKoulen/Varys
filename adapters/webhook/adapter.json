@@ -10,7 +10,7 @@
       "default": 8790
     },
     "token": {
-      "about": "The key every request carries, as Authorization: Bearer <token> or ?token=<token>.",
+      "about": "The key every request carries, as Authorization: Bearer <token> or ?token=<token>. At least 16 characters.",
       "secret": true,
       "required": true
     },
