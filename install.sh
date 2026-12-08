@@ -116,10 +116,10 @@ if [ "$os" = darwin ] && [ "$(sysctl -in sysctl.proc_translated 2>/dev/null)" = 
   arch=arm64
 fi
 
-# Downloads $1 to the file $2.
+# Downloads $1 to the file $2. curl follows a redirect only to another https address.
 download() {
   if command -v curl >/dev/null 2>&1; then
-    curl -fsSL --retry 3 -o "$2" "$1"
+    curl -fsSL --proto-redir '=https' --tlsv1.2 --retry 3 -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then
     wget -q -O "$2" "$1"
   else

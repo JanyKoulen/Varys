@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
@@ -14,7 +14,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 // install.sh, run for real against a small stand-in for Varys packed with `npm pack`, in a home
@@ -310,6 +310,38 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     expect(run.code).toBe(1);
     expect(run.out).toContain("doesn't match its published checksum");
     expect(existsSync(join(run.home, ".varys", "node"))).toBe(false);
+  }, 60_000);
+
+  it("follows a download's redirect only to an https address", async () => {
+    // A mirror whose every answer sends curl on to the same file over plain http.
+    const files = fileURLToPath(await makeMirror());
+    const server = spawn(realNode, [
+      "-e",
+      `const http = require("node:http"), fs = require("node:fs"), path = require("node:path");
+      const server = http.createServer((request, response) => {
+        if (!request.url.startsWith("/files/")) {
+          response.writeHead(302, { location: "http://127.0.0.1:" + server.address().port + "/files" + request.url });
+          return response.end();
+        }
+        fs.createReadStream(path.join(process.argv[1], request.url.slice(6))).pipe(response);
+      });
+      server.listen(0, "127.0.0.1", () => console.log(server.address().port));`,
+      files,
+    ]);
+    try {
+      const port = await new Promise<string>((found) =>
+        server.stdout.once("data", (chunk: Buffer) => found(chunk.toString().trim())),
+      );
+      const run = await install(["--from", tarball], {
+        node: false,
+        env: { VARYS_NODE_MIRROR: `http://127.0.0.1:${port}` },
+      });
+      expect(run.code).toBe(1);
+      expect(run.out).toContain("couldn't reach");
+      expect(existsSync(join(run.home, ".varys", "node"))).toBe(false);
+    } finally {
+      server.kill();
+    }
   }, 60_000);
 
   it("installs nothing from npm while the package called varys isn't this project's", async () => {
