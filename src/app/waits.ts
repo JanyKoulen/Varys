@@ -62,8 +62,8 @@ export interface WaitsParts {
    * for none. Unset, Varys can't ask, so no wait's message goes out unasked.
    */
   ask?: (question: string, signal?: AbortSignal) => Promise<string>;
-  /** The event as the log says it. */
-  describe: (event: VarysEvent) => string;
+  /** The event as the log says it; with `words: false`, without what came with it. */
+  describe: (event: VarysEvent, options?: { words?: boolean }) => string;
   nameOf: (deviceId: string) => string;
   /** The time of day as the session is told it, e.g. "18:04:31". */
   clock: () => string;
@@ -353,7 +353,12 @@ export function createWaits(parts: WaitsParts): Waits {
         ? undefined
         : parts.deliverTo(
             session.socket,
-            watchMessage(watch, parts.describe(event), parts.clock()),
+            watchMessage(
+              watch,
+              parts.describe(event, { words: false }),
+              parts.clock(),
+              event.type === "custom" ? event.data : undefined,
+            ),
           );
     const acting =
       watch.action === undefined

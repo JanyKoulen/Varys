@@ -427,12 +427,12 @@ export function createApp(parts: AppParts): App {
     }
   }
 
-  function describe(event: VarysEvent): string {
+  function describe(event: VarysEvent, options: { words?: boolean } = {}): string {
     if (event.type === "user_said" && !parts.showTranscripts) {
       record(`heard on ${nameOf(event.deviceId)}: "${event.transcript}"`);
       return `heard a request (${nameOf(event.deviceId)})`;
     }
-    const text = describeEvent(event);
+    const text = describeEvent(event, options);
     return "deviceId" in event && event.deviceId !== undefined
       ? text.replaceAll(event.deviceId, nameOf(event.deviceId))
       : text;

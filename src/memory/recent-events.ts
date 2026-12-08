@@ -52,17 +52,24 @@ function quote(text: string): string {
   return `"${short.replaceAll('"', "'")}"`;
 }
 
-/** One line describing an event, for prompts and the recent-events file. */
-export function describeEvent(event: VarysEvent): string {
+/**
+ * One line describing an event, for prompts and the recent-events file. With `words: false` it
+ * leaves out what was said or sent with the event, for a prompt that fences those off below.
+ */
+export function describeEvent(event: VarysEvent, { words = true } = {}): string {
   switch (event.type) {
     case "person_entered":
       return `someone came in (seen by ${event.deviceId})`;
     case "person_left":
       return `the room became empty (seen by ${event.deviceId})`;
     case "user_said":
-      return `the user said ${quote(event.transcript)} (heard by ${event.deviceId})`;
+      return words
+        ? `the user said ${quote(event.transcript)} (heard by ${event.deviceId})`
+        : `the user spoke (heard by ${event.deviceId})`;
     case "agent_notification":
-      return `${event.source} reported ${quote(event.message)}`;
+      return words
+        ? `${event.source} reported ${quote(event.message)}`
+        : `${event.source} reported`;
     case "schedule_tick":
       return event.due === undefined
         ? `the "${event.routine}" schedule fired`
@@ -92,7 +99,9 @@ export function describeEvent(event: VarysEvent): string {
       const from = event.source === undefined ? "" : ` from ${event.source}`;
       const on = event.deviceId === undefined ? "" : ` (on ${event.deviceId})`;
       const data =
-        event.data === undefined || event.data.trim() === "" ? "" : `: ${quote(event.data)}`;
+        !words || event.data === undefined || event.data.trim() === ""
+          ? ""
+          : `: ${quote(event.data)}`;
       return `the ${event.name} event came${from}${on}${data}`;
     }
   }

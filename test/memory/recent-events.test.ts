@@ -48,6 +48,20 @@ describe("describeEvent", () => {
     ).toBe("the lights_on event came (on cam)");
   });
 
+  it("leaves out what was said or sent with an event when asked to", () => {
+    const at = iso(8, 0);
+    const bare = { words: false };
+    expect(
+      describeEvent({ type: "custom", name: "build_failed", source: "Codex", data: "x", at }, bare),
+    ).toBe("the build_failed event came from Codex");
+    expect(describeEvent({ type: "user_said", deviceId: "mic", transcript: "x", at }, bare)).toBe(
+      "the user spoke (heard by mic)",
+    );
+    expect(
+      describeEvent({ type: "agent_notification", source: "Codex", message: "x", at }, bare),
+    ).toBe("Codex reported");
+  });
+
   it("says which sound stopped, and after how long", () => {
     const stopped = (name: string, data: string) =>
       describeEvent({
