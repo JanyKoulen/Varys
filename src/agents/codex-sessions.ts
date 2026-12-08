@@ -1,7 +1,6 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import WebSocket from "ws";
 import { z } from "zod";
 import { errorCode } from "../core/unknown.js";
 import type { OpenSession } from "./kind.js";
@@ -83,13 +82,16 @@ const noService = new Set(["ENOENT", "ECONNREFUSED", "ENOTSOCK"]);
  * Codex's open sessions, from its shared service; none when the service isn't running, and
  * undefined when it can't tell. Never throws.
  */
-export function codexOpenSessions(
+export async function codexOpenSessions(
   options: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<OpenSession[] | undefined> {
   const socket = codexServiceSocket(options.env);
   // No service, so no session is open through it; nothing to start.
-  if (!existsSync(socket)) return Promise.resolve([]);
-  if (options.signal?.aborted === true) return Promise.resolve(undefined);
+  if (!existsSync(socket)) return [];
+  // Loaded only here: agents' hooks load this file through the list of agent kinds, and never
+  // call it.
+  const { default: WebSocket } = await import("ws");
+  if (options.signal?.aborted === true) return undefined;
 
   return new Promise((resolve) => {
     let settled = false;
