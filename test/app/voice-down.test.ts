@@ -76,9 +76,30 @@ describe("why the live voice can't hear the user", () => {
     expect(t.checks()).toBe(0);
   });
 
+  it("says the connection dropped, and to wake it again, when the key and the network work", async () => {
+    const t = setup({ ok: true });
+    expect(await t.voiceDown("connection_lost")).toBe(
+      "I lost my connection to OpenAI. Say Hey Varys to start again.",
+    );
+    expect(t.shown).toEqual([
+      'The live voice lost its connection to OpenAI; the key and the internet connection work. Say "Hey Varys" to start again.',
+    ]);
+  });
+
+  it("says the network is down when the connection dropped with it", async () => {
+    const t = setup({
+      ok: false,
+      rejected: false,
+      detail: "couldn't find api.openai.com: is this computer online?",
+    });
+    expect(await t.voiceDown("connection_lost")).toBe(
+      "I can't hear you: I can't reach OpenAI. Check this computer's internet connection.",
+    );
+  });
+
   it("says nothing for an ending that needs no word", async () => {
     const t = setup({ ok: true });
-    expect(await t.voiceDown("connection_lost")).toBeUndefined();
+    expect(await t.voiceDown("closed")).toBeUndefined();
     expect(await t.voiceDown("close_requested")).toBeUndefined();
     expect(t.checks()).toBe(0);
     expect(t.shown).toEqual([]);

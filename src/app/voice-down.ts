@@ -1,7 +1,8 @@
 import type { KeyCheck } from "../setup/key-check.js";
 
 // The one line Varys says and shows when the live voice drops a conversation by itself: what went
-// wrong (a key OpenAI turned down, no credit, no network) and the one thing to do about it.
+// wrong (a key OpenAI turned down, no credit, no network, a dropped connection) and the one thing
+// to do about it.
 
 export interface VoiceDownOptions {
   /** Asks OpenAI whether the key works, to tell a key it turns down from a network that is down. */
@@ -84,6 +85,18 @@ export function createVoiceDown(
       case "could_not_connect":
         explained = fromCheck(await check());
         break;
+      case "connection_lost": {
+        // It was working a moment ago: a check that finds nothing wrong means a blip.
+        const result = await check();
+        explained = result.ok
+          ? {
+              said: "I lost my connection to OpenAI. Say Hey Varys to start again.",
+              shown:
+                'The live voice lost its connection to OpenAI; the key and the internet connection work. Say "Hey Varys" to start again.',
+            }
+          : fromCheck(result);
+        break;
+      }
       case "key_rejected":
         explained = keyRejected("");
         break;

@@ -154,12 +154,37 @@ describe("hearing on this computer while the live voice is down", () => {
     expect(t.live.sessions).toHaveLength(2);
   });
 
+  it("goes on hearing on this computer when the connection drops, and tries the live voice next time", async () => {
+    const t = setup();
+    const session = t.voice.start(profile, handOff, "computer");
+    const heard: string[] = [];
+    session.onTranscript((update) => heard.push(update.text));
+    t.live.sessions[0]?.say({ speaker: "user", text: "Check the build." });
+    // A Wi-Fi blip mid-conversation: the conversation goes on, and Varys says so.
+    t.live.sessions[0]?.end("connection_lost");
+    await settle();
+    expect(t.local.sessions).toHaveLength(1);
+    expect(t.told).toEqual([
+      "computer: I lost my connection to OpenAI, so I'm listening on this computer for now. Go ahead.",
+    ]);
+    expect(t.causes).toEqual(["connection_lost"]);
+    t.local.sessions[0]?.say({ speaker: "user", text: "And run the tests." });
+    expect(heard).toEqual(["Check the build.", "And run the tests."]);
+    await session.close();
+
+    // A blip doesn't keep the live voice away: the next conversation tries it at once.
+    t.later(1000);
+    t.voice.start(profile, handOff, "computer");
+    expect(t.live.sessions).toHaveLength(2);
+    expect(t.local.sessions).toHaveLength(1);
+  });
+
   it("ends as usual for any other ending", async () => {
     const t = setup();
     const session = t.voice.start(profile, handOff, "computer");
-    t.live.sessions[0]?.end("connection_lost");
+    t.live.sessions[0]?.end("closed");
     await session.ended;
-    expect(session.endReason).toBe("connection_lost");
+    expect(session.endReason).toBe("closed");
     expect(t.local.sessions).toEqual([]);
     expect(t.told).toEqual([]);
   });

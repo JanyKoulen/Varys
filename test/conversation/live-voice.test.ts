@@ -1648,9 +1648,9 @@ describe("live voice", () => {
     // An ending that needs no word says nothing.
     t.wake("computer");
     await flush();
-    t.conversation.sessions[1]?.end("connection_lost");
+    t.conversation.sessions[1]?.end("closed");
     await flush();
-    expect(reasons).toEqual(["could_not_connect", "connection_lost"]);
+    expect(reasons).toEqual(["could_not_connect", "closed"]);
     expect(t.spoken).toHaveLength(1);
   });
 

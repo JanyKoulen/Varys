@@ -24,7 +24,12 @@ export interface LiveVoiceFallbackOptions {
 }
 
 /** Endings that say the live voice can't be used right now, rather than that a talk is over. */
-const downReasons = new Set(["could_not_connect", "key_rejected", "out_of_credit"]);
+const downReasons = new Set([
+  "could_not_connect",
+  "key_rejected",
+  "out_of_credit",
+  "connection_lost",
+]);
 /**
  * What Varys says as it switches: why, when it is something the user can do something about,
  * since a key OpenAI turned down or an account out of credit won't come right by itself.
@@ -35,17 +40,19 @@ function switchLine(reason: string): string {
       ? "OpenAI turned down my key"
       : reason === "out_of_credit"
         ? "the OpenAI account is out of credit"
-        : "my live voice isn't working";
+        : reason === "connection_lost"
+          ? "I lost my connection to OpenAI"
+          : "my live voice isn't working";
   const first = why.charAt(0).toUpperCase() + why.slice(1);
   return `${first}, so I'm listening on this computer for now. Go ahead.`;
 }
 
 /**
- * Conversations that go on when the live voice can't: when it can't connect or OpenAI turns it
- * down, the conversation goes on with speech-to-text on this computer, the way Varys talks
- * without an OpenAI key, and Varys says so once. Later conversations start that way at once,
- * until the live voice is tried again a few minutes on, as the cloud voice falls back to the
- * local one (voice-fallback.ts).
+ * Conversations that go on when the live voice can't: when it can't connect, its connection
+ * drops or OpenAI turns it down, the conversation goes on with speech-to-text on this computer,
+ * the way Varys talks without an OpenAI key, and Varys says so once. Unless the connection only
+ * dropped, later conversations start that way at once, until the live voice is tried again a few
+ * minutes on, as the cloud voice falls back to the local one (voice-fallback.ts).
  */
 export function withLiveVoiceFallback(
   primary: ConversationVoice,
@@ -72,11 +79,17 @@ export function withLiveVoiceFallback(
       });
 
       const goLocal = (reason: string) => {
-        fallbackUntil = now() + retryAfterMs;
         void options.voiceDown?.(reason).catch(() => undefined);
-        options.log(
-          `Hearing you on this computer until the live voice works again; trying it again in ${Math.round(retryAfterMs / 60_000)} minutes.`,
-        );
+        // A connection that worked and then dropped is most often a blip: the next
+        // conversation tries the live voice again at once.
+        if (reason === "connection_lost") {
+          options.log("Hearing you on this computer for the rest of this conversation.");
+        } else {
+          fallbackUntil = now() + retryAfterMs;
+          options.log(
+            `Hearing you on this computer until the live voice works again; trying it again in ${Math.round(retryAfterMs / 60_000)} minutes.`,
+          );
+        }
         current = fallback.start(profile, handOff, deviceId);
         current.onTranscript(emit);
         void current.ended.then(resolveEnded);
