@@ -1,4 +1,4 @@
-import { mkdtemp, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -156,6 +156,23 @@ describe("Varys's OpenCode bridge", () => {
         },
       },
     ]);
+  });
+
+  it("opens no inbox for a session whose id isn't a plain name", async () => {
+    const { client } = fakeClient();
+    const bridge = start(client);
+    await writeFile(join(folder, "keep.sock"), "kept");
+    await bridge.event({
+      event: {
+        type: "session.created",
+        properties: { info: { id: "x/../../keep", directory: "/work/app" } },
+      },
+    });
+    await bridge.event({
+      event: { type: "session.deleted", properties: { info: { id: "x/../../keep" } } },
+    });
+    expect(reports.map(({ inbox }) => inbox)).toEqual([undefined, undefined]);
+    expect(await readFile(join(folder, "keep.sock"), "utf8")).toBe("kept");
   });
 
   it("tells the session what Varys said at its start, in its system prompt", async () => {

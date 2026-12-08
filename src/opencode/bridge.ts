@@ -297,7 +297,8 @@ export function createBridge(options: BridgeOptions): Bridge {
   };
 
   const openInbox = async (sessionID: string): Promise<OpenSession["inbox"]> => {
-    if (options.inboxFolder === undefined) return undefined;
+    // The id goes into a file name that is later removed: only letters, digits, _ and -.
+    if (options.inboxFolder === undefined || !/^[\w-]+$/.test(sessionID)) return undefined;
     await mkdir(options.inboxFolder, { recursive: true, mode: 0o700 });
     const path = join(options.inboxFolder, `opencode-${sessionID}.sock`);
     // One left by an OpenCode that didn't close cleanly.
