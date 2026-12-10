@@ -349,14 +349,50 @@ export function hookOutput(
   options: { run?: boolean } = {},
 ): string {
   if (decision === "unclear" && options.run !== true) return "{}";
-  const message =
-    decision === "deny"
-      ? `The user said no out loud: "${answer}"`
-      : "The user didn't give a clear yes out loud, so this wasn't done. Tell them, and ask again if it's still needed.";
+  const message = refusal(decision, answer);
   return JSON.stringify({
     hookSpecificOutput: {
       hookEventName: "PermissionRequest",
       decision: decision === "allow" ? { behavior: "allow" } : { behavior: "deny", message },
+    },
+  });
+}
+
+/** Why a step wasn't done, for the agent to tell the user. */
+function refusal(decision: Approval, answer: string): string {
+  return decision === "deny"
+    ? `The user said no out loud: "${answer}"`
+    : "The user didn't give a clear yes out loud, so this wasn't done. Tell them, and ask again if it's still needed.";
+}
+
+/** What Codex passes a PreToolUse hook on stdin, as far as Varys reads it. */
+export const codexToolCallSchema = z.object({
+  hook_event_name: z.literal("PreToolUse"),
+  session_id: z.string().min(1).max(200).optional(),
+  cwd: z.string().min(1).max(1024).optional(),
+  tool_name: z.string().min(1).max(200),
+  tool_input: z
+    .record(z.string(), z.unknown())
+    .nullish()
+    .transform((input) => input ?? {}),
+});
+
+/** Said to Codex when Varys couldn't ask, e.g. it stopped while the run went on. */
+export const couldNotAsk =
+  "Varys couldn't ask the user out loud, so this wasn't done. Tell them, and ask again if it's still needed.";
+
+/**
+ * Codex's PreToolUse hook's answer before an ask-first step in a run Varys started. On a yes
+ * Codex goes on, its own checks still deciding as always; otherwise the step is stopped, and
+ * Codex is told why. Codex can't be told to ask on screen: a run has none.
+ */
+export function askFirstOutput(decision: Approval, answer = "", reason?: string): string {
+  if (decision === "allow") return "{}";
+  return JSON.stringify({
+    hookSpecificOutput: {
+      hookEventName: "PreToolUse",
+      permissionDecision: "deny",
+      permissionDecisionReason: reason ?? refusal(decision, answer),
     },
   });
 }

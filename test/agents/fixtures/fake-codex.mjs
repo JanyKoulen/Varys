@@ -1,5 +1,6 @@
 // Stands in for `codex` in tests. Behaviour is chosen with FAKE_MODE; FAKE_RECORD names a file
-// that receives the arguments, stdin and relevant environment of the call.
+// that receives the arguments, stdin and relevant environment of the call. With `app-server`
+// it is fake-codex-app-server.mjs, recording to FAKE_SERVER_RECORD.
 import { readFileSync, writeFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
@@ -16,12 +17,16 @@ function optionValue(flag) {
   return index === -1 ? undefined : args[index + 1];
 }
 
+// `codex app-server`, which Varys asks how to trust a run's hooks.
+if (args.includes("app-server")) await import("./fake-codex-app-server.mjs");
+
 let stdin = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
   stdin += chunk;
 });
 process.stdin.on("end", () => {
+  if (args.includes("app-server")) return;
   if (process.env.FAKE_RECORD) {
     const schemaPath = optionValue("--output-schema");
     const schema = schemaPath ? JSON.parse(readFileSync(schemaPath, "utf8")) : undefined;

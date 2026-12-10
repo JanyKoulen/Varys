@@ -228,3 +228,73 @@ export async function trustCodexHooks(
     return { unavailable: errorMessage(error) };
   }
 }
+
+// A run with the user's tools gets a hook of its own for the ask-first steps, given with `-c`
+// (Codex's session flags) and trusted the same way: Codex lists it with the key and hash it would
+// look for, and the run is started with those in `hooks.state`, which Codex reads from the
+// session flags too. Nothing is written to the user's config, and no other hook is trusted.
+
+/** How long a hook that asks out loud may take: two questions and their answers. */
+export const askingHookSeconds = 600;
+
+/** The `-c` keys and values that give Codex these hooks, as Codex's config spells them. */
+export function sessionHooks(hooks: readonly WantedCodexHook[]): Record<string, unknown> {
+  const byEvent = new Map<string, unknown[]>();
+  for (const hook of hooks) {
+    const group = {
+      ...(hook.matcher === undefined ? {} : { matcher: hook.matcher }),
+      hooks: [{ type: "command", command: hook.command, timeout: askingHookSeconds }],
+    };
+    byEvent.set(hook.event, [...(byEvent.get(hook.event) ?? []), group]);
+  }
+  return Object.fromEntries([...byEvent].map(([event, groups]) => [`hooks.${event}`, groups]));
+}
+
+/** A value as TOML writes it inline, for `-c key=value`: Codex reads anything else as a string. */
+export function tomlValue(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(tomlValue).join(", ")}]`;
+  if (isRecord(value)) {
+    const entries = Object.entries(value).map(
+      ([key, item]) => `${JSON.stringify(key)} = ${tomlValue(item)}`,
+    );
+    return `{${entries.join(", ")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** `-c` arguments for these config entries. */
+export function configArgs(config: Record<string, unknown>): string[] {
+  return Object.entries(config).flatMap(([key, value]) => ["-c", `${key}=${tomlValue(value)}`]);
+}
+
+/**
+ * The `hooks.state` that trusts these hooks given with `-c`, as Codex lists them; undefined when
+ * it doesn't list each of them, as a Codex too old for hooks doesn't.
+ */
+export async function sessionHookTrust(
+  request: CodexRequest,
+  cwd: string,
+  wanted: readonly WantedCodexHook[],
+): Promise<Record<string, { trusted_hash: string }> | undefined> {
+  const listed = (await listCodexHooks(request, cwd)).filter(
+    (hook) => hook.source === "sessionFlags" && isWantedHook(hook, wanted),
+  );
+  return listed.length < wanted.length ? undefined : trustedState(listed);
+}
+
+/**
+ * Asks Codex, in an app-server of its own, how it would trust these hooks given with `-c` in a
+ * run from `program.cwd`; undefined when it can't say.
+ */
+export async function runHookTrust(
+  program: CodexProgram,
+  wanted: readonly WantedCodexHook[],
+): Promise<Record<string, { trusted_hash: string }> | undefined> {
+  try {
+    return await withCodexAppServer(program, configArgs(sessionHooks(wanted)), (request) =>
+      sessionHookTrust(request, program.cwd, wanted),
+    );
+  } catch {
+    return undefined;
+  }
+}

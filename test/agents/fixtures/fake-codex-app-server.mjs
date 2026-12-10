@@ -9,19 +9,38 @@
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
-const record = process.env.FAKE_RECORD;
+const record = process.env.FAKE_SERVER_RECORD ?? process.env.FAKE_RECORD;
 const log = { args: process.argv.slice(2), run: process.env.VARYS_RUN, requests: [] };
 const save = () => record && writeFileSync(record, JSON.stringify(log));
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const notify = (method, params) => send({ method, params });
 
+/** The hooks given with `-c hooks.<Event>=[…]`, in the inline TOML Varys writes. */
+function sessionFlagHooks(args) {
+  return args.flatMap((arg, index) => {
+    const found = args[index - 1] === "-c" ? /^hooks\.(\w+)=(.*)$/s.exec(arg) : null;
+    if (found === null || found[1] === "state") return [];
+    const event = `${found[1][0].toLowerCase()}${found[1].slice(1)}`;
+    const groups = JSON.parse(found[2].replace(/("(?:[^"\\]|\\.)*") = /g, "$1: "));
+    return groups.flatMap((group, groupIndex) =>
+      group.hooks.map((hook, hookIndex) => ({
+        key: `/<session-flags>/config.toml:${event}:${groupIndex}:${hookIndex}`,
+        eventName: event,
+        command: hook.command,
+        matcher: group.matcher ?? null,
+        source: "sessionFlags",
+        sourcePath: "/<session-flags>/config.toml",
+      })),
+    );
+  });
+}
+
 /** Hooks Codex would find, each trusted once its hash is written to hooks.state. */
-const hooks = JSON.parse(process.env.FAKE_HOOKS ?? "[]").map((hook) => ({
-  trustStatus: "untrusted",
-  ...hook,
-  currentHash: `sha256:${hook.command}`,
-}));
+const hooks = [
+  ...JSON.parse(process.env.FAKE_HOOKS ?? "[]"),
+  ...sessionFlagHooks(process.argv.slice(2)),
+].map((hook) => ({ trustStatus: "untrusted", ...hook, currentHash: `sha256:${hook.command}` }));
 
 let threadId;
 let turns = 0;

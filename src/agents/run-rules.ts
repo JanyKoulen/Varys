@@ -7,13 +7,14 @@ export const riskyActions =
   "buying, pushing code, changing settings)";
 
 /**
- * What Varys's runs and chats ask out loud through Claude Code's own permission check (the
- * ask-first rules and checks, and the hooks that ask). Asking first in words as well would ask
- * the user twice, and a yes said to Claude in words can't lift a step auto mode stopped anyway.
+ * What Varys's runs and chats ask out loud through the agent's permission check: Claude Code's
+ * ask-first rules and checks and the hooks that ask, Codex's hook for the same ask-first rules.
+ * Asking first in words as well would ask the user twice, and a yes said to Claude in words
+ * can't lift a step auto mode stopped anyway.
  */
 export const checkedActions =
-  "Claude Code's permission check asks the user out loud, through Varys, before anything that " +
-  "sends a message or email, deletes, buys or pushes code";
+  "The permission check asks the user out loud, through Varys, before anything that sends a " +
+  "message or email, deletes, buys or pushes code";
 
 /**
  * The user may be at this computer, working in another window: a job they only need done (the

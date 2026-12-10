@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCodexAgent } from "../../src/agents/codex.js";
+import { codexAskYourselfNote } from "../../src/agents/codex-args.js";
 import { codexItemTool, codexTurnReply } from "../../src/agents/codex-session.js";
 import type { AgentSession, ToolGrant } from "../../src/core/providers.js";
 import { turnPastItsLimit } from "./turn-clock.js";
@@ -138,6 +139,46 @@ describe("Codex session", () => {
       approvalsReviewer: "auto_review",
     });
     expect(String(start?.params.developerInstructions)).toMatch(/asking to leave the sandbox/);
+  });
+
+  it("asks out loud before ask-first steps with the user's tools, trusted as Codex says", async () => {
+    const approve = "varys approve --source codex";
+    const agent = createCodexAgent({
+      cwd: scratch,
+      command: process.execPath,
+      commandArgs: [fakeServer],
+      env: { ...process.env, FAKE_RECORD: record, CODEX_HOME: scratch },
+      killGraceMs: 200,
+      approveCommand: approve,
+    });
+    session = agent.openSession?.({ runId: "run-1", tools: [{ kind: "user" }] });
+    expect(await session?.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({ ok: true });
+    const log = await recorded();
+    expect(log.args.at(-1)).toBe("app-server");
+    expect(log.args.find((arg) => arg.startsWith("hooks.PreToolUse="))).toContain(approve);
+    const start = log.requests.find((request) => request.method === "thread/start");
+    expect(start?.params.config).toMatchObject({
+      "hooks.state": {
+        "/<session-flags>/config.toml:preToolUse:0:0": { trusted_hash: `sha256:${approve}` },
+      },
+    });
+    expect(String(start?.params.developerInstructions)).not.toContain(codexAskYourselfNote);
+  });
+
+  it("gives no hooks to a session without the user's tools", async () => {
+    const agent = createCodexAgent({
+      cwd: scratch,
+      command: process.execPath,
+      commandArgs: [fakeServer],
+      env: { ...process.env, FAKE_RECORD: record, CODEX_HOME: scratch },
+      killGraceMs: 200,
+      approveCommand: "varys approve --source codex",
+    });
+    session = agent.openSession?.({ runId: "run-1", tools: [{ kind: "read" }] });
+    expect(await session?.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({ ok: true });
+    const log = await recorded();
+    expect(log.args).toEqual(["app-server"]);
+    expect(log.requests.map((request) => request.method)).not.toContain("hooks/list");
   });
 
   it("resumes the earlier thread, or starts anew when it is gone", async () => {

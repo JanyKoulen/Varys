@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { AgentRequest } from "../core/providers.js";
+import { askFirstMatcher } from "./ask-first.js";
+import { configArgs, type WantedCodexHook } from "./codex-hooks.js";
 import { userToolsVariable } from "./environment.js";
 import { checkEditPath, checkImage, checkName } from "./grants.js";
 import { replyInstructionsIn } from "./reply.js";
@@ -25,7 +27,36 @@ export interface CodexOptions {
   killGraceMs?: number;
   /** The language spoken answers are written in, by name; English when unset. */
   language?: string;
+  /**
+   * The command for the PreToolUse hook a run with the user's tools gets (`varys approve
+   * --source codex`), which asks the user out loud before an ask-first step. Without it, such a
+   * run is told to ask the user itself.
+   */
+  approveCommand?: string;
 }
+
+/**
+ * The hooks a run gets: with the user's tools, the one that asks out loud before each step the
+ * ask-first rules name, as a Claude Code run's permission check does. Varys's own tools never
+ * need asking, and other runs keep to their grants.
+ */
+export function codexRunHooks(
+  tools: AgentRequest["tools"],
+  approveCommand: string | undefined,
+): WantedCodexHook[] {
+  if (approveCommand === undefined || !tools.some((grant) => grant.kind === "user")) return [];
+  return [{ event: "PreToolUse", matcher: askFirstMatcher(), command: approveCommand }];
+}
+
+/**
+ * For a run with the user's tools whose hook Codex wouldn't run, e.g. a Codex too old for hooks:
+ * nothing asks the user out loud for it, so it asks them itself.
+ */
+export const codexAskYourselfNote = [
+  "Varys can't ask the user out loud for you in this run. Before anything that sends a message",
+  "or email, deletes, buys or pushes code, ask the user with the varys ask tool, and only go",
+  "ahead if they clearly say yes.",
+].join(" ");
 
 export interface CodexFiles {
   schemaPath: string;
@@ -182,12 +213,16 @@ export function codexPolicy(
   return { ok: true, policy };
 }
 
-/** Builds the `codex exec` arguments, from the grants as `codexPolicy` reads them. */
+/**
+ * Builds the `codex exec` arguments, from the grants as `codexPolicy` reads them. `hooks` are
+ * config entries for the run's own hooks and their trust.
+ */
 export function codexArgs(
   request: AgentRequest,
   options: Pick<CodexOptions, "cwd" | "model" | "varysMcp">,
   files: CodexFiles,
   registered: ReadonlySet<string> = new Set(),
+  hooks: Record<string, unknown> = {},
 ): CodexArgs {
   const read = codexPolicy(request.tools, options.varysMcp, registered);
   if (!read.ok) return read;
@@ -220,6 +255,7 @@ export function codexArgs(
     ...(approval.reviewer === undefined ? [] : ["-c", `approvals_reviewer="${approval.reviewer}"`]),
     ...(policy.webSearch === undefined ? [] : ["-c", `web_search="${policy.webSearch}"`]),
     ...mcpConfig,
+    ...configArgs(hooks),
   ];
   if (!request.persist) {
     shared.push("--ephemeral");
@@ -240,14 +276,22 @@ export function codexArgs(
   return { ok: true, args: [...parent, ...shared] };
 }
 
-export function codexPrompt(request: AgentRequest, language?: string): string {
-  return `${request.prompt}\n\n${codexInstructions(request.tools, language)}`;
+export function codexPrompt(request: AgentRequest, language?: string, askAloud = false): string {
+  return `${request.prompt}\n\n${codexInstructions(request.tools, language, askAloud)}`;
 }
 
-/** What every Codex run is told besides its prompt, in `language`. */
-export function codexInstructions(tools: AgentRequest["tools"], language?: string): string {
+/**
+ * What every Codex run is told besides its prompt, in `language`. `askAloud`: Varys asks the user
+ * out loud before the run's ask-first steps, through its hook.
+ */
+export function codexInstructions(
+  tools: AgentRequest["tools"],
+  language?: string,
+  askAloud = false,
+): string {
   const user = tools.some((grant) => grant.kind === "user");
-  return user
-    ? `${replyInstructionsIn(language)}\n\n${codexSandboxNote}`
-    : replyInstructionsIn(language);
+  if (!user) return replyInstructionsIn(language);
+  const notes = [replyInstructionsIn(language), codexSandboxNote];
+  if (!askAloud) notes.push(codexAskYourselfNote);
+  return notes.join("\n\n");
 }

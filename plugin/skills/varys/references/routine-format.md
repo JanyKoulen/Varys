@@ -91,11 +91,10 @@ just never fires; `varys check` lists the custom events your routines wait for.
 | `browser` | The user's Chrome through Claude in Chrome (Claude Code only) |
 | `browser: [navigate, get_page_text]` | Only those browser tools |
 
-With Claude Code, a `user` routine may send, delete, buy or push when its instructions ask for
-it ("email me the summary"): Claude Code's permission check asks the user out loud first, and
-their answer decides. Anything else hard to undo it confirms with `mcp: varys/ask`, or leaves
-undone without it. With Codex, which has no such check, it confirms all of these with `ask`, or
-leaves them undone; `user` keeps the sandbox and web search from your Codex config.
+A `user` routine may send, delete, buy or push when its instructions ask for it ("email me the
+summary"): the permission check of Claude Code or Codex asks the user out loud first, and their
+answer decides. Anything else hard to undo it confirms with `mcp: varys/ask`, or leaves undone
+without it. With Codex, `user` keeps the sandbox and web search from your Codex config.
 
 Codex can't limit runs to individual shell commands or drive the browser, so routines that
 use `shell` or `browser` only run on Claude Code. An `edit` grant lets Codex write anywhere in

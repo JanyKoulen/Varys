@@ -11,8 +11,10 @@ import {
   codexApproval,
   codexInstructions,
   codexPolicy,
+  codexRunHooks,
   registeredCodexServers,
 } from "./codex-args.js";
+import { configArgs, sessionHooks, sessionHookTrust } from "./codex-hooks.js";
 import { codexMcpToolName, tokenCount } from "./codex-output.js";
 import { agentEnvironment } from "./environment.js";
 import { checkImage } from "./grants.js";
@@ -210,7 +212,10 @@ export function openCodexSession(
   };
 
   const env = agentEnvironment(options.env ?? process.env, session);
-  const program = programToStart(command, [...prefix, "app-server"], env);
+  // With the user's tools, the hook that asks out loud before ask-first steps, as in a one-off run.
+  const hooks = codexRunHooks(session.tools, options.approveCommand);
+  const hookArgs = configArgs(sessionHooks(hooks));
+  const program = programToStart(command, [...prefix, ...hookArgs, "app-server"], env);
   const child = read.ok ? spawnProgram(program, { cwd: options.cwd, env }) : undefined;
 
   const stop = () => {
@@ -256,12 +261,30 @@ export function openCodexSession(
     const approval = codexApproval(policy.approval);
     const config: Json = { ...policy.config };
     if (policy.webSearch !== undefined) config.web_search = policy.webSearch;
+    // Codex runs the hook once trusted: it says how, for the hook given to this process.
+    const trust =
+      hooks.length === 0
+        ? undefined
+        : await sessionHookTrust(
+            async (method, params) => {
+              const response = await request(method, params);
+              if (response.error !== undefined) throw new Error(errorText(response));
+              return response.result;
+            },
+            options.cwd,
+            hooks,
+          ).catch(() => undefined);
+    if (trust !== undefined) config["hooks.state"] = trust;
     const settings: Json = {
       cwd: options.cwd,
       approvalPolicy: approval.policy,
       ...(approval.reviewer === undefined ? {} : { approvalsReviewer: approval.reviewer }),
       config,
-      developerInstructions: codexInstructions(session.tools, options.language),
+      developerInstructions: codexInstructions(
+        session.tools,
+        options.language,
+        trust !== undefined,
+      ),
       sandbox: policy.sandbox,
       model: session.model ?? options.model,
     };

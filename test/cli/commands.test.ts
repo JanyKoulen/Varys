@@ -1511,6 +1511,81 @@ describe("varys commands", () => {
       });
     });
 
+    describe("as the PreToolUse hook of a Codex run Varys started", () => {
+      const toolCall = (tool_name: string, tool_input: unknown) =>
+        JSON.stringify({
+          session_id: "019b-thread",
+          turn_id: "019b-turn",
+          transcript_path: null,
+          cwd: "/home/alex/backend",
+          hook_event_name: "PreToolUse",
+          model: "gpt-5.5",
+          permission_mode: "default",
+          tool_name,
+          tool_input,
+          tool_use_id: "call_1",
+        });
+      const codex = ["approve", "--source", "codex"];
+      const inRun = { env: { VARYS_RUN: "run-1" }, answered: notYet };
+
+      it("asks out loud before an ask-first step, and lets it go on after a yes", async () => {
+        const { client, calls } = fakeClient();
+        const stdin = toolCall("Bash", { command: "git push origin main" });
+        const result = await exec(codex, { client, stdin, ...inRun });
+        expect(result).toEqual({ code: 0, out: "{}", err: "" });
+        expect(calls).toEqual([
+          [
+            "approve",
+            {
+              toolName: "Bash",
+              toolInput: { command: "git push origin main" },
+              sessionId: "019b-thread",
+              folder: "/home/alex/backend",
+              programs: ["git push"],
+              run: "run-1",
+              harness: "codex",
+            },
+          ],
+        ]);
+      });
+
+      it.each([
+        ["no", "deny", "The user said no out loud"],
+        ["no clear answer", "unclear", "didn't give a clear yes"],
+      ] as const)("stops the step on %s, telling Codex why", async (_label, approval, why) => {
+        const { client } = fakeClient({ approval });
+        const stdin = toolCall("mcp__mail__send_draft", { to: "Contact One" });
+        const result = await exec(codex, { client, stdin, ...inRun });
+        expect(JSON.parse(result.out)).toEqual({
+          hookSpecificOutput: {
+            hookEventName: "PreToolUse",
+            permissionDecision: "deny",
+            permissionDecisionReason: expect.stringContaining(why),
+          },
+        });
+      });
+
+      it("stops the step when Varys can't be asked", async () => {
+        const { client } = fakeClient({ failWith: new NotRunningError() });
+        const stdin = toolCall("Bash", { command: "rm -rf build" });
+        const result = await exec(codex, { client, stdin, ...inRun });
+        expect(JSON.parse(result.out)).toMatchObject({
+          hookSpecificOutput: { permissionDecision: "deny" },
+        });
+      });
+
+      it.each([
+        ["a step no rule names", toolCall("Bash", { command: "ls -la" }), inRun],
+        ["one of Varys's own tools", toolCall("mcp__varys__say", { text: "hi" }), inRun],
+        ["a session of the user's", toolCall("Bash", { command: "rm -rf build" }), {}],
+      ])("goes on without asking for %s", async (_label, stdin, options) => {
+        const { client, calls } = fakeClient({ approval: "deny" });
+        const result = await exec(codex, { client, stdin, answered: notYet, ...options });
+        expect(result.out).toBe("{}");
+        expect(calls).toEqual([]);
+      });
+    });
+
     describe("for a step auto mode stopped", () => {
       const send = {
         command: 'osascript -e \'tell application "Messages" to send "hi" to buddy "+15550100"\'',

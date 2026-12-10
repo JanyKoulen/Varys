@@ -3,13 +3,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { askFirstMatcher } from "../../src/agents/ask-first.js";
 import { createCodexAgent } from "../../src/agents/codex.js";
 import {
   codexArgs,
+  codexAskYourselfNote,
   codexPrompt,
+  codexRunHooks,
   codexServersIn,
   registeredCodexServers,
 } from "../../src/agents/codex-args.js";
+import { sessionHooks } from "../../src/agents/codex-hooks.js";
 import { codexReply, codexToolCall } from "../../src/agents/codex-output.js";
 import { codexItemTool } from "../../src/agents/codex-session.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
@@ -123,6 +127,44 @@ describe("codexArgs", () => {
     expect(own).toMatch(/fails in it with errors like "Can't get application"/);
     expect(own).toMatch(/never that the app is missing/);
     expect(codexPrompt(request({ tools: [{ kind: "read" }] }))).not.toMatch(/sandbox/);
+  });
+
+  it("gives only runs with the user's tools the hook that asks before ask-first steps", () => {
+    const approve = "varys approve --source codex";
+    expect(codexRunHooks([{ kind: "user" }], approve)).toEqual([
+      { event: "PreToolUse", matcher: askFirstMatcher(), command: approve },
+    ]);
+    expect(codexRunHooks([{ kind: "read" }, { kind: "web" }], approve)).toEqual([]);
+    expect(codexRunHooks([{ kind: "user" }], undefined)).toEqual([]);
+  });
+
+  it("passes a run's hooks and their trust as inline TOML, which Codex reads as config", () => {
+    const hooks = codexRunHooks([{ kind: "user" }], "varys approve --source codex");
+    const config = {
+      ...sessionHooks(hooks),
+      "hooks.state": { "/<session-flags>/config.toml:pre_tool_use:0:0": { trusted_hash: "h" } },
+    };
+    const built = codexArgs(
+      request({ tools: [{ kind: "user" }] }),
+      { cwd },
+      files,
+      new Set(),
+      config,
+    );
+    if (!built.ok) throw new Error(built.reason);
+    expect(configValues(built.args)).toContain(
+      `hooks.PreToolUse=[{"matcher" = ${JSON.stringify(askFirstMatcher())}, "hooks" = [{"type" = "command", "command" = "varys approve --source codex", "timeout" = 600}]}]`,
+    );
+    expect(configValues(built.args)).toContain(
+      'hooks.state={"/<session-flags>/config.toml:pre_tool_use:0:0" = {"trusted_hash" = "h"}}',
+    );
+  });
+
+  it("tells a run with the user's tools to ask itself when Varys can't ask out loud for it", () => {
+    const own = request({ tools: [{ kind: "user" }] });
+    expect(codexPrompt(own)).toContain(codexAskYourselfNote);
+    expect(codexPrompt(own, undefined, true)).not.toContain(codexAskYourselfNote);
+    expect(codexPrompt(request({ tools: [{ kind: "read" }] }))).not.toContain(codexAskYourselfNote);
   });
 
   it("attaches images before the other options", () => {
@@ -289,6 +331,54 @@ process.stdin.on("end", () => {
       request({ onProgress: (event) => event.type === "tool" && inputs.push(event.input) }),
     );
     expect(inputs).toEqual(["grep -r Grüße ."]);
+  });
+
+  it("asks out loud before ask-first steps in a run with the user's tools, trusted as Codex says", async () => {
+    const approve = "varys approve --source codex";
+    const codex = createCodexAgent({
+      cwd: scratch,
+      command: process.execPath,
+      commandArgs: [fakeCodex],
+      env: { ...process.env, FAKE_MODE: "reply", FAKE_RECORD: record },
+      killGraceMs: 200,
+      approveCommand: approve,
+    });
+    expect(codex.asksAloud).toBe(true);
+    await codex.run(request({ tools: [{ kind: "user" }] }));
+    const call = JSON.parse(await readFile(record, "utf8"));
+    const config = configValues(call.args);
+    expect(config.find((value) => value.startsWith("hooks.PreToolUse="))).toContain(approve);
+    // The hash Codex listed for the hook given with -c, under the key it listed.
+    expect(config).toContain(
+      `hooks.state={"/<session-flags>/config.toml:preToolUse:0:0" = {"trusted_hash" = "sha256:${approve}"}}`,
+    );
+    expect(call.stdin).not.toContain(codexAskYourselfNote);
+  });
+
+  it("asks nothing in a run without the user's tools, and tells a run Codex won't hook to ask itself", async () => {
+    // A Codex that can't say how it trusts hooks, as one too old for them.
+    const broken = join(scratch, "old-codex.mjs");
+    await writeFile(
+      broken,
+      `if (process.argv.includes("app-server")) process.exit(1);
+await import(${JSON.stringify(fakeCodex)});
+`,
+    );
+    const codex = (script: string) =>
+      createCodexAgent({
+        cwd: scratch,
+        command: process.execPath,
+        commandArgs: [script],
+        env: { ...process.env, FAKE_MODE: "reply", FAKE_RECORD: record },
+        killGraceMs: 200,
+        approveCommand: "varys approve --source codex",
+      });
+    await codex(fakeCodex).run(request({ tools: [{ kind: "read" }] }));
+    expect(JSON.parse(await readFile(record, "utf8")).args.join(" ")).not.toContain("hooks.");
+    await codex(broken).run(request({ tools: [{ kind: "user" }] }));
+    const call = JSON.parse(await readFile(record, "utf8"));
+    expect(call.args.join(" ")).not.toContain("hooks.");
+    expect(call.stdin).toContain(codexAskYourselfNote);
   });
 
   it("writes the reply schema, sends the prompt on stdin and marks the run", async () => {

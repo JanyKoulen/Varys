@@ -11,8 +11,10 @@ import {
   type CodexOptions,
   codexArgs,
   codexPrompt,
+  codexRunHooks,
   registeredCodexServers,
 } from "./codex-args.js";
+import { runHookTrust, sessionHooks } from "./codex-hooks.js";
 import { codexInbox, sendToCodex } from "./codex-inbox.js";
 import { codexAvailability, codexReply, codexToolCall } from "./codex-output.js";
 import { openCodexSession } from "./codex-session.js";
@@ -47,6 +49,7 @@ export function createCodexAgent(options: CodexOptions): Agent {
 
   return {
     name: "codex",
+    asksAloud: options.approveCommand !== undefined,
 
     openSession: (session) => openCodexSession(options, session),
 
@@ -67,7 +70,16 @@ export function createCodexAgent(options: CodexOptions): Agent {
           schemaPath: join(scratch, "reply-schema.json"),
           outputPath: join(scratch, "last-message.txt"),
         };
-        const built = codexArgs(request, options, files, registeredCodexServers(baseEnv));
+        // A run with the user's tools asks out loud before ask-first steps, through a hook of its
+        // own that Codex runs once trusted: Codex says how, for the Codex installed now.
+        const wanted = codexRunHooks(request.tools, options.approveCommand);
+        const env = agentEnvironment(baseEnv, request);
+        const trust =
+          wanted.length === 0
+            ? undefined
+            : await runHookTrust({ command, commandArgs: prefix, env, cwd: options.cwd }, wanted);
+        const hooks = trust === undefined ? {} : { ...sessionHooks(wanted), "hooks.state": trust };
+        const built = codexArgs(request, options, files, registeredCodexServers(baseEnv), hooks);
         if (!built.ok) {
           return { ok: false, spoken: "", error: "denied", detail: built.reason };
         }
@@ -78,8 +90,8 @@ export function createCodexAgent(options: CodexOptions): Agent {
         const watch = request.onProgress;
         const result = await runCommand(command, [...prefix, ...built.args], {
           ...commandOptions,
-          env: agentEnvironment(baseEnv, request),
-          input: codexPrompt(request, options.language),
+          env,
+          input: codexPrompt(request, options.language, trust !== undefined),
           timeoutMs: request.timeoutMs,
           signal,
           ...(watch === undefined
@@ -126,6 +138,7 @@ export const codexKind: AgentKind = {
     const { model } = codexSettings.parse(settings);
     return createCodexAgent({
       cwd,
+      approveCommand: codexApproveCommand(cli),
       varysMcp: [...cli, "mcp"],
       model,
       language,
