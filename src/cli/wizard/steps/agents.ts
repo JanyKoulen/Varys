@@ -62,7 +62,7 @@ export async function agentsStep(
   const ticked = ready.filter((agent) => !before.includes(agent.id)).map((agent) => agent.id);
   if (options.quick === true) {
     await connect(p, deps, ready, ticked);
-    await ownAgentFrom(p, deps, found, ticked, false);
+    await ownAgentFrom(p, deps, found, ticked);
     return;
   }
 
@@ -80,7 +80,7 @@ export async function agentsStep(
     ...leftOut,
   ]);
   await connect(p, deps, ready, chosen);
-  await ownAgentFrom(p, deps, found, chosen, true);
+  await ownAgentFrom(p, deps, found, chosen);
   if (leftOut.length > 0) {
     await disconnectAgents({
       agents: leftOut,
@@ -96,17 +96,16 @@ export async function agentsStep(
 
 /**
  * Varys runs the user's spoken requests and routines on an agent of its own, Claude Code unless
- * set otherwise. When more than one it can start is ready and chosen, the user picks which;
- * on Quick (`ask` false) they are told how. When the one set isn't on this computer and another
- * that Varys can start is, as on a computer with only Codex, that one takes over. "none", picked
- * by the user, stays.
+ * set otherwise. When more than one it can start is ready and chosen, the user picks which, on
+ * Quick too, with the one set first so Enter keeps it. When the one set isn't on this computer
+ * and another that Varys can start is, as on a computer with only Codex, that one takes over.
+ * "none", picked by the user, stays.
  */
 async function ownAgentFrom(
   p: Prompter,
   deps: AgentsStepDependencies,
   found: readonly FoundAgent[],
   chosen: readonly ConnectableAgent[],
-  ask: boolean,
 ): Promise<void> {
   const agent = recordOrEmpty(recordOrEmpty(await readConfigFile(deps.paths.config)).agent);
   const current = typeof agent.default === "string" ? agent.default : builtInAgents[0]?.id;
@@ -120,10 +119,6 @@ async function ownAgentFrom(
   const now = startable.find((one) => one.id === current);
   let other: FoundAgent | undefined;
   if (now !== undefined && startable.length > 1) {
-    if (!ask) {
-      p.note(`${now.label} runs what you ask out loud. \`varys setup agents\` picks another.`);
-      return;
-    }
     const picked = await p.select(
       "Which one runs what you ask Varys out loud?",
       startable.map((one) => ({ value: one.id, label: one.label })),

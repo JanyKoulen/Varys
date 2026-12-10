@@ -169,14 +169,39 @@ describe("the agents step", () => {
     expect((await config()).agent?.default).toBeUndefined();
   });
 
-  it("on Quick, keeps Claude Code and says how to pick another", async () => {
+  it("on Quick too, asks which ready agent runs it, the current one first", async () => {
     await writeFile(paths().config, "{}");
-    const { prompter, shown, asked } = picking(skipped);
+    const { prompter, shown, asked } = picking(skipped, "codex");
     await agentsStep(prompter, deps(), { step: "step 2 of 5", quick: true });
+    expect(asked).toEqual([
+      {
+        question: "Which one runs what you ask Varys out loud?",
+        choices: [
+          { value: "claude-code", label: "Claude Code" },
+          { value: "codex", label: "Codex" },
+        ],
+        initial: 0,
+      },
+    ]);
+    expect(shown.join("\n")).not.toContain("picks another");
+    expect(shown).toContain("✓ Varys runs what you ask it out loud on Codex");
+    expect((await config()).agent.default).toBe("codex");
+  });
+
+  it("on Quick, keeps the current agent when the user presses Enter", async () => {
+    await writeFile(paths().config, JSON.stringify({ agent: { default: "codex" } }));
+    const { prompter, shown, asked } = picking(skipped, "codex");
+    await agentsStep(prompter, deps(), { step: "step 2 of 5", quick: true });
+    expect(asked[0]?.initial).toBe(1);
+    expect(shown.some((line) => line.includes("Varys runs what you ask"))).toBe(false);
+    expect((await config()).agent.default).toBe("codex");
+  });
+
+  it("on Quick, asks nothing when only one agent Varys can start is ready", async () => {
+    await writeFile(paths().config, "{}");
+    const { prompter, asked } = picking(skipped);
+    await agentsStep(prompter, deps(["claude-code"]), { step: "step 2 of 5", quick: true });
     expect(asked).toEqual([]);
-    expect(shown).toContain(
-      "- Claude Code runs what you ask out loud. `varys setup agents` picks another.",
-    );
     expect((await config()).agent?.default).toBeUndefined();
   });
 
