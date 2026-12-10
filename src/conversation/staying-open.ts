@@ -160,11 +160,11 @@ export function createStayingOpen(parts: StayingOpenParts): StayingOpen {
       return;
     }
     // The live voice can go, but not with Claude's work: it closes once that is done.
-    step("the time limit came while Claude was working, so it waits for Claude");
+    step("the time limit came while the agent was working, so it waits for it");
     parts.closeWhenDone(atLimit);
     limit = setTimeout(() => {
       if (parts.working()) parts.tell("Sorry, that took too long, so I stopped it.");
-      parts.close(`${atLimit}, and Claude was still working`);
+      parts.close(`${atLimit}, and the agent was still working`);
     }, limitGraceMs);
     limit.unref?.();
   }, parts.hardMaxMs);

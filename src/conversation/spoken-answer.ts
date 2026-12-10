@@ -98,7 +98,7 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
       const text = await parts.run((piece) => {
         if (!started && piece.trim() !== "") {
           started = true;
-          ready("Claude's first words");
+          ready("the agent's first words");
         }
         written += piece;
         if (cut === undefined) say(() => speech.write(piece));
@@ -113,7 +113,7 @@ export function startSpokenAnswer(parts: SpokenAnswerParts): SpokenAnswer {
       const rest = cut !== undefined && goesOn(cut, text) ? "" : text.trim();
       say(() => speech.end(rest));
     } catch (error) {
-      parts.log(`Claude failed: ${errorMessage(error)}`);
+      parts.log(`the agent failed: ${errorMessage(error)}`);
       parts.hush();
       say(() =>
         speech.end(speech.said() === "" ? "Sorry, something went wrong there." : undefined),

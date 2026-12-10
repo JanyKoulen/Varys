@@ -237,12 +237,12 @@ export function createFillers(parts: FillerParts): Fillers {
       drop("Varys is saying something else");
     },
     answerReady() {
-      if (waiting !== undefined && isFiller(waiting.text)) drop("Claude's answer is ready");
+      if (waiting !== undefined && isFiller(waiting.text)) drop("the agent's answer is ready");
       const unsaid = filler;
       filler = undefined;
       if (unsaid === undefined || unsaid.stopped || unsaid.marks().audio !== undefined) return;
       unsaid.stop();
-      detail(`dropped "${unsaid.said().trim() || "the reply"}": Claude's answer is ready`);
+      detail(`dropped "${unsaid.said().trim() || "the reply"}": the agent's answer is ready`);
     },
     stop() {
       playing?.stop();

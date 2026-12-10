@@ -736,9 +736,9 @@ describe("varys commands", () => {
     expect(result.out).toContain(
       "The live voice's reply:\n  words: middle 0.6s, slow end 0.8s (2 replies)",
     );
-    expect(result.out).toContain("  handed to Claude: middle 1.2s");
+    expect(result.out).toContain("  handed to the agent: middle 1.2s");
     expect(result.out).toContain("  sound: middle 3.9s, slow end 3.9s (1 reply)");
-    expect(result.out).toContain("Claude's answer, from the hand-off:\n  words: middle 4.0s");
+    expect(result.out).toContain("The agent's answer, from the hand-off:\n  words: middle 4.0s");
   });
 
   it("sums up only what came since Varys last started, when asked", async () => {

@@ -493,7 +493,7 @@ describe("live voice", () => {
     expect(t.lines).toEqual([
       "heard Hey Varys on This computer, listening…",
       "conversation started on This computer",
-      "handing it to Claude…",
+      "handing it to the agent…",
       "conversation ended (closed; Varys last spoke 0s ago, the user 0s ago)",
     ]);
     t.microphones.emit("computer", new Int16Array(160));
@@ -561,7 +561,7 @@ describe("live voice", () => {
     expect(states).toEqual([false]);
     expect(signal?.aborted).toBe(true);
     expect(t.speeches[0]?.stopped).toBe(true);
-    expect(t.lines).toContain("stopped Claude's task, as the user asked");
+    expect(t.lines).toContain("stopped the agent's task, as the user asked");
   });
 
   it("stops Claude when the live voice only says it stops and never hands 'stop' on", async () => {
@@ -583,7 +583,7 @@ describe("live voice", () => {
     session?.say({ speaker: "assistant", text: "Okay. Stopping." });
     await vi.advanceTimersByTimeAsync(6000);
     expect(signal?.aborted).toBe(true);
-    expect(t.lines).toContain("stopped Claude's task, as the user asked");
+    expect(t.lines).toContain("stopped the agent's task, as the user asked");
     // Once for the request Varys passed on, once for "Stop.".
     expect(session?.forgotten).toBe(2);
   });
@@ -926,7 +926,7 @@ describe("live voice", () => {
     await told;
     expect(t.lines).toContain("+1.2s Varys starts replying");
     expect(t.lines).toContain("+2.0s the user's words, as handed on:\n    check my calendar");
-    expect(t.lines).toContain("+2.2s Claude's first words");
+    expect(t.lines).toContain("+2.2s the agent's first words");
   });
 
   it("traces when each step of a reply came after the user stopped talking", async () => {
@@ -1488,11 +1488,11 @@ describe("live voice", () => {
     expect(t.routed).toEqual(["Open a PR for the login fix.", changed, more]);
     waiting.get(changed)?.(runs(changed));
     await flush();
-    expect(t.lines).toContain("stopped Claude's task, as the user changed their mind");
+    expect(t.lines).toContain("stopped the agent's task, as the user changed their mind");
     waiting.get(more)?.(runs(more));
     await flush();
     // Only "stop" takes back words on their way; a change of mind replaced the earlier request.
-    expect(t.lines).not.toContain(`didn't hand "${more}" to Claude: the user stopped it first`);
+    expect(t.lines).not.toContain(`didn't hand "${more}" to the agent: the user stopped it first`);
   });
 
   it("starts no Claude run for a request the user stopped while it was still on its way", async () => {
@@ -1529,7 +1529,7 @@ describe("live voice", () => {
     expect(ran).toBe(false);
     expect(t.routed).toEqual(["Open a PR in the game."]);
     expect(t.lines).toContain(
-      `didn't hand "Open a PR in the game." to Claude: the user stopped it first`,
+      `didn't hand "Open a PR in the game." to the agent: the user stopped it first`,
     );
   });
 

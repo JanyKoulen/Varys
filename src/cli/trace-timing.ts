@@ -1,19 +1,26 @@
 /**
  * How fast Varys answered, from the timing lines in its traces: for the live voice's replies and
- * Claude's answers, how long after the user stopped talking each step came, as the middle value
+ * the agent's answers, how long after the user stopped talking each step came, as the middle value
  * and the slow end. It is how a change to speed is checked against real use.
  */
 
 const timingLine = /timing of (.+?), from when the user stopped: (.+)$/;
 const step = /^(.+?) \+(\d+(?:\.\d+)?)s$/;
-/** Older traces: the conversation's own clock when the words were handed on, and Claude spoke. */
+/** Older traces: the conversation's own clock when the words were handed on, and the agent spoke. */
 const handedOn = /\+(\d+(?:\.\d+)?)s the user's words, as handed on:/;
-const firstWords = /\+(\d+(?:\.\d+)?)s Claude's first words/;
+const firstWords = /\+(\d+(?:\.\d+)?)s (?:Claude|the agent)'s first words/;
+
+/** Names older traces gave, read as today's, so old and new traces add up together. */
+const formerNames: Readonly<Record<string, string>> = {
+  "Claude's answer": "the agent's answer",
+  "handed to Claude": "handed to the agent",
+};
+const currentName = (name: string) => formerNames[name] ?? name;
 
 /** The order the steps of a reply happen in, for a readable table. */
-const stepOrder = ["handed to Claude", "words", "sentence ready", "sound"];
+const stepOrder = ["handed to the agent", "words", "sentence ready", "sound"];
 
-/** Seconds for each step of each kind of reply, e.g. "Claude's answer" → "sound" → [2.1, 3.4]. */
+/** Seconds for each step of each kind of reply, e.g. "the agent's answer" → "sound" → [2.1, 3.4]. */
 export type Timings = Map<string, Map<string, number[]>>;
 
 /** One timed reply: whose, and the seconds of each step after the user stopped talking. */
@@ -28,9 +35,9 @@ function timedReply(line: string): TimedReply | undefined {
   const steps = new Map<string, number>();
   for (const part of (timing[2] ?? "").split(", ")) {
     const parsed = step.exec(part.trim());
-    if (parsed !== null) steps.set(parsed[1] ?? "", Number(parsed[2]));
+    if (parsed !== null) steps.set(currentName(parsed[1] ?? ""), Number(parsed[2]));
   }
-  return { who: timing[1] ?? "", steps };
+  return { who: currentName(timing[1] ?? ""), steps };
 }
 
 /** The steps of the last reply of `who` timed in `text`, e.g. "sound" → 2.5 seconds. */
@@ -63,7 +70,7 @@ export function readTimings(text: string, timings: Timings = new Map()): Timings
     }
     const first = firstWords.exec(line);
     if (first !== null && handedAt !== undefined) {
-      add("Claude's answer, from the hand-off", "words", Number(first[1]) - handedAt);
+      add("the agent's answer, from the hand-off", "words", Number(first[1]) - handedAt);
       handedAt = undefined;
     }
   }

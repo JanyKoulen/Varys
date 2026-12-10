@@ -104,6 +104,12 @@ export interface Voice {
   problem?: string;
 }
 
+/** The start banner's line on the live voice, naming the agent that answers, e.g. "Codex". */
+export function liveVoiceLine(agent: VoiceParts["agent"]): string {
+  const answerer = agent?.shortLabel ?? agent?.label ?? "your open session";
+  return `"Hey Varys" opens a conversation: the live voice listens, ${answerer} answers`;
+}
+
 export async function startVoice(parts: VoiceParts): Promise<Voice> {
   const { print, warn, conductor } = parts;
   const speaks: string[] = [];
@@ -189,7 +195,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
         });
       }
       // The live voice hears the user; without an OpenAI key, speech-to-text does instead.
-      // Either way the words are routed the same way and Claude answers itself.
+      // Either way the words are routed the same way and the agent answers itself.
       let conversation: LiveVoiceParts["conversation"] | undefined;
       let voiceDown: LiveVoiceParts["voiceDown"];
       if (voice.liveVoice) {
@@ -198,7 +204,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
             onError: (text) => print(`  live voice: ${text}`),
             ...(tape === undefined ? {} : { connect: tape.live(connectWebSocket) }),
           });
-          hears.push('"Hey Varys" opens a conversation: the live voice listens, Claude answers');
+          hears.push(liveVoiceLine(parts.agent));
           if (key !== undefined) {
             const apiKey = key.value;
             voiceDown = createVoiceDown({

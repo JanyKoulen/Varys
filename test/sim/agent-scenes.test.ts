@@ -117,7 +117,7 @@ describe("conversations without the live voice", () => {
     expect(said.map((entry) => entry.text)).toEqual(story);
     // One voice: never two sentences at once.
     expect(s.overlaps()).toEqual([]);
-    expect(s.trace.some((line) => line.includes("Claude's first words"))).toBe(true);
+    expect(s.trace.some((line) => line.includes("the agent's first words"))).toBe(true);
   });
 
   it("stopping mid-answer is silent within 200 ms", async () => {

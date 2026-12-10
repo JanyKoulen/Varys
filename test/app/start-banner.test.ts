@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { claudeCodeKind } from "../../src/agents/claude-code.js";
+import { codexKind } from "../../src/agents/codex.js";
 import { startBanner } from "../../src/app/start-banner.js";
+import { liveVoiceLine } from "../../src/app/voice.js";
 
 const parts = {
   senses: {
@@ -70,6 +73,16 @@ describe("what varys start prints once running", () => {
     expect(lines.join("\n")).not.toContain("Hey Varys");
     expect(startBanner({ ...parts, problems: 1 })).toContain(
       "One thing is off: see the ! lines above, or run `varys doctor`.",
+    );
+  });
+
+  it("names the agent that answers in a conversation, whichever it is", () => {
+    expect(liveVoiceLine(codexKind)).toBe(
+      '"Hey Varys" opens a conversation: the live voice listens, Codex answers',
+    );
+    expect(liveVoiceLine(claudeCodeKind)).toBe(parts.senses.hears[0]);
+    expect(liveVoiceLine(undefined)).toBe(
+      '"Hey Varys" opens a conversation: the live voice listens, your open session answers',
     );
   });
 });

@@ -151,7 +151,7 @@ describe("staying open", () => {
     expect(t.closed).toEqual([]);
     await vi.advanceTimersByTimeAsync(limitGraceMs);
     expect(t.told).toEqual(["Sorry, that took too long, so I stopped it."]);
-    expect(t.closed).toEqual(["it reached the 30 minute limit, and Claude was still working"]);
+    expect(t.closed).toEqual(["it reached the 30 minute limit, and the agent was still working"]);
     release();
   });
 

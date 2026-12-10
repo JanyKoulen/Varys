@@ -41,12 +41,12 @@ const asksAtOnce =
 describe("the sound check in setup", () => {
   it("hears the user answer Varys, then shows their first question, the answer and its timing", async () => {
     const varys = fakeVarys({ running: true, answers: ["Yes, loud and clear."], place: devices() });
-    let trace = "09:00:01  timing of Claude's answer, from when the user stopped: sound +9.9s\n";
+    let trace = "09:00:01  timing of the agent's answer, from when the user stopped: sound +9.9s\n";
     const { prompter, shown } = scripted(
       [],
       asksAtOnce(varys, () => {
         trace +=
-          "09:01:02  timing of Claude's answer, from when the user stopped: handed to Claude +0.4s, words +2.0s, sentence ready +2.1s, sound +2.5s\n";
+          "09:01:02  timing of the agent's answer, from when the user stopped: handed to the agent +0.4s, words +2.0s, sentence ready +2.1s, sound +2.5s\n";
       }),
     );
     const answered = await soundCheckStep(
@@ -67,7 +67,7 @@ describe("the sound check in setup", () => {
       "… Say it out loud",
       '✓ Varys heard: "what can you help me with?"',
       '✓ Varys answered: "I pass what you ask to Claude Code."',
-      "- From when you stopped talking: Claude had your words at 0.4 s, its answer began at 2.0 s and you heard it at 2.5 s.",
+      "- From when you stopped talking: the agent had your words at 0.4 s, its answer began at 2.0 s and you heard it at 2.5 s.",
     ]);
   });
 

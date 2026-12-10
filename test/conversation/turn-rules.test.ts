@@ -276,7 +276,7 @@ describe("is it meant for Varys", () => {
   it("takes a bare yes to Claude's question and a correction just after an answer", () => {
     expect(takeUnanswered("yes, do it", { ...situation, claudeAsked: true })).toEqual({
       take: true,
-      why: "it answers Claude's question",
+      why: "it answers the agent's question",
     });
     expect(
       takeUnanswered("it's actually the 18 Pro", { ...situation, answeredJustNow: true }),
@@ -381,7 +381,7 @@ describe("should Varys speak now", () => {
     expect(liveReplyNow({ ...reply, text: "It's five o'clock." })).toEqual({
       say: false,
       wait: false,
-      why: "Claude gives the answer",
+      why: "the agent gives the answer",
     });
   });
 

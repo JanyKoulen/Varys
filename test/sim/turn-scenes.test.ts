@@ -131,7 +131,7 @@ describe("turn scenes", () => {
     expect(s.heard()).toContain("tts: It's on your clipboard.");
     expect(
       s.trace.some((line) =>
-        line.includes(`didn't say Claude's earlier answer "Sure, what should I do?"`),
+        line.includes(`didn't say the agent's earlier answer "Sure, what should I do?"`),
       ),
     ).toBe(true);
     // The chat thinks the user heard it: the next request says they didn't.
@@ -148,7 +148,9 @@ describe("turn scenes", () => {
     await s.wait(10_000);
 
     expect(s.heard()).toContain("tts: It's on your clipboard.");
-    expect(s.trace.some((line) => line.includes("didn't say Claude's earlier answer"))).toBe(false);
+    expect(s.trace.some((line) => line.includes("didn't say the agent's earlier answer"))).toBe(
+      false,
+    );
   });
 
   it("waits while the user goes on after a pause, and takes the whole thing", async () => {

@@ -301,7 +301,7 @@ export function takeUnanswered(words: string, situation: UnansweredSituation): V
   if (!user.heard) return { take: false, why: user.why };
   // "Yes, do it" to Claude's "Should I send it?": the live voice lets a bare answer pass.
   if (situation.claudeAsked && parseApproval(words) !== "unclear") {
-    return { take: true, why: "it answers Claude's question" };
+    return { take: true, why: "it answers the agent's question" };
   }
   // "It's actually the 18 Pro" just after Varys answered puts that answer right.
   if (situation.answeredJustNow && correctsVarys(words)) {
@@ -410,7 +410,7 @@ export function liveReplyNow(reply: {
   if (reply.turn === "none") return drop("it replied to nothing the user said");
   if (reply.turn === "let go") return drop("it replied to words Varys let go");
   if (!reply.complete) return late ? drop("it would come too late") : wait;
-  if (!isFiller(reply.text)) return drop("Claude gives the answer");
+  if (!isFiller(reply.text)) return drop("the agent gives the answer");
   if (reply.acked) return drop("Varys already let the user know it heard them");
   if (reply.turn === "open") return late ? drop("it would come too late") : wait;
   if (!talkedWithin(reply.lastCloseAt, reply.now, fillerQuietMs)) return { say: true };

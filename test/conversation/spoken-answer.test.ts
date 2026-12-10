@@ -68,7 +68,7 @@ describe("Claude's spoken answer", () => {
     const { spoken, claude, speeches, details, calls } = setup();
     claude.write("Done, ");
     expect(speeches[0]?.text).toBe("Done, ");
-    expect(details).toEqual(["Claude's first words"]);
+    expect(details).toEqual(["the agent's first words"]);
     expect(calls).toEqual({ words: 1, hush: 1, worked: 0 });
     claude.finish("Done, the issue is created.");
     expect(await spoken.done).toBe("Done, the issue is created.");
@@ -165,7 +165,7 @@ describe("Claude's spoken answer", () => {
     const before = setup();
     before.claude.fail(new Error("offline"));
     expect(await before.spoken.done).toBe("Sorry, something went wrong there.");
-    expect(before.logs).toEqual(["Claude failed: offline"]);
+    expect(before.logs).toEqual(["the agent failed: offline"]);
 
     const after = setup();
     after.claude.write("Looking at it. ");

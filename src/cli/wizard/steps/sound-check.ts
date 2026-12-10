@@ -303,7 +303,7 @@ const doing: Record<ViewState["voice"], string> = {
   ready: 'waiting for "Hey Varys"',
   listening: "listening",
   asking: "listening",
-  working: "Claude is on it",
+  working: "the agent is on it",
   speaking: "Varys is answering",
 };
 
@@ -372,18 +372,18 @@ async function answerTiming(
   for (;;) {
     const text = (await readTrace()) ?? "";
     // A shorter trace is a new day's file.
-    const steps = lastTiming(text.length >= from ? text.slice(from) : text, "Claude's answer");
+    const steps = lastTiming(text.length >= from ? text.slice(from) : text, "the agent's answer");
     if (steps !== undefined) return describeTiming(steps);
     if (Date.now() >= until) return undefined;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
 }
 
-/** "From when you stopped talking: Claude had your words at 0.4 s, …". */
+/** "From when you stopped talking: the agent had your words at 0.4 s, …". */
 export function describeTiming(steps: Map<string, number>): string | undefined {
   const parts = (
     [
-      ["handed to Claude", "Claude had your words"],
+      ["handed to the agent", "the agent had your words"],
       ["words", "its answer began"],
       ["sound", "you heard it"],
     ] as const

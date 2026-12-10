@@ -639,7 +639,7 @@ export function createConversation(parts: ConversationParts): Conversation {
         fillers.stop();
         unheard = undefined;
         stoppedAt = undefined;
-        live.log("stopped Claude's task, as the user asked");
+        live.log("stopped the agent's task, as the user asked");
         if (!turn.acked) tell(stoppedReply);
         return;
       case "hold":
@@ -770,7 +770,7 @@ export function createConversation(parts: ConversationParts): Conversation {
         return "";
       }
       stopAnswers();
-      live.log("stopped Claude's answer, as the user asked");
+      live.log("stopped the agent's answer, as the user asked");
       return stoppedReply;
     }
     const release = stayingOpen.hold();
@@ -787,12 +787,12 @@ export function createConversation(parts: ConversationParts): Conversation {
       }
       // The user stopped Claude while the words were on their way: they don't start it now.
       if (stops !== stopsBefore && "answer" in routed) {
-        live.log(`didn't hand "${words}" to Claude: the user stopped it first`);
+        live.log(`didn't hand "${words}" to the agent: the user stopped it first`);
         return "";
       }
       if ("stop" in routed) {
         stopAnswers();
-        live.log("stopped Claude's task, as the user asked");
+        live.log("stopped the agent's task, as the user asked");
         answered = true;
         return stoppedReply;
       }
@@ -804,7 +804,7 @@ export function createConversation(parts: ConversationParts): Conversation {
       // It closed while the words were on their way, e.g. as Varys stops or the device goes:
       // Claude isn't started on them, as its answer would go to a conversation that is gone.
       if (over) {
-        live.log(`didn't hand "${words}" to Claude: the conversation closed first`);
+        live.log(`didn't hand "${words}" to the agent: the conversation closed first`);
         return "";
       }
       const busy = whileBusy(words, {
@@ -823,23 +823,23 @@ export function createConversation(parts: ConversationParts): Conversation {
       // what they want now.
       if (busy === "replace") {
         stopAnswers("replaced");
-        live.log("stopped Claude's task, as the user changed their mind");
+        live.log("stopped the agent's task, as the user changed their mind");
       }
       // While Claude works, what the user adds joins that request: Claude reads it at its next
       // step and answers it with the rest, instead of a second run piling on.
       if (busy === "addition" && routed.steer?.(words) === true) {
-        step(`added "${words}" to the request Claude is working on`);
+        step(`added "${words}" to the request the agent is working on`);
         return "";
       }
       // A short bit while Claude works joins the request: passed on once Claude is done.
       if (busy === "addition" && shortAddition(words)) {
         extra.push(words);
-        step(`kept "${words}" until Claude is done with the request`);
+        step(`kept "${words}" until the agent is done with the request`);
         return "";
       }
       claudeAsked = false;
       dropUnheard();
-      inBackground(answer(routed.answer), "Claude's answer");
+      inBackground(answer(routed.answer), "the agent's answer");
       return "";
     } catch (error) {
       live.log(`could not hand that on: ${errorMessage(error)}`);
@@ -893,10 +893,10 @@ export function createConversation(parts: ConversationParts): Conversation {
     const words = extra.splice(0).join(" ").trim();
     if (words === "" || over) return;
     if (!enoughToAdd(words)) {
-      step(`let go of "${words}", said while Claude worked: too little to act on`);
+      step(`let go of "${words}", said while the agent worked: too little to act on`);
       return;
     }
-    step(`passing on "${words}", said while Claude worked`);
+    step(`passing on "${words}", said while the agent worked`);
     const reply = await handle(words);
     if (reply !== "") tell(reply);
   }
@@ -915,7 +915,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     const release = stayingOpen.hold();
     const working = conductor.enter(deviceId, "working");
     workingHolds.add(working);
-    live.log("handing it to Claude…");
+    live.log("handing it to the agent…");
     /** When the user last spoke for this request: a filler after it already let them know. */
     const heardAt = lastHeardAt ?? now();
     /** Claude's words have come: the working sound no longer fits. */
@@ -925,7 +925,7 @@ export function createConversation(parts: ConversationParts): Conversation {
     // unless something already told them. Their turn is over, so only Varys's own voice waits.
     const acked = (fillers.ackedAt ?? Number.NEGATIVE_INFINITY) >= heardAt;
     if (!acked && !speaking() && fillers.heardBySound()) {
-      step("played the heard sound: Claude has it");
+      step("played the heard sound: the agent has it");
     }
     const spoken = startSpokenAnswer({
       run,
@@ -944,8 +944,8 @@ export function createConversation(parts: ConversationParts): Conversation {
       log: live.log,
     });
     answers.add(spoken);
-    traceTiming("Claude's answer", userStoppedAt(), spoken.speech, [
-      ["handed to Claude", handedAt],
+    traceTiming("the agent's answer", userStoppedAt(), spoken.speech, [
+      ["handed to the agent", handedAt],
     ]);
     // Once, when Claude works a while before its words come: the work takes a while. Without
     // the sound, words say it, unless Varys already said it is on it.
@@ -958,10 +958,10 @@ export function createConversation(parts: ConversationParts): Conversation {
         return;
       }
       if (workingTone !== undefined) {
-        step("plays the working sound: Claude works a while");
+        step("plays the working sound: the agent works a while");
         playTone(workingTone);
       } else if ((fillers.ackedAt ?? Number.NEGATIVE_INFINITY) < heardAt) {
-        step(`says while Claude works: "${workingLine}"`);
+        step(`says while the agent works: "${workingLine}"`);
         fillers.acknowledged(tell(workingLine));
       }
     };
@@ -979,9 +979,9 @@ export function createConversation(parts: ConversationParts): Conversation {
     if (letGo) {
       // Let go unheard: the user went on to something new.
     } else if (acted) {
-      step("Claude did it without a word: the user sees it");
+      step("the agent did it without a word: the user sees it");
     } else if (said === "") {
-      step("Claude had nothing to say");
+      step("the agent had nothing to say");
     } else {
       lastSaidAt = now();
       claudeAsked = said.trim().endsWith("?");
@@ -1012,12 +1012,12 @@ export function createConversation(parts: ConversationParts): Conversation {
         since,
       });
     if (done()) return undefined;
-    step("Claude's answer waits: the user is talking");
+    step("the agent's answer waits: the user is talking");
     return new Promise((resolve) => {
       const goOn = () => {
         clearTimeout(atMost);
         waitingForUser.delete(check);
-        if (!over) step("the user stopped: Claude's answer goes on");
+        if (!over) step("the user stopped: the agent's answer goes on");
         resolve();
       };
       const check = () => {
@@ -1047,7 +1047,7 @@ export function createConversation(parts: ConversationParts): Conversation {
       if (spoken.running || spoken.heard() || text === undefined || text === "") continue;
       dropped.add(spoken);
       spoken.stop();
-      step(`didn't say Claude's earlier answer "${text}": the user went on before it was said`);
+      step(`didn't say the agent's earlier answer "${text}": the user went on before it was said`);
       live.onUnsaid?.(text);
     }
   }

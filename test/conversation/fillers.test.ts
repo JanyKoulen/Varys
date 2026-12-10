@@ -80,7 +80,7 @@ describe("the live voice's fillers", () => {
     fillers.liveSaid("The capital of France is Paris.", turn());
     expect(texts()).toEqual([]);
     expect(details).toEqual([
-      `dropped the live voice's "The capital of France is Paris.": Claude gives the answer`,
+      `dropped the live voice's "The capital of France is Paris.": the agent gives the answer`,
     ]);
   });
 
@@ -145,7 +145,7 @@ describe("the live voice's fillers", () => {
     unplayed.fillers.liveSaid("On it.", turn());
     unplayed.fillers.answerReady();
     expect(unplayed.said[0]?.stopped).toBe(true);
-    expect(unplayed.details).toEqual([`dropped "On it.": Claude's answer is ready`]);
+    expect(unplayed.details).toEqual([`dropped "On it.": the agent's answer is ready`]);
 
     const playing = setup();
     playing.fillers.liveSaid("On it.", turn());
