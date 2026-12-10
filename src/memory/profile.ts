@@ -67,6 +67,8 @@ export const profileRules = [
   "religion and other people's private matters unless the user asked you to remember them.",
   'Note when they want to hear from their chats and when not ("evenings: only what needs me"),',
   'from what they say, such as "not now" or "tell me that when I\'m back": Varys decides by it.',
+  "Note too which jobs they want to see on screen and which done out of sight, from what they",
+  'say, such as "show me" or "don\'t pull it up".',
 ].join("\n");
 
 /**

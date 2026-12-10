@@ -16,12 +16,27 @@ export const checkedActions =
   "sends a message or email, deletes, buys or pushes code";
 
 /**
+ * The user may be at this computer, working in another window: a job they only need done (the
+ * music, the volume, a reminder) is done behind it, and an app comes to the front only when they
+ * need to see what it shows. The way the platforms split the two: MPRIS keeps Raise apart from
+ * Play and Next, App Intents run in the background unless an intent asks for the foreground.
+ */
+export const backgroundRule = [
+  "The user may be working at this computer. A job they only need done, such as the music, the",
+  "volume or a reminder, happens behind their window: through a connector, the app's own",
+  "commands or a command line, without bringing the app forward. Bring an app to the front only",
+  'when they need to see it ("open", "show me", "switch to"), and if one comes forward anyway,',
+  "put back the app they were in.",
+].join("\n");
+
+/**
  * What a run can't see for itself about the tools it has: which ones aren't loaded yet, and why a
  * page opened from a shell is no use. Which tool fits the job is the agent's call. It names kinds
  * of tools, never a particular app or site.
  */
 export const toolsNote = [
   "Connectors, MCP tools and browser tools may not be loaded yet: ToolSearch finds them.",
+  backgroundRule,
   "Open websites with your browser tools, since a page opened with a shell command or `open` can't",
   "be read or used.",
   accessibilityRule(),

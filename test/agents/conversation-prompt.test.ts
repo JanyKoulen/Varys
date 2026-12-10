@@ -63,6 +63,13 @@ describe("conversationPrompt", () => {
     expect(brief).toContain("leave spoken empty after a screen move");
   });
 
+  it("keeps a job the user only needs done behind their window", () => {
+    const full = conversationPrompt("next song", "");
+    expect(full).toContain("happens behind their window");
+    expect(full).toContain("Bring an app to the front only");
+    expect(full).toContain("put back the app they were in");
+  });
+
   it("says when it was said, so Claude knows the time without looking it up", () => {
     const at = new Date(Date.UTC(2026, 10, 9, 12, 5));
     const when = /It is \w+, November 9, 2026 at \d{1,2}:05\s[AP]M for the user\./;
