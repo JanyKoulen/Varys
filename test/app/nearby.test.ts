@@ -59,7 +59,7 @@ it("hears nothing while it downloads, and says so when the download fails", asyn
     print: (line) => printed.push(line),
     log: (line) => logged.push(line),
   });
-  expect(printed).toEqual(["  Downloading the nearby speech check (104 MB) in the background…"]);
+  expect(printed).toEqual(["  Downloading the nearby speech check (108 MB) in the background…"]);
   await expect(nearby.hear(new Int16Array(160))).rejects.toThrow(
     "the nearby speech check is still downloading",
   );

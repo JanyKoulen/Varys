@@ -1,10 +1,9 @@
-import { join } from "node:path";
 import { requireModel } from "../core/model-store.js";
 import type { Pcm16Mono16k } from "../core/providers.js";
 import { pcm16ToFloat } from "./audio.js";
 import { nearbySpeechModel } from "./model-catalog.js";
 import { sharedEngine } from "./shared-engine.js";
-import { loadSherpa } from "./sherpa.js";
+import { loadParakeetEngine } from "./speech-to-text/parakeet.js";
 import type { ParakeetEngine } from "./speech-to-text/provider.js";
 
 /**
@@ -42,20 +41,15 @@ export function createNearbyWords(options: NearbyWordsOptions): NearbyWords {
   };
 }
 
-async function loadNearbyEngine(modelDir: string): Promise<ParakeetEngine> {
-  const recognizer = await loadSherpa().OfflineRecognizer.createAsync({
-    featConfig: { sampleRate: 16_000, featureDim: 80 },
-    modelConfig: {
-      nemoCtc: { model: join(modelDir, "model.int8.onnx") },
-      tokens: join(modelDir, "tokens.txt"),
-      numThreads: 2,
-    },
-  });
-  return {
-    async transcribe(samples) {
-      const stream = recognizer.createStream();
-      stream.acceptWaveform({ samples, sampleRate: 16_000 });
-      return (await recognizer.decodeAsync(stream)).text;
-    },
-  };
+/**
+ * How strongly the model expects Varys's name, which it otherwise mishears when said fast. Tried
+ * on 540 clips of "Varys, …" in ten voices, at up to 1.6 times normal speed, with and without TV
+ * talk behind: 521 went on to the cloud, against 498 before; at the fastest, 168 of 180 against
+ * 151. Of 1,320 sentences with words that sound like the name, such as "various" or "Barry's",
+ * 15 more went on, where the name still has to be heard. It takes about 12 ms more a sentence.
+ */
+const nameScore = 3;
+
+function loadNearbyEngine(modelDir: string): Promise<ParakeetEngine> {
+  return loadParakeetEngine(modelDir, ["Varys"], nameScore);
 }

@@ -68,7 +68,7 @@ function section(config: unknown, ...keys: string[]): unknown {
  * The local models this config needs, each installed by the module that uses it. A local voice
  * or transcription's models (620 MB for Kokoro and Parakeet) are only fetched when it is picked,
  * so a user of a cloud voice never downloads them. With a cloud transcription, a small one
- * (104 MB) hears speech near a device first, so only what may be for Varys leaves the computer.
+ * (108 MB) hears speech near a device first, so only what may be for Varys leaves the computer.
  */
 export async function modelInstallers(
   config: unknown,

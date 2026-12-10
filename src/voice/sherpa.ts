@@ -53,7 +53,6 @@ export interface SherpaOfflineRecognizerConfig {
   featConfig: { sampleRate: number; featureDim: number };
   modelConfig: {
     transducer?: { encoder: string; decoder: string; joiner: string };
-    nemoCtc?: { model: string };
     tokens: string;
     modelType?: string;
     numThreads?: number;

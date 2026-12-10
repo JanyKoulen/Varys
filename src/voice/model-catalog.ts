@@ -23,17 +23,25 @@ export const parakeetModel: ModelSpec = {
 };
 
 /**
- * NVIDIA Parakeet TDT-CTC 110M, int8, English (CC-BY-4.0): hears speech near a device on this
- * computer, so only speech that may be for Varys goes on to a transcription in the cloud.
+ * NVIDIA Parakeet TDT 110M, int8, English (CC-BY-4.0): hears speech near a device on this
+ * computer, so only speech that may be for Varys goes on to a transcription in the cloud. It is
+ * the transducer half of the TDT-CTC model, which unlike the CTC half can be told to expect a
+ * word, Varys's name.
  */
 export const nearbySpeechModel: ModelSpec = {
   id: "nearby-speech",
-  url: `${sherpaReleases}/asr-models/sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8.tar.bz2`,
-  sha256: "17f945007b52ccd8b7200ffc7c5652e9e8e961dfdf479cefcabd06cf5703630b",
-  size: 104_337_827,
+  url: `${sherpaReleases}/asr-models/sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8.tar.bz2`,
+  sha256: "f628312e9fdf8686374cb01a69425c41732529d540860311f16f37cbc32cfe9b",
+  size: 108_035_095,
   kind: "archive",
-  target: "sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8",
-  files: { "model.int8.onnx": 131_652_171, "tokens.txt": 9953 },
+  target: "sherpa-onnx-nemo-parakeet_tdt_transducer_110m-en-36000-int8",
+  files: {
+    "encoder.int8.onnx": 131_113_202,
+    "decoder.int8.onnx": 3_955_863,
+    "joiner.int8.onnx": 1_411_403,
+    "tokens.txt": 9953,
+  },
+  replaces: ["sherpa-onnx-nemo-parakeet_tdt_ctc_110m-en-36000-int8"],
 };
 
 /**

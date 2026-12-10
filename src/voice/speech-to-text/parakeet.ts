@@ -70,9 +70,11 @@ export const parakeetSpeechToText: SpeechToTextProvider<ParakeetSpeechToTextSett
  */
 const keywordScore = 2;
 
-async function loadParakeetEngine(
+/** A Parakeet transducer in `modelDir`, favouring `keywords` by `score` when there are any. */
+export async function loadParakeetEngine(
   modelDir: string,
   keywords: readonly string[],
+  score = keywordScore,
 ): Promise<ParakeetEngine> {
   const favoured = keywords.length > 0;
   const recognizer = await loadSherpa().OfflineRecognizer.createAsync({
@@ -90,7 +92,7 @@ async function loadParakeetEngine(
     },
     // Keywords need beam search; it costs about a tenth more time than the greedy search.
     ...(favoured
-      ? { decodingMethod: "modified_beam_search", maxActivePaths: 4, hotwordsScore: keywordScore }
+      ? { decodingMethod: "modified_beam_search", maxActivePaths: 4, hotwordsScore: score }
       : {}),
   });
   const hotwords = keywords.join("/");

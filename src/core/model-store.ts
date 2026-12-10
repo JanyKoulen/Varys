@@ -27,6 +27,8 @@ export interface ModelSpec {
    * so a damaged copy is found before it is loaded.
    */
   files?: Readonly<Record<string, number>>;
+  /** Where earlier versions of this model were stored, removed once it is installed. */
+  replaces?: readonly string[];
 }
 
 export interface InstallOptions {
@@ -141,6 +143,9 @@ export async function installModel(spec: ModelSpec, options: InstallOptions): Pr
     } catch (error) {
       // Another install may have finished first; that copy is just as good.
       if (!(await isModelInstalled(options.modelsDir, spec))) throw error;
+    }
+    for (const earlier of spec.replaces ?? []) {
+      await rm(join(options.modelsDir, earlier), { recursive: true, force: true });
     }
     return destination;
   } finally {

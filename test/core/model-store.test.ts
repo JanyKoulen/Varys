@@ -67,6 +67,21 @@ describe("model store", () => {
     expect(await leftovers()).toEqual([]);
   });
 
+  it("removes the version it replaces once the new one is in, and nothing else", async () => {
+    await mkdir(join(modelsDir, "test-model-v0"));
+    await writeFile(join(modelsDir, "test-model-v0", "model.onnx"), "old");
+    await mkdir(join(modelsDir, "other-model"));
+    const fetch = fakeFetch(streamResponse([payload]));
+
+    await installModel(spec({ replaces: ["test-model-v0"] }), {
+      modelsDir,
+      fetch,
+      extract: fakeExtract,
+    });
+
+    expect((await readdir(modelsDir)).sort()).toEqual(["other-model", "test-model-v1"]);
+  });
+
   it("stores single-file models without unpacking", async () => {
     const fetch = fakeFetch(streamResponse([payload]));
     const path = await installModel(spec({ kind: "file", target: "vad.onnx" }), {
