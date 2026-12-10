@@ -135,4 +135,4 @@ events and, for `user_said`, what was heard. Write it as a short brief:
 
 - what to check or do,
 - what to say, in one or two spoken sentences,
-- when to say nothing (the agent can reply with `ok: false` to stay quiet).
+- when to say nothing (the agent replies with `ok: false` and nothing to say).

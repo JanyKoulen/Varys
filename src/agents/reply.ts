@@ -13,7 +13,7 @@ export const replyJsonSchema = {
     spoken: {
       type: "string",
       description:
-        "What Varys says out loud, in plain spoken sentences: the headline in a sentence or two, longer only when the user asked for detail",
+        "What Varys says out loud, even when ok is false, in plain spoken sentences: the headline in a sentence or two, longer only when the user asked for detail. If a step failed or was refused, what couldn't be done and why. Empty only when there is nothing worth saying",
     },
   },
   required: ["ok", "spoken"],
@@ -32,7 +32,9 @@ export const replyInstructions = [
   "it the way you would say it to a friend: the headline first, in a sentence or two, such as what",
   "you did or what you found. Leave out the detail, which stays in this chat for the user to read;",
   "they ask for more when they want it, and only then say more. No markdown, lists, links or file",
-  "paths. Set `ok` to false if the task failed or there is nothing worth saying.",
+  "paths. Set `ok` to false if the task failed or there is nothing worth saying. `spoken` is said",
+  "even when `ok` is false: when a step failed or was refused, say in one sentence what you",
+  "couldn't do and why. Leave it empty only when there is nothing worth saying.",
 ].join(" ");
 
 /**

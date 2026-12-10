@@ -475,6 +475,18 @@ describe("routine runner", () => {
     ]);
   });
 
+  it("says why a step was refused when the agent writes it with ok false", async () => {
+    const why = "I couldn't start the music, since the speaker wasn't allowed.";
+    const refused = setup([routine("walk-in", { on: "person_entered" })], {
+      ok: false,
+      spoken: why,
+    });
+    const [run] = await refused.runner.handle(entered);
+    expect(run?.spoken).toBe(why);
+    expect(refused.runs.map((each) => each.spoken)).toEqual([why]);
+    expect(refused.recent.entries().at(-1)?.text).toBe(`Varys said "${why}"`);
+  });
+
   it("notes why a run failed in the agent's words, and a run that was stopped", async () => {
     const recent = createRecentEvents();
     let reply: AgentReply = { ok: false, spoken: "", error: "rate_limit" };

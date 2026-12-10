@@ -8,6 +8,7 @@ import {
   finalReply,
   replyInstructions,
   replyInstructionsIn,
+  replyJsonSchema,
 } from "../../src/agents/reply.js";
 
 describe("finalReply", () => {
@@ -64,6 +65,13 @@ describe("replyInstructionsIn", () => {
     expect(replyInstructionsIn("Swedish")).toBe(
       `${replyInstructions} The user speaks Swedish with Varys, so write \`spoken\` in Swedish.`,
     );
+  });
+
+  it("asks for what failed and why even when ok is false, so a refused step is heard", () => {
+    expect(replyInstructions).toContain("`spoken` is said even when `ok` is false");
+    expect(replyInstructions).toContain("failed or was refused");
+    expect(replyJsonSchema.properties.spoken.description).toContain("even when ok is false");
+    expect(replyJsonSchema.properties.spoken.description).toContain("couldn't be done and why");
   });
 
   it("reaches Claude Code's system prompt and Codex's prompt", () => {
