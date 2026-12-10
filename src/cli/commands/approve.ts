@@ -1,5 +1,6 @@
 import {
   answeredOnScreen,
+  codexToolInput,
   compactToolInput,
   hardToUndoPrograms,
   hookOutput,
@@ -11,6 +12,7 @@ import {
 import { autoAllowed, tempRoots } from "../../chats/auto-allow.js";
 import { ControlError, NotRunningError } from "../../control/control-client.js";
 import { errorMessage } from "../../core/unknown.js";
+import { createScreen } from "../../sensors/screen.js";
 import type { Command } from "../command.js";
 
 /**
@@ -22,6 +24,10 @@ import type { Command } from "../command.js";
  * Also Claude Code's PermissionDenied hook, for a step auto mode stopped: asks out loud, and on
  * a yes tells Claude it may try the step again, which `varys allowed` then lets through.
  *
+ * With `--source codex`, Codex's PermissionRequest hook, which answers the same way. Codex shows
+ * its own question only once the hook is done, so nothing on screen answers meanwhile. In a run
+ * Varys started it leaves the step to Codex's own reviewer, as before.
+ *
  * Always exits 0, so it can never break the session.
  */
 export const command: Command = {
@@ -29,17 +35,28 @@ export const command: Command = {
     {
       name: "approve",
       summary:
-        'Claude Code\'s PermissionRequest and PermissionDenied hook: ask "Allow?" out loud and answer the prompt, or let Claude retry a step auto mode stopped (reads the hook payload on stdin)',
+        "Claude Code's PermissionRequest and PermissionDenied hook, and Codex's PermissionRequest hook with --source codex: ask \"Allow?\" out loud and answer the prompt, or let Claude retry a step auto mode stopped (reads the hook payload on stdin)",
     },
   ],
-  run: async (_args, { output, client, env, readStdin, answered }) => {
+  run: async (args, { output, client, env, readStdin, answered, inFront }) => {
     let result = "{}";
     const done = new AbortController();
     const onScreen = new AbortController();
     try {
+      const codex = args[0] === "--source" && args[1] === "codex";
       const parsed = permissionRequestSchema.safeParse(JSON.parse((await readStdin()) || "null"));
       if (!parsed.success) return 0;
-      const request = parsed.data;
+      const request = codex
+        ? { ...parsed.data, tool_input: codexToolInput(parsed.data.tool_input) }
+        : parsed.data;
+      // Codex's reviewer judges what a run Varys started asks for, as it did before.
+      if (codex && (env.VARYS_RUN || request.hook_event_name !== "PermissionRequest")) return 0;
+      // Codex shows its own question only once this hook is done. With its window in front the
+      // user is there to answer it, so it shows at once rather than after a spoken question.
+      if (codex && (await (inFront ?? ((pid) => createScreen().inFront(pid)))(process.ppid))) {
+        return 0;
+      }
+      const harness = codex ? { harness: "codex" } : {};
       // A run Varys started, by its id: Varys knows what that run may do, such as send one
       // message the user already said yes to.
       const run = env.VARYS_RUN || undefined;
@@ -70,7 +87,8 @@ export const command: Command = {
         result = hookOutput("allow");
         return 0;
       }
-      if (request.transcript_path !== undefined) {
+      // Codex shows its own question only once this hook is done: no answer on screen meanwhile.
+      if (request.transcript_path !== undefined && !codex) {
         void (answered ?? answeredOnScreen)(request.transcript_path, request, done.signal).then(
           () => onScreen.abort(),
         );
@@ -83,6 +101,7 @@ export const command: Command = {
           folder: request.cwd,
           ...named,
           ...(run === undefined ? {} : { run }),
+          ...harness,
         },
         onScreen.signal,
       );

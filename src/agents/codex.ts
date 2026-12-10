@@ -5,6 +5,7 @@ import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
 import type { Agent } from "../core/providers.js";
 import { errorCode } from "../core/unknown.js";
+import { hookQuote } from "./claude-code.js";
 import {
   type CodexFiles,
   type CodexOptions,
@@ -102,6 +103,14 @@ export function createCodexAgent(options: CodexOptions): Agent {
       }
     },
   };
+}
+
+/**
+ * Codex's PermissionRequest hook, `varys approve --source codex`, which asks "Allow?" out loud.
+ * Codex runs a hook's command through a shell.
+ */
+export function codexApproveCommand(cli: readonly string[]): string {
+  return [...cli, "approve", "--source", "codex"].map((part) => hookQuote(part)).join(" ");
 }
 
 const codexSettings = z.object({ model: z.string().min(1).optional() }).strict();

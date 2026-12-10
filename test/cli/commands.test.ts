@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { compactToolInput } from "../../src/chats/approve.js";
 import type { CommandContext } from "../../src/cli/command.js";
 import { varysNote } from "../../src/cli/commands/notify.js";
@@ -265,6 +265,7 @@ describe("varys commands", () => {
       env?: NodeJS.ProcessEnv;
       stdin?: string;
       answered?: CommandContext["answered"];
+      inFront?: CommandContext["inFront"];
       interactive?: boolean;
       openLink?: CommandContext["openLink"];
       openInDesktop?: CommandContext["openInDesktop"];
@@ -282,6 +283,7 @@ describe("varys commands", () => {
       now: () => new Date(2026, 9, 18, 8, 30),
       findHarness: async () => ({ pid: 4242, agent: "claude-code" }),
       ...(options.answered === undefined ? {} : { answered: options.answered }),
+      inFront: options.inFront ?? (async () => false),
       ...(options.interactive === undefined ? {} : { interactive: options.interactive }),
       ...(options.openLink === undefined ? {} : { openLink: options.openLink }),
       // Never the real Claude app from a test.
@@ -1411,6 +1413,102 @@ describe("varys commands", () => {
       expect(sent.toolInput.file_path).toBe("/home/alex/backend/big.ts");
       expect(sent.toolInput.content).toMatch(/^const x = 1;\n.*… \(20800 characters, sha256 /s);
       expect(JSON.stringify(sent).length).toBeLessThan(1000);
+    });
+
+    describe("as Codex's PermissionRequest hook", () => {
+      // As Codex 0.175 sends it for a command that asks to leave the sandbox.
+      const codexRequest = JSON.stringify({
+        session_id: "019b-thread",
+        turn_id: "019b-turn",
+        transcript_path: null,
+        cwd: "/home/alex/backend",
+        hook_event_name: "PermissionRequest",
+        model: "gpt-5.5",
+        permission_mode: "default",
+        tool_name: "Bash",
+        tool_input: {
+          command: "rm -rf build",
+          description: "Do you want to delete the old build folder?",
+        },
+      });
+      const codex = ["approve", "--source", "codex"];
+
+      it("asks out loud as Codex and answers in the shape Codex reads", async () => {
+        const { client, calls } = fakeClient();
+        const answered = vi.fn(notYet);
+        const result = await exec(codex, { client, stdin: codexRequest, answered });
+        expect(JSON.parse(result.out)).toEqual(allow);
+        expect(calls).toEqual([
+          [
+            "approve",
+            {
+              toolName: "Bash",
+              // Codex's question to the user, said as what it wants to do.
+              toolInput: { command: "rm -rf build", description: "delete the old build folder" },
+              sessionId: "019b-thread",
+              folder: "/home/alex/backend",
+              programs: ["rm"],
+              harness: "codex",
+            },
+          ],
+        ]);
+        // Codex shows its own question only once the hook is done.
+        expect(answered).not.toHaveBeenCalled();
+      });
+
+      it("denies with a message Codex gives the model on a no", async () => {
+        const { client } = fakeClient({ approval: "deny" });
+        const result = await exec(codex, { client, stdin: codexRequest, answered: notYet });
+        expect(JSON.parse(result.out)).toMatchObject({
+          hookSpecificOutput: {
+            hookEventName: "PermissionRequest",
+            decision: { behavior: "deny", message: expect.stringContaining("said no out loud") },
+          },
+        });
+      });
+
+      it("leaves the question to Codex's own prompt without a clear answer", async () => {
+        const { client } = fakeClient({ approval: "unclear" });
+        const result = await exec(codex, { client, stdin: codexRequest, answered: notYet });
+        expect(result).toEqual({ code: 0, out: "{}", err: "" });
+      });
+
+      it("leaves the question to Codex's own prompt when its window is in front", async () => {
+        const { client, calls } = fakeClient();
+        const inFront = vi.fn(async () => true);
+        const result = await exec(codex, {
+          client,
+          stdin: codexRequest,
+          inFront,
+          answered: notYet,
+        });
+        expect(result.out).toBe("{}");
+        expect(calls).toEqual([]);
+        expect(inFront).toHaveBeenCalledWith(process.ppid);
+      });
+
+      it("leaves a run Varys started to Codex's own reviewer", async () => {
+        const { client, calls } = fakeClient();
+        const result = await exec(codex, {
+          client,
+          stdin: codexRequest,
+          env: { VARYS_RUN: "run-1" },
+          answered: notYet,
+        });
+        expect(result.out).toBe("{}");
+        expect(calls).toEqual([]);
+      });
+
+      it("reads an MCP call with no arguments", async () => {
+        const { client, calls } = fakeClient();
+        const mcp = JSON.stringify({
+          ...JSON.parse(codexRequest),
+          tool_name: "mcp__mail__send_draft",
+          tool_input: null,
+        });
+        await exec(codex, { client, stdin: mcp, answered: notYet });
+        expect(calls[0]?.[1]).toMatchObject({ toolName: "mcp__mail__send_draft", toolInput: {} });
+      });
     });
 
     describe("for a step auto mode stopped", () => {

@@ -84,7 +84,12 @@ export const askRequestSchema = z.object({
   timeoutMs: z.number().int().min(1000).max(300_000).default(60_000),
   agent,
 });
-/** A Claude Code session asks to use a tool: Varys asks the user out loud. */
+/** Which agent a session runs, by its id, e.g. "claude-code". */
+const agentIdSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "agent ids are lowercase letters, digits and dashes");
+const harness = agentIdSchema.optional();
+/** A session asks to use a tool: Varys asks the user out loud. */
 export const approveRequestSchema = z.object({
   toolName: z.string().min(1).max(200),
   toolInput: z.record(z.string(), z.unknown()).default({}),
@@ -99,6 +104,8 @@ export const approveRequestSchema = z.object({
    * one reaches Varys cut short.
    */
   programs: z.array(z.string().min(1).max(40)).max(3).optional(),
+  /** The agent asking, e.g. "codex", for a session Varys doesn't know yet; Claude Code when unset. */
+  harness,
 });
 /** A session is about to use a tool: is it a stopped step the user then allowed out loud? */
 export const allowedRequestSchema = z.object({
@@ -125,11 +132,6 @@ export const tellRequestSchema = z.object({
 export const tellResponseSchema = z.object({ result: z.string() });
 const folder = z.string().min(1).max(1024).optional();
 const harnessPid = z.number().int().positive().optional();
-/** Which agent a session runs, by its id, e.g. "claude-code". */
-const agentIdSchema = z
-  .string()
-  .regex(/^[a-z0-9][a-z0-9-]{0,63}$/, "agent ids are lowercase letters, digits and dashes");
-const harness = agentIdSchema.optional();
 export const checkInRequestSchema = z.object({
   agent: agentInfoSchema,
   folder,

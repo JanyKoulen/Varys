@@ -75,6 +75,34 @@ describe("approvals", () => {
     await asks.close();
   });
 
+  it("names Codex as the one asking when its hook says so, and Claude otherwise", async () => {
+    const questions: string[] = [];
+    const asks = createApprovals({
+      agents: { whose: () => undefined },
+      shelf: { task: () => {} },
+      running,
+      home: dir,
+      retryFile,
+      ask: async (question) => {
+        questions.push(question);
+        return "yes";
+      },
+      spokenApprovals: true,
+      log: () => {},
+      now: () => Date.now(),
+    });
+    const signal = new AbortController().signal;
+    await asks.approve({ ...step, folder: "/work/backend", harness: "codex" }, signal);
+    await asks.approve({ ...step, harness: "codex" }, signal);
+    await asks.approve(step, signal);
+    expect(questions).toEqual([
+      "Backend wants to run git push. Allow?",
+      "Codex wants to run git push. Allow?",
+      "Claude wants to run git push. Allow?",
+    ]);
+    await asks.close();
+  });
+
   it("leaves the question on screen without asking when spoken approvals are off", async () => {
     let asked = 0;
     const asks = approvals(async () => {

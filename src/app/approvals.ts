@@ -1,4 +1,5 @@
 import { rm, writeFile } from "node:fs/promises";
+import { agentShortLabel } from "../agents/kinds.js";
 import { type AgentRegistry, agentName } from "../chats/agent-registry.js";
 import { approveAnswerMs, askApproval, describeToolUse } from "../chats/approve.js";
 import { isPlainSend } from "../chats/sending.js";
@@ -84,15 +85,19 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
   }
 
   return {
-    async approve({ toolName, toolInput, sessionId, folder, run, stopped, programs }, signal) {
+    async approve(
+      { toolName, toolInput, sessionId, folder, run, stopped, programs, harness },
+      signal,
+    ) {
       const agent = agents.whose({
         sessionId,
         folder,
       });
-      // "backend", without the words of its first task.
+      // "backend", without the words of its first task; "Codex" from a Codex session's hook.
+      const label = agentShortLabel(harness) ?? "Claude";
       const who =
         agent?.name.split(", ")[0] ??
-        (run !== undefined || folder === undefined ? "Claude" : agentName("Claude", folder));
+        (run !== undefined || folder === undefined ? label : agentName(label, folder));
       const action = describeToolUse(toolName, toolInput, programs);
       // The user said yes to this one message when they set the wait, so it isn't asked again.
       // Only once, and only a plain send: paying, ordering, deleting or pushing is still asked.

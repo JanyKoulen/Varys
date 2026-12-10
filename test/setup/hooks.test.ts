@@ -8,6 +8,7 @@ import {
   claudeApproveCommand,
   hookQuote,
 } from "../../src/agents/claude-code.js";
+import { codexApproveCommand } from "../../src/agents/codex.js";
 import type { CodexTrust, WantedCodexHook } from "../../src/agents/codex-hooks.js";
 import {
   claudeHookCommand,
@@ -377,6 +378,8 @@ describe("agent hooks", () => {
     await install();
     await install();
     const command = codexHookCommand(cli);
+    const approve = codexApproveCommand(cli);
+    expect(approve).toBe("/usr/bin/node /home/user/Varys/dist/cli/main.js approve --source codex");
     expect(await codexHooks()).toEqual({
       description: "mine",
       hooks: {
@@ -386,6 +389,8 @@ describe("agent hooks", () => {
         ],
         SessionStart: [{ hooks: [{ type: "command", command, timeout: 5 }] }],
         SessionEnd: [{ hooks: [{ type: "command", command, timeout: 3 }] }],
+        // Asks "Allow?" out loud before Codex shows its own question.
+        PermissionRequest: [{ hooks: [{ type: "command", command: approve, timeout: 600 }] }],
       },
     });
     // A turn's end still comes from the notify line, so it isn't reported twice.
@@ -403,6 +408,7 @@ describe("agent hooks", () => {
         { event: "SessionStart", command },
         { event: "UserPromptSubmit", command },
         { event: "SessionEnd", command },
+        { event: "PermissionRequest", command: approve },
       ],
     });
 

@@ -7,11 +7,13 @@ import {
   answeredOnScreen,
   askApproval,
   canonical,
+  codexToolInput,
   compactToolInput,
   describeToolUse,
   hardToUndoPrograms,
   hookOutput,
   parseApproval,
+  permissionRequestSchema,
 } from "../../src/chats/approve.js";
 
 /** How often each path was looked up, to know when a transcript's watcher has read it. */
@@ -371,5 +373,36 @@ describe("answered on screen", () => {
     stop.abort();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(answered()).toBe(false);
+  });
+});
+
+describe("Codex's permission requests", () => {
+  it("says Codex's question to the user as what it wants to do", () => {
+    const said = (description: string) =>
+      describeToolUse("Bash", codexToolInput({ command: "rm -rf build", description }));
+    expect(said("Do you want to delete the old build folder?")).toBe(
+      "delete the old build folder, which runs rm",
+    );
+    expect(said("Would you like me to clear the cache?")).toBe("clear the cache, which runs rm");
+    // Any other question can't follow "Codex wants to": the command is said instead.
+    expect(said("Is it okay to remove build?")).toBe("run rm -rf build");
+    // A reason that isn't a question is said as Claude Code's description is.
+    expect(said("Remove the build folder")).toBe("remove the build folder, which runs rm");
+  });
+
+  it("reads Codex's payload, which has no transcript and may have no arguments", () => {
+    const parsed = permissionRequestSchema.parse({
+      session_id: "019b",
+      turn_id: "019c",
+      transcript_path: null,
+      cwd: "/work",
+      hook_event_name: "PermissionRequest",
+      model: "gpt-5.5",
+      permission_mode: "default",
+      tool_name: "mcp__mail__send_draft",
+      tool_input: null,
+    });
+    expect(parsed).toMatchObject({ tool_name: "mcp__mail__send_draft", tool_input: {} });
+    expect(parsed.transcript_path).toBeUndefined();
   });
 });

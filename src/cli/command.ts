@@ -50,6 +50,8 @@ export interface CommandContext {
   wait?: (ms: number) => Promise<unknown>;
   /** Resolves when the user answered a permission prompt on screen; for tests. */
   answered?: typeof answeredOnScreen;
+  /** Whether the app in front holds this process (a hook's agent), if Varys can tell; for tests. */
+  inFront?: (pid: number) => Promise<boolean | undefined>;
   /** Finds the Claude Code or Codex process a hook runs under. */
   findHarness?: () => Promise<Harness | undefined>;
   /** True when a person is at the terminal, so `varys` alone opens the live view. */

@@ -251,19 +251,45 @@ export async function askYesNo(
   return { decision, answer };
 }
 
-/** What Claude Code passes the PermissionRequest and PermissionDenied hooks on stdin. */
+/**
+ * What Claude Code passes the PermissionRequest and PermissionDenied hooks on stdin, and Codex
+ * its PermissionRequest hook: the same fields, with no transcript as null, and an MCP call with
+ * no arguments as null where Claude Code gives an empty object.
+ */
 export const permissionRequestSchema = z.object({
   hook_event_name: z.enum(["PermissionRequest", "PermissionDenied"]).optional(),
   session_id: z.string().min(1).max(200).optional(),
   cwd: z.string().min(1).max(1024).optional(),
-  transcript_path: z.string().min(1).optional(),
+  transcript_path: z
+    .string()
+    .min(1)
+    .nullish()
+    .transform((path) => path ?? undefined),
   tool_name: z.string().min(1).max(200),
-  tool_input: z.record(z.string(), z.unknown()).default({}),
+  tool_input: z
+    .record(z.string(), z.unknown())
+    .nullish()
+    .transform((input) => input ?? {}),
   /** PermissionDenied: why auto mode stopped the step, e.g. "[Data Exfiltration]". */
   reason: z.string().max(4000).optional(),
 });
 
 export type PermissionRequest = z.infer<typeof permissionRequestSchema>;
+
+/** Codex's reason for a command, written as its question to the user: "Do you want to …?" */
+const codexQuestion = /^(?:do|would) you (?:want|like) (?:me )?to (.+?)\s*\?*$/i;
+
+/**
+ * A Codex tool input as Varys says it. Codex gives a command its reason as the question it would
+ * put on screen, "Do you want to delete the old logs?": said as what Codex wants to do, "delete
+ * the old logs". Another question can't follow "Codex wants to", so the command is said instead.
+ */
+export function codexToolInput(input: Record<string, unknown>): Record<string, unknown> {
+  const { description, ...rest } = input;
+  if (typeof description !== "string" || !description.trim().endsWith("?")) return input;
+  const wants = codexQuestion.exec(description.trim())?.[1];
+  return wants === undefined ? rest : { ...rest, description: wants };
+}
 
 /** What Claude Code passes the PreToolUse hook on stdin, as far as Varys reads it. */
 export const toolCallSchema = z.object({

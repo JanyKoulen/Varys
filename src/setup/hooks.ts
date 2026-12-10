@@ -10,6 +10,7 @@ import {
   hookQuote as quote,
 } from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
+import { codexApproveCommand } from "../agents/codex.js";
 import { type CodexTrust, trustCodexHooks, type WantedCodexHook } from "../agents/codex-hooks.js";
 import { exists, readEditedFile, writePrivateFile } from "../core/files.js";
 import { jsonMistakeWords } from "../core/json-mistake.js";
@@ -25,6 +26,7 @@ import { varysToolsMatcher } from "../core/varys-tools.js";
 // `varys allowed`, which lets the retry of a step the user allowed out loud through. A second
 // PreToolUse hook, for Varys's own tools only, lets them run without asking: speaking, listening
 // and looking are what Varys is for, so a session never stops to ask about them.
+// Codex's PermissionRequest hook calls `varys approve --source codex`, which asks the same way.
 
 const claudeEvents = [
   "Notification",
@@ -369,7 +371,7 @@ async function updateCodex(path: string, cli: readonly string[] | undefined): Pr
 
 /** Codex hook events that only keep Varys's list of sessions up to date. */
 const codexEvents = ["SessionStart", "UserPromptSubmit", "SessionEnd"] as const;
-const allCodexEvents = [...codexEvents, "Stop"] as const;
+const allCodexEvents = [...codexEvents, "Stop", "PermissionRequest"] as const;
 /** Codex gives a SessionEnd hook at most three seconds. */
 const codexSessionEndTimeout = 3;
 
@@ -379,20 +381,30 @@ export function codexHookCommand(cli: readonly string[]): string {
 }
 
 const isCodexHook = (command: unknown) =>
-  typeof command === "string" && command.includes("notify --source codex");
+  typeof command === "string" &&
+  (command.includes("notify --source codex") || command.includes("approve --source codex"));
 
-/** Every Codex hook Varys installs, by event; with `turnEnds`, a Stop hook too. */
+/**
+ * Every Codex hook Varys installs, by event; with `turnEnds`, a Stop hook too. The
+ * PermissionRequest hook asks "Allow?" out loud before Codex shows its own question.
+ */
 function codexHooks(cli: readonly string[], turnEnds: boolean): [string, Json][] {
   const notify = { type: "command", command: codexHookCommand(cli), timeout: hookTimeout };
-  const events: readonly string[] = turnEnds ? allCodexEvents : codexEvents;
-  return events.map((event): [string, Json] => [
-    event,
-    event === "UserPromptSubmit"
-      ? { ...notify, async: true }
-      : event === "SessionEnd"
-        ? { ...notify, timeout: codexSessionEndTimeout }
-        : notify,
-  ]);
+  const events: readonly string[] = turnEnds ? [...codexEvents, "Stop"] : codexEvents;
+  return [
+    ...events.map((event): [string, Json] => [
+      event,
+      event === "UserPromptSubmit"
+        ? { ...notify, async: true }
+        : event === "SessionEnd"
+          ? { ...notify, timeout: codexSessionEndTimeout }
+          : notify,
+    ]),
+    [
+      "PermissionRequest",
+      { type: "command", command: codexApproveCommand(cli), timeout: approveTimeoutSeconds },
+    ],
+  ];
 }
 
 /** The Codex hooks Varys installs, as Codex lists them to be trusted. */
