@@ -9,10 +9,14 @@ import {
 } from "../../../../src/cli/wizard/steps/agents.js";
 import { varysPaths } from "../../../../src/core/paths.js";
 
-/** Picks `pick` from the tick list and keeps what the step showed and offered. */
-function picking(pick: unknown) {
+/**
+ * Picks `pick` from the tick list and `own` for Varys's own agent, and keeps what the step
+ * showed and offered.
+ */
+function picking(pick: unknown, own: unknown = skipped) {
   const shown: string[] = [];
   const offered: { choices: Choice<unknown>[]; ticked: unknown[] }[] = [];
+  const asked: { question: string; choices: Choice<unknown>[]; initial?: number }[] = [];
   const prompter = {
     paint: (text: string) => text,
     heading: (text: string, step?: string) => shown.push(`# ${text} (${step})`),
@@ -28,8 +32,12 @@ function picking(pick: unknown) {
       offered.push({ choices, ticked });
       return pick;
     },
+    select: async (question: string, choices: Choice<unknown>[], initial?: number) => {
+      asked.push({ question, choices, initial });
+      return own;
+    },
   } as unknown as Prompter;
-  return { prompter, shown, offered };
+  return { prompter, shown, offered, asked };
 }
 
 describe("the agents step", () => {
@@ -125,6 +133,51 @@ describe("the agents step", () => {
     );
     expect(execs).not.toContainEqual(expect.arrayContaining(["codex", "mcp", "add"]));
     expect((await config()).agent).toEqual({ leftOut: ["codex"] });
+  });
+
+  it("asks which ready agent runs what the user asks out loud, Claude Code first", async () => {
+    const { prompter, shown, asked } = picking(["claude-code", "codex"], "codex");
+    await agentsStep(prompter, deps(), { step: "step 2 of 5" });
+    expect(asked).toEqual([
+      {
+        question: "Which one runs what you ask Varys out loud?",
+        choices: [
+          { value: "claude-code", label: "Claude Code" },
+          { value: "codex", label: "Codex" },
+        ],
+        initial: 0,
+      },
+    ]);
+    expect(shown).toContain("✓ Varys runs what you ask it out loud on Codex");
+    expect((await config()).agent.default).toBe("codex");
+  });
+
+  it("keeps the agent Varys runs on when the user presses Enter or Esc", async () => {
+    await writeFile(paths().config, JSON.stringify({ agent: { default: "codex" } }));
+    for (const own of ["codex", skipped]) {
+      const { prompter, asked } = picking(["claude-code", "codex"], own);
+      await agentsStep(prompter, deps(), { step: "step 2 of 5" });
+      expect(asked[0]?.initial).toBe(1);
+      expect((await config()).agent.default).toBe("codex");
+    }
+  });
+
+  it("doesn't ask which agent runs it when only one Varys can start is ready", async () => {
+    const { prompter, asked } = picking(["claude-code", "gemini-cli"]);
+    await agentsStep(prompter, deps(["claude-code"]), { step: "step 2 of 5" });
+    expect(asked).toEqual([]);
+    expect((await config()).agent?.default).toBeUndefined();
+  });
+
+  it("on Quick, keeps Claude Code and says how to pick another", async () => {
+    await writeFile(paths().config, "{}");
+    const { prompter, shown, asked } = picking(skipped);
+    await agentsStep(prompter, deps(), { step: "step 2 of 5", quick: true });
+    expect(asked).toEqual([]);
+    expect(shown).toContain(
+      "- Claude Code runs what you ask out loud. `varys setup agents` picks another.",
+    );
+    expect((await config()).agent?.default).toBeUndefined();
   });
 
   it("goes on without an agent when none is ready", async () => {

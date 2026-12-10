@@ -373,7 +373,7 @@ describe("setup wizard", () => {
       const { prompter, shown } = scripted([["claude-code"]]);
       const code = await runSetupPart(deps(prompter), "agents");
       expect(code).toBe(0);
-      expect(shown[0]).toBe("┌ which of your coding agents get Varys");
+      expect(shown[0]).toBe("┌ which of your coding agents get Varys, and which runs what you ask");
       expect(execs).toContainEqual([
         "claude",
         "plugin",
