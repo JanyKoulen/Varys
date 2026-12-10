@@ -38,6 +38,7 @@ describe("Codex session", () => {
       commandArgs: [fakeServer],
       env: { ...process.env, FAKE_RECORD: record },
       killGraceMs: 200,
+      varysMcp: [process.execPath, "varys.js", "mcp"],
     });
     session = agent.openSession?.({
       runId: "run-1",
@@ -102,7 +103,10 @@ describe("Codex session", () => {
       cwd: scratch,
       approvalPolicy: "never",
       sandbox: "read-only",
-      config: { web_search: "disabled" },
+      config: {
+        web_search: "disabled",
+        "mcp_servers.varys.default_tools_approval_mode": "approve",
+      },
     });
     expect(String(start?.params.developerInstructions)).toMatch(/structured reply/);
     const turn = log.requests.find((each) => each.method === "turn/start");

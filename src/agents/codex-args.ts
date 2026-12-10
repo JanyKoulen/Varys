@@ -108,6 +108,9 @@ export function codexPolicy(
     config["mcp_servers.varys.command"] = mcpCommand;
     config["mcp_servers.varys.args"] = mcpArgs;
     config["mcp_servers.varys.env_vars"] = ["VARYS_RUN", userToolsVariable];
+    // Runs never stop to ask, so Codex refuses any tool call that would need asking: every
+    // Varys tool but the read-only ones. Varys's server offers a run only the tools it may use.
+    config["mcp_servers.varys.default_tools_approval_mode"] = "approve";
   }
 
   const policy: CodexPolicy = { config };
