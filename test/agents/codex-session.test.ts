@@ -108,6 +108,7 @@ describe("Codex session", () => {
         "mcp_servers.varys.default_tools_approval_mode": "approve",
       },
     });
+    expect(start?.params).not.toHaveProperty("approvalsReviewer");
     expect(String(start?.params.developerInstructions)).toMatch(/structured reply/);
     const turn = log.requests.find((each) => each.method === "turn/start");
     expect(turn?.params.outputSchema).toMatchObject({ required: ["ok", "spoken"] });
@@ -126,6 +127,17 @@ describe("Codex session", () => {
     const config = start?.params.config as Record<string, unknown>;
     expect(config["mcp_servers.calendar.default_tools_approval_mode"]).toBe("approve");
     expect(Object.keys(config).some((key) => key.includes("unknown"))).toBe(false);
+  });
+
+  it("lets Codex's reviewer judge leaving the sandbox only in runs with the user's tools", async () => {
+    const own = open(undefined, [{ kind: "user" }]);
+    expect(await own.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({ ok: true });
+    const start = (await recorded()).requests.find((each) => each.method === "thread/start");
+    expect(start?.params).toMatchObject({
+      approvalPolicy: "on-request",
+      approvalsReviewer: "auto_review",
+    });
+    expect(String(start?.params.developerInstructions)).toMatch(/asking to leave the sandbox/);
   });
 
   it("resumes the earlier thread, or starts anew when it is gone", async () => {

@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCodexAgent } from "../../src/agents/codex.js";
-import { codexArgs, codexServersIn, registeredCodexServers } from "../../src/agents/codex-args.js";
+import {
+  codexArgs,
+  codexPrompt,
+  codexServersIn,
+  registeredCodexServers,
+} from "../../src/agents/codex-args.js";
 import { codexReply, codexToolCall } from "../../src/agents/codex-output.js";
 import { codexItemTool } from "../../src/agents/codex-session.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
@@ -69,7 +74,11 @@ describe("codexArgs", () => {
   it("leaves the sandbox and web search to the user's config for a user grant", () => {
     const args = argsFor([{ kind: "user" }]);
     expect(args).not.toContain("--sandbox");
-    expect(configValues(args)).toEqual(['approval_policy="never"']);
+    // Stepping outside the sandbox is up to Codex's own reviewer, as Claude Code's auto mode.
+    expect(configValues(args)).toEqual([
+      'approval_policy="on-request"',
+      'approvals_reviewer="auto_review"',
+    ]);
     const writable = argsFor([{ kind: "user" }, { kind: "edit", paths: ["memory/**"] }]);
     expect(valueAfter(writable, "--sandbox")).toBe("workspace-write");
   });
@@ -107,6 +116,13 @@ describe("codexArgs", () => {
     ]);
     // Codex refuses a whole config that names a server without its command.
     expect(configValues(argsFor(tools.slice(0, 1))).join(" ")).not.toContain("calendar");
+  });
+
+  it("tells only runs with the user's tools that an app the sandbox hides is still there", () => {
+    const own = codexPrompt(request({ tools: [{ kind: "user" }] }));
+    expect(own).toMatch(/fails in it with errors like "Can't get application"/);
+    expect(own).toMatch(/never that the app is missing/);
+    expect(codexPrompt(request({ tools: [{ kind: "read" }] }))).not.toMatch(/sandbox/);
   });
 
   it("attaches images before the other options", () => {

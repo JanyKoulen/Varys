@@ -6,7 +6,13 @@ import type {
   TokenUsage,
 } from "../core/providers.js";
 import { isRecord, recordOrEmpty } from "../core/unknown.js";
-import { type CodexOptions, codexPolicy, registeredCodexServers } from "./codex-args.js";
+import {
+  type CodexOptions,
+  codexApproval,
+  codexInstructions,
+  codexPolicy,
+  registeredCodexServers,
+} from "./codex-args.js";
 import { codexMcpToolName, tokenCount } from "./codex-output.js";
 import { agentEnvironment } from "./environment.js";
 import { checkImage } from "./grants.js";
@@ -16,7 +22,6 @@ import {
   createSpokenFieldReader,
   finalReply,
   outputTail,
-  replyInstructionsIn,
   replyJsonSchema,
 } from "./reply.js";
 import { summarizeToolInput } from "./tool-summary.js";
@@ -248,13 +253,15 @@ export function openCodexSession(
     if (init.error !== undefined) return errorText(init);
     write({ method: "initialized" });
     const { policy } = read;
+    const approval = codexApproval(policy.approval);
     const config: Json = { ...policy.config };
     if (policy.webSearch !== undefined) config.web_search = policy.webSearch;
     const settings: Json = {
       cwd: options.cwd,
-      approvalPolicy: "never",
+      approvalPolicy: approval.policy,
+      ...(approval.reviewer === undefined ? {} : { approvalsReviewer: approval.reviewer }),
       config,
-      developerInstructions: replyInstructionsIn(options.language),
+      developerInstructions: codexInstructions(session.tools, options.language),
       sandbox: policy.sandbox,
       model: session.model ?? options.model,
     };

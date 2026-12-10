@@ -40,9 +40,35 @@ export interface CodexPolicy {
   sandbox?: "read-only" | "workspace-write";
   /** Unset leaves web search to the user's own Codex config. */
   webSearch?: "live" | "disabled";
+  /**
+   * Who answers a command's request to run outside the sandbox. `never`: nobody, it is refused.
+   * `auto-review`: Codex's own reviewer judges each one, as Claude Code's auto mode does.
+   */
+  approval: "never" | "auto-review";
   /** Config overrides, as `-c` takes them: dotted keys and TOML-like values. */
   config: Record<string, unknown>;
 }
+
+/** Codex's settings for an approval mode: its approval policy, and who reviews requests. */
+export function codexApproval(approval: CodexPolicy["approval"]): {
+  policy: "never" | "on-request";
+  reviewer?: "auto_review";
+} {
+  return approval === "never"
+    ? { policy: "never" }
+    : { policy: "on-request", reviewer: "auto_review" };
+}
+
+/**
+ * For runs with the user's tools, said with the prompt. Codex's sandbox keeps commands from
+ * reaching other apps, and its errors read as if the app weren't there.
+ */
+export const codexSandboxNote = [
+  "Your commands run in a sandbox. A command that controls another app, such as AppleScript or",
+  '`open`, fails in it with errors like "Can\'t get application" even when the app is installed:',
+  "run it again asking to leave the sandbox. If that is refused, tell the user the sandbox",
+  "blocked it, never that the app is missing.",
+].join(" ");
 
 // A server's table header in Codex's config.toml, `[mcp_servers.name]` or a table under it,
 // with the name bare or quoted.
@@ -147,7 +173,9 @@ export function codexPolicy(
     config["mcp_servers.varys.default_tools_approval_mode"] = "approve";
   }
 
-  const policy: CodexPolicy = { config };
+  // A run with the user's tools may step outside the sandbox when Codex's reviewer agrees, as
+  // a Claude Code run does in auto mode; any other run keeps to its grants.
+  const policy: CodexPolicy = { approval: user ? "auto-review" : "never", config };
   const mode = sandbox ?? (user ? undefined : "read-only");
   if (mode !== undefined) policy.sandbox = mode;
   if (web || !user) policy.webSearch = web ? "live" : "disabled";
@@ -164,6 +192,7 @@ export function codexArgs(
   const read = codexPolicy(request.tools, options.varysMcp, registered);
   if (!read.ok) return read;
   const { policy } = read;
+  const approval = codexApproval(policy.approval);
   const mcpConfig = Object.entries(policy.config).flatMap(([key, value]) => [
     "-c",
     `${key}=${JSON.stringify(value)}`,
@@ -187,7 +216,8 @@ export function codexArgs(
     "--output-last-message",
     files.outputPath,
     "-c",
-    'approval_policy="never"',
+    `approval_policy="${approval.policy}"`,
+    ...(approval.reviewer === undefined ? [] : ["-c", `approvals_reviewer="${approval.reviewer}"`]),
     ...(policy.webSearch === undefined ? [] : ["-c", `web_search="${policy.webSearch}"`]),
     ...mcpConfig,
   ];
@@ -211,5 +241,13 @@ export function codexArgs(
 }
 
 export function codexPrompt(request: AgentRequest, language?: string): string {
-  return `${request.prompt}\n\n${replyInstructionsIn(language)}`;
+  return `${request.prompt}\n\n${codexInstructions(request.tools, language)}`;
+}
+
+/** What every Codex run is told besides its prompt, in `language`. */
+export function codexInstructions(tools: AgentRequest["tools"], language?: string): string {
+  const user = tools.some((grant) => grant.kind === "user");
+  return user
+    ? `${replyInstructionsIn(language)}\n\n${codexSandboxNote}`
+    : replyInstructionsIn(language);
 }
