@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vitest";
+import { checkCodexModel, type RunCodex } from "../../src/agents/codex-models.js";
+
+const catalog = (...models: { slug: string; visibility?: string }[]) =>
+  JSON.stringify({ models: models.map((model) => ({ ...model, description: "…" })) });
+const shipped = catalog({ slug: "sol" }, { slug: "luna" }, { slug: "hidden", visibility: "hide" });
+
+/** Codex answering `debug models` with the account's catalog and `--bundled` with its own. */
+function codex(account: { code: number | null; stdout: string }): RunCodex & { calls: string[][] } {
+  const calls: string[][] = [];
+  const run = async (args: string[]) => {
+    calls.push(args);
+    return args.includes("--bundled") ? { code: 0, stdout: shipped } : account;
+  };
+  return Object.assign(run, { calls });
+}
+
+describe("checkCodexModel", () => {
+  it("finds a model the account's catalog lists, hidden ones too", async () => {
+    const run = codex({ code: 0, stdout: shipped });
+    expect(await checkCodexModel("luna", run)).toEqual({ offered: true });
+    expect(await checkCodexModel("hidden", run)).toEqual({ offered: true });
+    expect(run.calls[0]).toEqual(["debug", "models"]);
+  });
+
+  it("says a model is not offered when the account's catalog leaves it out", async () => {
+    const account = catalog({ slug: "sol" }, { slug: "terra" }, { slug: "x", visibility: "hide" });
+    expect(await checkCodexModel("luna", codex({ code: 0, stdout: account }))).toEqual({
+      offered: false,
+      instead: ["sol", "terra"],
+    });
+  });
+
+  it("can't tell from only the catalog Codex ships with", async () => {
+    // Signed out, offline or another provider: Codex lists what it ships with.
+    expect(await checkCodexModel("gpt-9", codex({ code: 0, stdout: shipped }))).toBeUndefined();
+  });
+
+  it("can't tell when Codex fails or prints something else", async () => {
+    for (const answer of [
+      { code: 2, stdout: "" },
+      { code: null, stdout: "" },
+      { code: 0, stdout: "error: unrecognized subcommand 'debug'" },
+      { code: 0, stdout: '{"models":"none"}' },
+    ]) {
+      expect(await checkCodexModel("luna", codex(answer))).toBeUndefined();
+    }
+  });
+});

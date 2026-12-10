@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkCodexModel } from "../agents/codex-models.js";
 import type { AgentKind } from "../agents/kind.js";
 import {
   agentKinds,
@@ -299,7 +300,7 @@ interface Agents {
  */
 async function checkAgents(
   deps: DoctorDependencies,
-  { defaultAgent, kinds, leftOut }: Settings,
+  { defaultAgent, kinds, leftOut, models }: Settings,
   cli: readonly string[],
   report: Report,
 ): Promise<Agents> {
@@ -344,7 +345,7 @@ async function checkAgents(
     if (name === "claude-code") {
       await checkClaudeCodeVersion(run, report);
     } else {
-      pass(`${label}: signed in`);
+      await checkCodexSignIn(run, models.codex, paths.config, report);
     }
     if (leftOut.includes(name)) {
       note(leftOutWords(label));
@@ -373,6 +374,30 @@ async function checkAgents(
     }
   }
   return { ready, plugin, leftOut };
+}
+
+/**
+ * Codex is signed in, and offers the model config.json picks for it, if any: one it doesn't
+ * fails every run. Said only when Codex's catalog for the account says so.
+ */
+async function checkCodexSignIn(
+  run: NonNullable<DoctorDependencies["run"]>,
+  model: string | undefined,
+  config: string,
+  { pass, problem }: Report,
+): Promise<void> {
+  const label = agentLabel("codex");
+  const check =
+    model === undefined ? undefined : await checkCodexModel(model, (args) => run("codex", args));
+  if (check === undefined || check.offered) {
+    pass(`${label}: signed in`);
+    return;
+  }
+  const others = check.instead.slice(0, 3);
+  problem(
+    `${label} doesn't offer the model ${model} that Varys's config.json sets for it, so Varys's Codex runs fail.`,
+    `set agent.codex.model in ${config} to one it offers${others.length > 0 ? `, such as ${listed(others, "or")},` : ""} or remove it to use Codex's default.`,
+  );
 }
 
 /** Claude Code is new enough to take messages and to run spoken requests in auto mode. */

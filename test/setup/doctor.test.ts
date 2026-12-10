@@ -150,6 +150,37 @@ describe("doctor", () => {
     );
   });
 
+  it("says when Codex doesn't offer the model config.json picks for it", async () => {
+    await healthy();
+    const config = { ...defaultConfig("local", "claude-code"), agent: { codex: { model: "x-9" } } };
+    await writeFile(paths().config, JSON.stringify(config));
+    const catalog = (...slugs: string[]) =>
+      JSON.stringify({ models: slugs.map((slug) => ({ slug, visibility: "list" })) });
+    const withCatalog = (account: string) =>
+      deps({
+        agentStatus: async () => ({ ok: true }),
+        run: async (command, args) => {
+          if (command === "codex" && args[0] === "debug") {
+            return { code: 0, stdout: args.includes("--bundled") ? catalog("a", "x-9") : account };
+          }
+          return (await deps().run?.(command, args)) ?? { code: 1, stdout: "" };
+        },
+      });
+
+    expect(await doctor(withCatalog(catalog("a", "b")))).toBe(1);
+    expect(errors).toEqual([
+      "! Codex doesn't offer the model x-9 that Varys's config.json sets for it, so Varys's Codex runs fail.",
+      `  Fix: set agent.codex.model in ${paths().config} to one it offers, such as a or b, or remove it to use Codex's default.`,
+    ]);
+    expect(lines).not.toContain("✓ Codex: signed in");
+
+    // Only the catalog Codex ships with, as when signed out or offline: it can't tell.
+    errors = [];
+    lines = [];
+    expect(await doctor(withCatalog(catalog("a", "x-9")))).toBe(0);
+    expect(lines).toContain("✓ Codex: signed in");
+  });
+
   it("passes a complete setup", async () => {
     await healthy();
     expect(await doctor(deps())).toBe(0);
