@@ -19,6 +19,11 @@
 //   keys {key, mods, repeat}      presses a key, e.g. "l" with ["cmd"], or "pagedown"
 //   type {text}                   types text where the cursor is
 //   activate {app}                brings a running app to the front by its name
+//   aim {app}                     finds a running app by its name, for its pid
+//
+// elements, press, scroll, keys and type with a pid act in that app where it is, behind the
+// window in front, without bringing it forward; each request says it, so a helper started again
+// mid-run never acts in the user's window instead.
 //
 // It runs until stdin closes. It needs Accessibility for the app Varys runs in, which macOS
 // asks about once; without it, every request but `trusted` answers with the error "untrusted".
@@ -161,8 +166,24 @@ func frontWindow(_ app: AXUIElement) -> AXUIElement? {
   return (attribute(app, "AXWindows") as? [AXUIElement])?.first
 }
 
+/// The app the request being handled acts in behind the user's window, if it names one.
+var aimed: pid_t?
+
+/// The app the moves go to: the one aimed at, else the one in front.
+func targetPid() -> pid_t? {
+  if let pid = aimed {
+    // An app that quit leaves nothing to act in, never the window in front instead.
+    return NSRunningApplication(processIdentifier: pid) == nil ? nil : pid
+  }
+  return frontPid()
+}
+
 func describeFront() -> [String: Any] {
   guard let pid = frontPid() else { return [:] }
+  return describe(pid)
+}
+
+func describe(_ pid: pid_t) -> [String: Any] {
   var fields: [String: Any] = [:]
   let running = NSRunningApplication(processIdentifier: pid)
   fields["app"] = running?.localizedName ?? "pid \(pid)"
@@ -184,12 +205,13 @@ func describeFront() -> [String: Any] {
   return fields
 }
 
-/// Lists what can be pressed, typed in or picked in the front window, top to bottom as it
-/// is laid out, only what is on screen, and at most `max`.
+/// Lists what can be pressed, typed in or picked in the front window, or the window of the app
+/// aimed at, top to bottom as it is laid out, only what is on screen, and at most `max`.
 func elements(max: Int) -> [String: Any] {
-  var fields = describeFront()
   listed = []
-  guard let pid = frontPid(), let window = frontWindow(appElement(pid)) else {
+  guard let pid = targetPid() else { return ["elements": []] }
+  var fields = describe(pid)
+  guard let window = frontWindow(appElement(pid)) else {
     fields["elements"] = []
     return fields
   }
@@ -256,6 +278,15 @@ func elements(max: Int) -> [String: Any] {
 
 let source = CGEventSource(stateID: .hidSystemState)
 
+/// Sends a key event to the app aimed at, where it is, or to whatever is in front.
+func post(_ event: CGEvent?) {
+  if let pid = aimed {
+    event?.postToPid(pid)
+  } else {
+    event?.post(tap: .cghidEventTap)
+  }
+}
+
 func moveMouse(to point: CGPoint) {
   CGWarpMouseCursorPosition(point)
   CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point,
@@ -293,6 +324,10 @@ func press(_ index: Int) -> [String: Any] {
   } else if AXUIElementPerformAction(target, "AXPress" as CFString) == .success {
     return ["ok": true, "how": "pressed"]
   }
+  // A click lands on whatever is on top there, which behind the user's window is their own.
+  if aimed != nil {
+    return ["ok": false, "error": "it can't be pressed without bringing its app forward"]
+  }
   guard let box = frameOf(target), box.width > 0 else {
     return ["ok": false, "error": "it can't be pressed"]
   }
@@ -304,6 +339,9 @@ func press(_ index: Int) -> [String: Any] {
 /// takes effect: macOS scrolls what is under the pointer. Small steps, as a trackpad sends them,
 /// so pages that animate scrolling follow.
 func scroll(pagesX: Double, pagesY: Double, index: Int?) -> [String: Any] {
+  if aimed != nil {
+    return ["ok": false, "error": "scrolling needs its app in front"]
+  }
   var over: CGRect?
   if let target = element(index) {
     over = frameOf(target)
@@ -393,10 +431,10 @@ func keys(_ key: String, mods: [String], times: Int) -> [String: Any] {
   for _ in 0..<max(1, min(times, 50)) {
     let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)
     down?.flags = flags
-    down?.post(tap: .cghidEventTap)
+    post(down)
     let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
     up?.flags = flags
-    up?.post(tap: .cghidEventTap)
+    post(up)
     usleep(15_000)
   }
   return ["ok": true]
@@ -404,6 +442,11 @@ func keys(_ key: String, mods: [String], times: Int) -> [String: Any] {
 
 /// Types text as characters rather than keys, so any language and symbol types as written.
 func type(_ words: String) -> [String: Any] {
+  // Typed characters reach only the app that has the keyboard, as the projects that work behind
+  // the user's window found; keys sent to an app where it is do.
+  if aimed != nil {
+    return ["ok": false, "error": "typing needs its app in front"]
+  }
   let lines = words.components(separatedBy: "\n")
   for (number, line) in lines.enumerated() {
     if number > 0 { _ = keys("return", mods: [], times: 1) }
@@ -416,7 +459,7 @@ func type(_ words: String) -> [String: Any] {
       for keyDown in [true, false] {
         let event = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: keyDown)
         event?.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
-        event?.post(tap: .cghidEventTap)
+        post(event)
       }
       start += chunk.count
       usleep(8_000)
@@ -425,22 +468,31 @@ func type(_ words: String) -> [String: Any] {
   return ["ok": true]
 }
 
-/// Brings a running app to the front, found by its name the way a person says it: "safari",
-/// "chrome" for Google Chrome.
-func activate(_ name: String) -> [String: Any] {
+/// A running app found by its name the way a person says it: "safari", "chrome" for Google
+/// Chrome.
+func runningApp(_ name: String) -> NSRunningApplication? {
   let wanted = name.lowercased()
   let apps = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }
   let named = { (app: NSRunningApplication) in (app.localizedName ?? "").lowercased() }
-  let match =
-    apps.first { named($0) == wanted } ?? apps.first { named($0).hasPrefix(wanted) }
+  return apps.first { named($0) == wanted } ?? apps.first { named($0).hasPrefix(wanted) }
     ?? apps.first { named($0).contains(wanted) }
-  guard let app = match else { return ["ok": false, "error": "not running"] }
+}
+
+/// Brings a running app to the front.
+func activate(_ name: String) -> [String: Any] {
+  guard let app = runningApp(name) else { return ["ok": false, "error": "not running"] }
   app.unhide()
   // Through accessibility, which macOS lets an assistive app do even when it isn't in front.
   let element = AXUIElementCreateApplication(app.processIdentifier)
   AXUIElementSetAttributeValue(element, "AXFrontmost" as CFString, kCFBooleanTrue)
   app.activate(options: [.activateAllWindows])
   return ["ok": true, "app": app.localizedName ?? name]
+}
+
+/// A running app found by name as `activate` finds it, for requests to act in it where it is.
+func aim(_ name: String) -> [String: Any] {
+  guard let app = runningApp(name) else { return ["ok": false, "error": "not running"] }
+  return ["ok": true, "app": app.localizedName ?? name, "pid": Int(app.processIdentifier)]
 }
 
 // MARK: Requests
@@ -451,6 +503,7 @@ func handle(_ line: String) {
   else { return }
   let id = request["id"] ?? NSNull()
   let action = request["do"] as? String ?? ""
+  aimed = (request["pid"] as? NSNumber).map { pid_t($0.int32Value) }
   var result: [String: Any]
   if action == "trusted" {
     result = ["ok": true, "trusted": AXIsProcessTrusted()]
@@ -479,6 +532,8 @@ func handle(_ line: String) {
       result = type(request["text"] as? String ?? "")
     case "activate":
       result = activate(request["app"] as? String ?? "")
+    case "aim":
+      result = aim(request["app"] as? String ?? "")
     default:
       result = ["ok": false, "error": "unknown request \(action)"]
     }

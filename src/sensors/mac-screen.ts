@@ -97,6 +97,9 @@ export function parseElements(value: unknown): ScreenElement[] {
   });
 }
 
+/** How the helper's "not running" reads once passed on. */
+const notRunning = "Not running.";
+
 export function createMacHands(options: MacHandsOptions): ScreenHands {
   const log = options.log ?? (() => {});
   const open = options.open ?? openCommand;
@@ -109,6 +112,8 @@ export function createMacHands(options: MacHandsOptions): ScreenHands {
     });
 
   let helper: Promise<ChildProcess> | undefined;
+  /** The app the moves act in behind the user's window, by its process, sent with each one. */
+  let aimed: number | undefined;
   let nextId = 1;
   const waiting = new Map<
     number,
@@ -192,7 +197,7 @@ export function createMacHands(options: MacHandsOptions): ScreenHands {
       return front(await ask({ do: "front" }));
     },
     async elements(max): Promise<ElementList> {
-      const answer = await ask({ do: "elements", max });
+      const answer = await ask({ do: "elements", max, pid: aimed });
       return {
         ...front(answer),
         elements: parseElements(answer.elements),
@@ -200,20 +205,20 @@ export function createMacHands(options: MacHandsOptions): ScreenHands {
       };
     },
     async press(index) {
-      const answer = await ask({ do: "press", index });
+      const answer = await ask({ do: "press", index, pid: aimed });
       return typeof answer.how === "string" ? answer.how : "pressed";
     },
     async scroll(pagesX, pagesY, index) {
       // Left out of the request when undefined: the whole window.
-      await ask({ do: "scroll", dx: pagesX, dy: pagesY, index });
+      await ask({ do: "scroll", dx: pagesX, dy: pagesY, index, pid: aimed });
     },
     async keys(key, mods, times) {
       // The Mac's Command key sits where a PC keyboard has its Windows key.
       const named = mods.map((mod) => (mod === "super" ? "cmd" : mod));
-      await ask({ do: "keys", key, mods: named, repeat: times });
+      await ask({ do: "keys", key, mods: named, repeat: times, pid: aimed });
     },
     async type(text) {
-      await ask({ do: "type", text });
+      await ask({ do: "type", text, pid: aimed });
     },
     async activate(app) {
       try {
@@ -224,9 +229,26 @@ export function createMacHands(options: MacHandsOptions): ScreenHands {
         throw error;
       }
     },
-    async open(target, kind) {
+    async aim(app) {
+      aimed = undefined;
+      if (app === undefined) return undefined;
       try {
-        await open(kind === "app" ? ["-a", target] : [target]);
+        const answer = await ask({ do: "aim", app });
+        if (typeof answer.pid !== "number")
+          throw new ScreenError("failed", `Couldn't find ${app}.`);
+        aimed = answer.pid;
+        return typeof answer.app === "string" ? answer.app : app;
+      } catch (error) {
+        // Only an app that isn't running is one to start; any other failure is said as it is.
+        if (error instanceof ScreenError && error.message === notRunning) return undefined;
+        throw error;
+      }
+    },
+    async open(target, kind, behind) {
+      // -g: "Do not bring the application to the foreground."
+      const where = behind === true ? ["-g"] : [];
+      try {
+        await open([...where, ...(kind === "app" ? ["-a", target] : [target])]);
       } catch (error) {
         throw new ScreenError(
           "failed",

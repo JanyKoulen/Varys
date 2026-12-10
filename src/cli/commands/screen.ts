@@ -1,9 +1,10 @@
 import { parseArgs } from "node:util";
+import { defined } from "../../core/defined.js";
 import { type ScreenStep, screenStepSchema } from "../../sensors/screen-control.js";
 import { type Command, fail } from "../command.js";
 
 const usage =
-  "Usage: varys screen list | press <words|number> | scroll <up|down|left|right> [pages] | keys <shortcut> [--repeat <n>] | type <text> | app <name> | open <link or file> | wait <seconds>";
+  "Usage: varys screen list | press <words|number> | scroll <up|down|left|right> [pages] | keys <shortcut> [--repeat <n>] | type <text> | app <name> | open <link or file> | wait <seconds> [--behind <app>]";
 
 /**
  * One step from the words after `varys screen`, e.g. ["scroll", "down", "2"]; undefined if none
@@ -53,12 +54,16 @@ export const command: Command = {
         "Act on this computer's screen as agents do: list what is in the front window, press a thing by its words, scroll, press keys, type or switch apps",
       details:
         "Agents use the screen tool for what the user asks out loud. This tries the same moves from a terminal, one at a time.",
-      options: [["--repeat <n>", "With keys: press it this many times"]],
+      options: [
+        ["--repeat <n>", "With keys: press it this many times"],
+        ["--behind <app>", "Do it in that app where it is, without bringing it forward"],
+      ],
       examples: [
         "varys screen list",
         "varys screen press Send",
         "varys screen scroll down 2",
         "varys screen keys cmd+l",
+        "varys screen press Next --behind <app>",
       ],
     },
   ],
@@ -66,7 +71,7 @@ export const command: Command = {
     const { values, positionals } = parseArgs({
       args,
       allowPositionals: true,
-      options: { repeat: { type: "string" } },
+      options: { repeat: { type: "string" }, behind: { type: "string" } },
     });
     const repeat = values.repeat === undefined ? undefined : Number(values.repeat);
     const step = screenStep(positionals, repeat);
@@ -75,7 +80,7 @@ export const command: Command = {
       return 2;
     }
     try {
-      output.out(await client.screen({ steps: [step] }));
+      output.out(await client.screen({ steps: [step], ...defined({ behind: values.behind }) }));
       return 0;
     } catch (error) {
       return fail(output, error);

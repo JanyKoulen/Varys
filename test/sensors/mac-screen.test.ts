@@ -130,6 +130,51 @@ describe("createMacHands", () => {
     expect(opened).toEqual([["-a", "Notes"], ["https://example.com"], ["-a", "Nope"]]);
   });
 
+  it("aims at an app behind the user's window, and opens apps there without bringing them forward", async () => {
+    const helper = fakeHelper((request) =>
+      request.app === "Nope"
+        ? { ok: false, error: "not running" }
+        : { ok: true, app: "Notes", pid: 42 },
+    );
+    const opened: string[][] = [];
+    const screen = createMacHands({
+      binDir: "/nowhere",
+      start: helper.start,
+      open: async (args) => {
+        opened.push([...args]);
+      },
+    });
+    expect(await screen.aim?.("notes")).toBe("Notes");
+    // Each move names the app, so a helper started again mid-run still acts in it.
+    await screen.keys("space", [], 1);
+    expect(await screen.aim?.("Nope")).toBeUndefined();
+    await screen.keys("space", [], 1);
+    await screen.aim?.("notes");
+    await screen.aim?.();
+    await screen.keys("space", [], 1);
+    expect(helper.requests.map(({ id: _, ...request }) => request)).toEqual([
+      { do: "aim", app: "notes" },
+      { do: "keys", key: "space", mods: [], repeat: 1, pid: 42 },
+      { do: "aim", app: "Nope" },
+      { do: "keys", key: "space", mods: [], repeat: 1 },
+      { do: "aim", app: "notes" },
+      { do: "keys", key: "space", mods: [], repeat: 1 },
+    ]);
+    await screen.open("Notes", "app", true);
+    await screen.open("https://example.com", "other", true);
+    expect(opened).toEqual([
+      ["-g", "-a", "Notes"],
+      ["-g", "https://example.com"],
+    ]);
+    screen.close();
+  });
+
+  it("says why an app couldn't be found, rather than starting it again", async () => {
+    const helper = fakeHelper(() => ({ ok: false, error: "the app didn't answer" }));
+    const screen = createMacHands({ binDir: "/nowhere", start: helper.start });
+    await expect(screen.aim?.("Notes")).rejects.toThrow("The app didn't answer.");
+  });
+
   it("starts the helper again after it stops", async () => {
     const helper = fakeHelper(() => ({ ok: true, app: "Finder" }));
     const screen = createMacHands({ binDir: "/nowhere", start: helper.start });

@@ -405,7 +405,17 @@ export const handOffResponseSchema = z.object({ text: z.string() });
 export const openChatRequestSchema = z.object({ request: z.string().min(1).max(4000) });
 export const openChatResponseSchema = z.object({ text: z.string() });
 /** Moves on this computer's screen an agent asks for, done in order. */
-export const screenRequestSchema = z.object({ steps: z.array(screenStepSchema).min(1).max(20) });
+export const screenRequestSchema = z.object({
+  steps: z.array(screenStepSchema).min(1).max(20),
+  behind: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .regex(/^[^-]/, "an app name can't start with a dash")
+    .optional()
+    .describe("Do the steps in this app, behind the user's window"),
+});
 export const screenResponseSchema = z.object({ text: z.string() });
 /** Words the user typed to Varys, e.g. in setup, for its own chat to answer. */
 export const typedRequestSchema = z.object({ text: z.string().min(1).max(4000) });

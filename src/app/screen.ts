@@ -41,7 +41,7 @@ export interface ComputerScreen {
   /** The screen for the `watch` tool. */
   watched: ScreenParts;
   /** Does an agent's moves on the screen; a Mac that doesn't allow it yet says how to. */
-  run(steps: Parameters<ScreenControl["run"]>[0]): Promise<string>;
+  run(...request: Parameters<ScreenControl["run"]>): Promise<string>;
   close(): void;
 }
 
@@ -87,9 +87,9 @@ export function startComputerScreen(parts: ComputerScreenParts): ComputerScreen 
           ? `Varys isn't allowed to see the screen: ${switchAdvice(appRunningVarys(), "Screen & System Audio Recording")}, then quit that app and open it again.`
           : undefined,
     },
-    run: async (steps) => {
+    run: async (steps, behind) => {
       try {
-        return await hands.run(steps);
+        return await hands.run(steps, behind);
       } catch (error) {
         if (error instanceof ScreenError && error.code === "untrusted") {
           throw new Error(

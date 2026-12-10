@@ -322,6 +322,66 @@ describe("createScreenControl", () => {
     ]);
   });
 
+  it("works in a named app behind the user's window, then back in the window in front", async () => {
+    const { hands, calls } = fakeHands();
+    hands.aim = async (app) => {
+      calls.push(["aim", app]);
+      return app === undefined ? undefined : "Player";
+    };
+    const screen = createScreenControl(hands);
+    const said = await screen.run([{ press: "Send" }, { keys: "space" }], "player");
+    expect(calls).toEqual([
+      ["aim", "player"],
+      ["elements", 120],
+      ["press", 1],
+      ["keys", "space", [], 1],
+      ["aim", undefined],
+    ]);
+    expect(said).toMatch(/^In Player, behind the user's window:\nPressed button "Send"\./);
+    // What is in front is still the user's own window.
+    expect(said).toMatch(/Now: Mail, window "New Message"\.$/);
+    // Numbers from the app behind mean nothing in the window in front.
+    expect(await screen.run([{ press: 1 }])).toBe("There is no list yet: list first.");
+  });
+
+  it("starts an app that isn't running behind the user's window", async () => {
+    const { hands, calls } = fakeHands();
+    let started = false;
+    hands.aim = async (app) => (app !== undefined && started ? "Player" : undefined);
+    hands.open = async (target, kind, behind) => {
+      calls.push(["open", target, kind, behind]);
+      started = true;
+    };
+    const said = await createScreenControl(hands).run([{ keys: "space" }], "Player");
+    expect(calls[0]).toEqual(["open", "Player", "app", true]);
+    expect(said).toMatch(/^In Player, behind the user's window:\nPressed space\./);
+  });
+
+  it("brings nothing forward while working behind the user's window", async () => {
+    const { hands, calls } = fakeHands();
+    hands.aim = async (app) => app;
+    hands.open = async (target, kind, behind) => {
+      calls.push(["open", target, kind, behind]);
+    };
+    const screen = createScreenControl(hands);
+    expect(await screen.run([{ open: "https://example.com" }], "Player")).toMatch(
+      "Opened https://example.com behind the user's window.",
+    );
+    expect(calls).toEqual([["open", "https://example.com", "other", true]]);
+    expect(await screen.run([{ app: "Player" }], "Player")).toMatch(
+      "An app step brings an app forward",
+    );
+    expect(calls.some((call) => call[0] === "activate")).toBe(false);
+  });
+
+  it("says so when this computer can't work behind the user's window", async () => {
+    const { hands, calls } = fakeHands();
+    await expect(createScreenControl(hands).run([{ keys: "space" }], "Player")).rejects.toThrow(
+      /behind the user's window isn't available on this computer yet/,
+    );
+    expect(calls).toEqual([]);
+  });
+
   it("throws when the computer can't act at all, so the user hears why", async () => {
     const { hands } = fakeHands();
     hands.keys = async () => {

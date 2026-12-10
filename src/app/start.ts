@@ -705,7 +705,7 @@ async function runVarys(
           : tape.handOff((project, request, sameChat, name) =>
               tasks.handOff(project, request, sameChat, name),
             ),
-      screen: (steps) => screen.run(steps),
+      screen: (steps, behind) => screen.run(steps, behind),
       openChat: async (request) => {
         const opened = await openNewChat(request, paths.agent);
         app?.log(

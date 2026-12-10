@@ -174,7 +174,7 @@ export interface ControlHandlers {
    */
   openChat?(request: string): Promise<string>;
   /** Does moves on this computer's screen in order; resolves with what happened. */
-  screen?(steps: ScreenRequest["steps"]): Promise<string>;
+  screen?(steps: ScreenRequest["steps"], behind?: string): Promise<string>;
   /** Gives today's chat words the user typed; resolves with its answer. */
   typed?(text: string, signal: AbortSignal): Promise<string>;
   /**
@@ -393,8 +393,8 @@ function routes(handlers: ControlHandlers, views: Set<ServerResponse>): Record<s
     "/open-chat": route(openChatRequestSchema, async ({ request }) => ({
       text: await present(handlers.openChat)(request),
     })),
-    "/screen": route(screenRequestSchema, async ({ steps }) => ({
-      text: await present(handlers.screen)(steps),
+    "/screen": route(screenRequestSchema, async ({ steps, behind }) => ({
+      text: await present(handlers.screen)(steps, behind),
     })),
     // Hanging up, e.g. Ctrl+C in setup, stops the agent's answer.
     "/typed": route(typedRequestSchema, async ({ text }, { hungUp }) => ({

@@ -57,8 +57,17 @@ export interface ScreenHands {
   type(text: string): Promise<void>;
   /** Brings a running app to the front; resolves with its name, or undefined when not running. */
   activate(app: string): Promise<string | undefined>;
-  /** Opens a link, a file or folder, or an app that isn't running, the computer's own way. */
-  open(target: string, kind: "app" | "other"): Promise<void>;
+  /**
+   * Points the list, presses and keys after it at a running app where it is, behind the window
+   * in front, or back at the window in front without one. Resolves with the app's name, or
+   * undefined when it isn't running.
+   */
+  aim?(app?: string): Promise<string | undefined>;
+  /**
+   * Opens a link, a file or folder, or an app that isn't running, the computer's own way;
+   * `behind`, without bringing it forward where the computer can.
+   */
+  open(target: string, kind: "app" | "other", behind?: boolean): Promise<void>;
   /** Gets ready ahead of the first move, e.g. builds a helper; never throws. */
   prepare?(): Promise<void>;
   close(): void;
@@ -268,8 +277,9 @@ export interface ScreenControl {
   /**
    * Does the steps in order, stopping at the first that fails, and says what happened in a few
    * lines, ending with what is in front now. Runs asked for at once are done one after another.
+   * `behind` names an app to do them in where it is, behind the user's window.
    */
-  run(steps: readonly ScreenStep[]): Promise<string>;
+  run(steps: readonly ScreenStep[], behind?: string): Promise<string>;
   /** Whether a run finished at or after `since`: the user saw something move. */
   movedSince(since: number): boolean;
   /** Whether keyboard or mouse input at `at` may have been Varys's own moves. */
@@ -283,6 +293,10 @@ export interface ScreenControlOptions {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** How long an app started behind the user's window may take to be ready, and how often to look. */
+const startingMs = 6000;
+const startingPollMs = 300;
 
 /** Input this close to the end of a run may still be its own, e.g. a key let go late. */
 const ownInputMs = 2000;
@@ -349,7 +363,7 @@ export function createScreenControl(
     };
   };
 
-  const step = async (each: ScreenStep): Promise<string> => {
+  const step = async (each: ScreenStep, behind: boolean): Promise<string> => {
     if (each.list === true) {
       const fresh = await list();
       listed = true;
@@ -387,6 +401,12 @@ export function createScreenControl(
       return `Typed ${each.type.length} characters.`;
     }
     if (each.app !== undefined) {
+      if (behind) {
+        throw new ScreenError(
+          "failed",
+          "An app step brings an app forward: leave it out to work behind the user's window.",
+        );
+      }
       listed = false;
       const running = await hands.activate(each.app);
       if (running !== undefined) return `Switched to ${running}.`;
@@ -395,8 +415,8 @@ export function createScreenControl(
     }
     if (each.open !== undefined) {
       listed = false;
-      await hands.open(each.open, "other");
-      return `Opened ${each.open}.`;
+      await hands.open(each.open, "other", behind);
+      return `Opened ${each.open}${behind ? " behind the user's window" : ""}.`;
     }
     if (each.wait !== undefined) {
       await sleep(each.wait * 1000);
@@ -405,11 +425,38 @@ export function createScreenControl(
     throw new ScreenError("failed", "That step does nothing.");
   };
 
-  const runSteps = async (steps: readonly ScreenStep[]): Promise<string> => {
+  /** Points the hands at `app` where it is, starting it behind the user's window if need be. */
+  const aimAt = async (app: string): Promise<string> => {
+    if (hands.aim === undefined) {
+      throw new ScreenError(
+        "unsupported",
+        "Working behind the user's window isn't available on this computer yet: do it another way, or bring the app forward if they don't mind.",
+      );
+    }
+    const running = await hands.aim(app);
+    if (running !== undefined) return running;
+    await hands.open(app, "app", true);
+    for (let waited = 0; waited < startingMs; waited += startingPollMs) {
+      await sleep(startingPollMs);
+      const started = await hands.aim(app);
+      if (started !== undefined) return started;
+    }
+    throw new ScreenError("failed", `${app} didn't start; try again, or do it another way.`);
+  };
+
+  const runSteps = async (steps: readonly ScreenStep[], behind?: string): Promise<string> => {
     const done: string[] = [];
+    if (behind !== undefined) {
+      try {
+        done.push(`In ${await aimAt(behind)}, behind the user's window:`);
+      } catch (error) {
+        if (error instanceof ScreenError && error.code !== "failed") throw error;
+        return errorMessage(error);
+      }
+    }
     for (const [number, each] of steps.entries()) {
       try {
-        done.push(await step(each));
+        done.push(await step(each, behind !== undefined));
       } catch (error) {
         if (error instanceof ScreenError && error.code !== "failed") throw error;
         const stopped =
@@ -424,17 +471,23 @@ export function createScreenControl(
   };
 
   return {
-    run(steps) {
+    run(steps, behind) {
       if (pending > 0) crowded = true;
       pending += 1;
       const running = queue.then(async () => {
-        if (crowded) listed = false;
+        // Numbers from a list of another window mean nothing in this one.
+        if (crowded || behind !== undefined) listed = false;
         movingSince = now();
         try {
-          const said = await runSteps(steps);
+          const said = await runSteps(steps, behind);
           movedAt = now();
           return said;
         } finally {
+          if (behind !== undefined) {
+            listed = false;
+            // The next run, without an app named, acts in the window in front again.
+            await hands.aim?.().catch(() => {});
+          }
           movingSince = undefined;
           lastEnd = now();
           pending -= 1;
