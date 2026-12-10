@@ -264,6 +264,12 @@ describe("Codex session", () => {
     expect(reply).toMatchObject({ ok: false, error: "rate_limit" });
   });
 
+  it("says which model the service turned down, as Codex reports it", async () => {
+    const reply = await open().send({ prompt: "unknown model", timeoutMs: 5000 });
+    // The model Codex says the thread runs, from its own settings when Varys sets none.
+    expect(reply).toMatchObject({ ok: false, error: "model", model: "gpt-5.5" });
+  });
+
   it("reports a crash mid-turn at once when a process Codex started holds its output", async () => {
     const pidFile = join(scratch, "helper.pid");
     const live = await openScript(`
@@ -342,6 +348,14 @@ describe("codexTurnReply", () => {
     });
     expect(codexTurnReply({ status: "interrupted" }, undefined, "t", undefined)).toMatchObject({
       error: "cancelled",
+    });
+  });
+
+  it("goes by Codex's kind of error before its words", () => {
+    const error = { message: "Not found", codexErrorInfo: "modelNotFound" };
+    expect(codexTurnReply({ status: "failed", error }, undefined, "t", undefined)).toMatchObject({
+      ok: false,
+      error: "model",
     });
   });
 });

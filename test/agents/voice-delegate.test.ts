@@ -1,6 +1,8 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { createCodexAgent } from "../../src/agents/codex.js";
 import {
   addedPrompt,
   compactFocus,
@@ -8,7 +10,12 @@ import {
   isVoiceRun,
   rememberPrompt,
 } from "../../src/agents/voice-delegate.js";
-import type { AgentReply, AgentSessionOptions, AgentTurn } from "../../src/core/providers.js";
+import type {
+  AgentReply,
+  AgentRequest,
+  AgentSessionOptions,
+  AgentTurn,
+} from "../../src/core/providers.js";
 import { createDayBook, type DayBook, type SavedDay } from "../../src/memory/day-session.js";
 import { createRecentEvents } from "../../src/memory/recent-events.js";
 import { fakeAgent } from "../fakes.js";
@@ -564,6 +571,37 @@ describe("delegate", () => {
     expect(await delegate("anything")).toBe(
       "Sorry, Codex has hit its usage limit; it works again once the limit resets.",
     );
+  });
+
+  it("says once that the agent turned its model down, and doesn't run it again", async () => {
+    const codex = createCodexAgent({
+      cwd: tmpdir(),
+      command: process.execPath,
+      commandArgs: [
+        fileURLToPath(new URL("./fixtures/fake-codex-app-server.mjs", import.meta.url)),
+      ],
+      model: "gpt-6-luna",
+      killGraceMs: 200,
+    });
+    // A run the usual way would ask for the same model, and be turned down the same way.
+    const runs: AgentRequest[] = [];
+    const agent = {
+      ...codex,
+      async run(request: AgentRequest): Promise<AgentReply> {
+        runs.push(request);
+        return { ok: false, spoken: "", error: "crash" };
+      },
+    };
+    const delegate = createVoiceDelegate({ agent, tools: [], recent: createRecentEvents() });
+    try {
+      const said = await delegate("use the unknown model");
+      expect(runs).toEqual([]);
+      expect(said).toBe(
+        "Sorry, Codex doesn't accept the model gpt-6-luna; pick another model in its settings.",
+      );
+    } finally {
+      await delegate.close();
+    }
   });
 
   it("asks the agent to keep what it learned once a conversation ends, and says nothing", async () => {

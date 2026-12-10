@@ -3,11 +3,15 @@ import { agentLabel, loginAdvice } from "./kinds.js";
 
 /**
  * A short spoken line for a failed run, so the user isn't left wondering: one sentence, what
- * failed and what they can do about it. A cancelled run says nothing: when the user asked for
- * the stop, Varys already said "Okay, I stopped.", and when they didn't, claiming it would be
- * wrong.
+ * failed and what they can do about it, naming the `model` a service turned down. A cancelled
+ * run says nothing: when the user asked for the stop, Varys already said "Okay, I stopped.",
+ * and when they didn't, claiming it would be wrong.
  */
-export function spokenFailure(error: AgentError | undefined, agentName: string): string {
+export function spokenFailure(
+  error: AgentError | undefined,
+  agentName: string,
+  model?: string,
+): string {
   const agent = agentLabel(agentName);
   switch (error) {
     case "timeout":
@@ -17,6 +21,9 @@ export function spokenFailure(error: AgentError | undefined, agentName: string):
       return `Sorry, ${loginAdvice(agentName).replaceAll("`", "")}.`;
     case "rate_limit":
       return `Sorry, ${agent} has hit its usage limit; it works again once the limit resets.`;
+    case "model":
+      // Asking again, or asking what happened, would be turned down the same way.
+      return `Sorry, ${agent} doesn't accept the model ${model ?? "it's set to use"}; pick another model in its settings.`;
     case "unavailable":
       return `Sorry, I couldn't reach ${agent}; varys doctor in a terminal shows why.`;
     case "offline":

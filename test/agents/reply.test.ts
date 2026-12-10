@@ -128,6 +128,17 @@ describe("classifyFailure", () => {
     expect(classifyFailure("Rate limit exceeded")).toBe("rate_limit");
   });
 
+  it("reads a model the service turns down as model, which no retry fixes", () => {
+    for (const text of [
+      "The model `gpt-6-luna` does not exist or you do not have access to it.",
+      '{"error":{"code":"model_not_found","message":"Not found"}}',
+      "The 'gpt-6-luna' model is not supported when using Codex with a ChatGPT account.",
+    ]) {
+      expect(classifyFailure(text), text).toBe("model");
+    }
+    expect(classifyFailure("Changed the model so the old field does not exist")).toBe("crash");
+  });
+
   it("reads a network that is down as offline, so asking again isn't the advice", () => {
     for (const text of [
       "API Error: Connection error.",

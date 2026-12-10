@@ -87,7 +87,10 @@ export function createCodexAgent(options: CodexOptions): Agent {
                 },
               }),
         });
-        return codexReply(result, await readIfPresent(files.outputPath));
+        const reply = codexReply(result, await readIfPresent(files.outputPath));
+        const model = request.model ?? options.model;
+        if (reply.error === "model" && model !== undefined) reply.model = model;
+        return reply;
       } finally {
         await rm(scratch, { recursive: true, force: true });
       }

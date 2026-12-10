@@ -17,6 +17,13 @@ describe("spokenFailure", () => {
     expect(spokenFailure("offline", "claude-code")).toBe(
       "Sorry, Claude Code can't reach the internet right now; try again once this computer is back online.",
     );
+    // Asking again would be turned down the same way: the user hears what to change.
+    expect(spokenFailure("model", "codex", "gpt-6-luna")).toBe(
+      "Sorry, Codex doesn't accept the model gpt-6-luna; pick another model in its settings.",
+    );
+    expect(spokenFailure("model", "codex")).toBe(
+      "Sorry, Codex doesn't accept the model it's set to use; pick another model in its settings.",
+    );
     // Said only when the user asked for the stop, and Varys says it then itself.
     expect(spokenFailure("cancelled", "claude-code")).toBe("");
   });

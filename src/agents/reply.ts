@@ -110,6 +110,18 @@ const loggedOut = new RegExp(
   "i",
 );
 
+// The service turning down the model it was asked for: "The model `x` does not exist or you do
+// not have access to it.", its code model_not_found, and a ChatGPT account's "The 'x' model is
+// not supported when using Codex with a ChatGPT account."
+const modelRejected = new RegExp(
+  [
+    String.raw`\bmodel_not_found\b`,
+    String.raw`\bmodel \S+ does not exist\b`,
+    String.raw`\bmodel is not supported\b`,
+  ].join("|"),
+  "i",
+);
+
 // The network failing under the agent: Claude Code's "API Error: Connection error.", Node's
 // "fetch failed" and its codes, and Codex's "error sending request for url". A plain
 // "connection error" can be any other connection, e.g. a script's database.
@@ -132,6 +144,7 @@ const offline = new RegExp(
 export function classifyFailure(text: string): AgentError {
   if (rateLimited.test(text)) return "rate_limit";
   if (loggedOut.test(text)) return "auth";
+  if (modelRejected.test(text)) return "model";
   if (offline.test(text)) return "offline";
   return "crash";
 }

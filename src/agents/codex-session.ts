@@ -131,7 +131,8 @@ export function codexTurnReply(
     const message = typeof failure.message === "string" ? failure.message : "";
     const details = typeof failure.additionalDetails === "string" ? failure.additionalDetails : "";
     const output = `${message}\n${details}`.trim();
-    reply.error = classifyFailure(output);
+    // Codex says what kind of error it was; the words are only a guess.
+    reply.error = failure.codexErrorInfo === "modelNotFound" ? "model" : classifyFailure(output);
     reply.detail = `codex turn ${String(status)}: ${outputTail(output || "no answer")}`;
     return reply;
   }
@@ -164,6 +165,8 @@ export function openCodexSession(
   let stderr = "";
   let lines = "";
   let threadId: string | undefined;
+  /** The model the thread runs, as Codex says once it starts it. */
+  let model: string | undefined = session.model ?? options.model;
   /** The thread's token totals as of the last update, to count each turn's share. */
   let totals: Json | undefined;
   /** Totals when the current turn began. */
@@ -264,6 +267,9 @@ export function openCodexSession(
     const thread = recordOrEmpty(recordOrEmpty(started.result).thread);
     if (typeof thread.id !== "string") return "codex started no thread";
     threadId = thread.id;
+    // Codex's own setting, when Varys sets none.
+    const { model: chosen } = recordOrEmpty(started.result);
+    if (typeof chosen === "string") model = chosen;
     return undefined;
   })();
 
@@ -326,6 +332,7 @@ export function openCodexSession(
         if (id !== undefined && stopped.delete(id)) return;
         const usage = totals === undefined ? undefined : usageBetween(turnStartTotals, totals);
         const reply = codexTurnReply(ended, said, threadId, usage);
+        if (reply.error === "model" && model !== undefined) reply.model = model;
         if (turn !== undefined && (turn.id === undefined || turn.id === id)) {
           finishTurn(reply);
           return;

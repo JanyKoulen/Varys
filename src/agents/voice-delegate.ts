@@ -721,7 +721,7 @@ export function createVoiceDelegate(options: VoiceDelegateOptions): VoiceDelegat
       ? reply.spoken
       : reply.error === undefined
         ? reply.spoken
-        : spokenFailure(reply.error, agent.name);
+        : spokenFailure(reply.error, agent.name, reply.model);
     if (spoken !== "") {
       options.recent.recordSpoken(spoken);
     }

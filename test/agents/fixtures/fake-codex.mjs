@@ -70,6 +70,14 @@ function respond() {
       emit({ type: "turn.failed", error: { message: "You've hit your usage limit." } });
       process.exitCode = 1;
       break;
+    case "unknown-model": {
+      // What Codex 0.175 prints when the service turns the model down.
+      const message = "The model `gpt-6-luna` does not exist or you do not have access to it.";
+      emit({ type: "error", message });
+      emit({ type: "turn.failed", error: { message } });
+      process.exitCode = 1;
+      break;
+    }
     case "hang":
       setInterval(() => {}, 1000);
       process.on("SIGINT", () => process.exit(130));

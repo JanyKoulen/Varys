@@ -1,7 +1,8 @@
 // A stand-in for `codex app-server`: JSON-RPC lines on stdio, shaped like Codex 0.166's.
 // Prompts steer it: "hang" never finishes (until interrupted), "hang deaf" ignores the
 // interrupt too, "slow" finishes after 300 ms and folds in words steered in meanwhile,
-// "fail" ends the turn failed, "tool" runs a command and an MCP call first, "watching" and
+// "fail" ends the turn failed, "unknown model" fails it as Codex 0.175 does for a model the
+// service turns down, "tool" runs a command and an MCP call first, "watching" and
 // "looking" call Varys's watch or look at once and finish once words are steered in.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
@@ -67,7 +68,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return send({ id, error: { code: -32600, message: "no rollout found" } });
     }
     threadId = method === "thread/resume" ? params.threadId : "thread-1";
-    return send({ id, result: { thread: { id: threadId } } });
+    // Codex answers with the model the thread runs: the one asked for, else its own setting.
+    return send({ id, result: { thread: { id: threadId }, model: params.model ?? "gpt-5.5" } });
   }
   if (method === "turn/start") {
     turns += 1;
@@ -76,6 +78,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     active = turn;
     send({ id, result: { turn: { id: turn.id, status: "inProgress" } } });
     notify("turn/started", { threadId, turn: { id: turn.id, status: "inProgress" } });
+    if (/unknown model/.test(words)) {
+      const error = {
+        message: "The model `gpt-6-luna` does not exist or you do not have access to it.",
+        codexErrorInfo: "modelNotFound",
+        additionalDetails: null,
+      };
+      notify("error", { error, willRetry: false, threadId, turnId: turn.id });
+      return finish(turn, "failed", undefined, error);
+    }
     if (/hang/.test(words)) return;
     if (/fail/.test(words)) {
       return finish(turn, "failed", undefined, {

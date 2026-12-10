@@ -256,6 +256,13 @@ process.stdin.on("end", () => {
     });
   });
 
+  it("says which model the service turned down", async () => {
+    const reply = await agent("unknown-model").run(request({ model: "gpt-6-luna" }));
+    expect(reply).toMatchObject({ ok: false, error: "model", model: "gpt-6-luna" });
+    // Codex's own setting, which Varys doesn't know.
+    expect(await agent("unknown-model").run(request())).not.toHaveProperty("model");
+  });
+
   it("times out a run that hangs", async () => {
     expect(await agent("hang").run(request({ timeoutMs: 300 }))).toEqual({
       ok: false,

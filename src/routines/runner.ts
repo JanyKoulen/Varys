@@ -101,7 +101,9 @@ export interface RoutineRunner {
  * reports failure without an error can still have something to tell the user.
  */
 function spokenFor(reply: AgentReply, agent: string): string {
-  return reply.ok || reply.error === undefined ? reply.spoken : spokenFailure(reply.error, agent);
+  return reply.ok || reply.error === undefined
+    ? reply.spoken
+    : spokenFailure(reply.error, agent, reply.model);
 }
 
 /**

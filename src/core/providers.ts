@@ -222,6 +222,8 @@ export type AgentError =
   | "unavailable"
   /** The agent couldn't reach its service over the network, e.g. the computer is offline. */
   | "offline"
+  /** The agent's service doesn't take the model it was set to use: asking again can't help. */
+  | "model"
   /** Dropped from the run queue because newer runs were waiting. */
   | "busy"
   /** Too many runs nobody asked for started within the hour (`maxUnaskedRunsPerHour`). */
@@ -244,6 +246,8 @@ export interface AgentReply {
    */
   contextTokens?: number;
   error?: AgentError;
+  /** With error `model`: the model the service turned down, when the agent knows it. */
+  model?: string;
   /** Human-readable detail for logs and the console. Never spoken verbatim. */
   detail?: string;
 }
