@@ -182,6 +182,35 @@ describe("doctor", () => {
     expect(lines).toContain("✓ Codex: signed in");
   });
 
+  it("says when Codex is too old for the model config.json picks for it", async () => {
+    await healthy();
+    const config = { ...defaultConfig("local", "claude-code"), agent: { codex: { model: "x-9" } } };
+    await writeFile(paths().config, JSON.stringify(config));
+    const account = JSON.stringify({
+      models: [{ slug: "x-9", visibility: "list", minimal_client_version: "0.180.0" }],
+    });
+    const codex = deps({
+      agentStatus: async () => ({ ok: true }),
+      run: async (command, args) => {
+        if (command === "codex" && args[0] === "--version") {
+          return { code: 0, stdout: "codex-cli 0.175.0\n" };
+        }
+        if (command === "codex" && args[0] === "debug") {
+          return {
+            code: 0,
+            stdout: args.includes("--bundled") ? '{"models":[{"slug":"a"}]}' : account,
+          };
+        }
+        return (await deps().run?.(command, args)) ?? { code: 1, stdout: "" };
+      },
+    });
+    expect(await doctor(codex)).toBe(1);
+    expect(errors).toEqual([
+      "! Codex 0.175.0 is too old for the model x-9, which needs 0.180.0 or later, so Varys's Codex runs fail.",
+      "  Fix: update Codex the way you installed it.",
+    ]);
+  });
+
   it("goes by the test turn setup tried in Codex", async () => {
     await healthy();
     const codex = (codexTurn: CodexTurn) =>

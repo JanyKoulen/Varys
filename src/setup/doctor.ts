@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkCodexModel } from "../agents/codex-models.js";
+import { checkCodexModel, codexVersionIn } from "../agents/codex-models.js";
 import type { AgentKind } from "../agents/kind.js";
 import {
   agentKinds,
@@ -28,6 +28,7 @@ import type {
   PlacesResponse,
   SensorsResponse,
 } from "../control/control-protocol.js";
+import { defined } from "../core/defined.js";
 import { exists } from "../core/files.js";
 import type { Output } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -42,7 +43,8 @@ import { parseVoiceConfig, pickedKeys } from "../voice/config.js";
 import type { ProviderKey } from "../voice/provider.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
 import type { AgentCheck, ConnectableAgent } from "./agents.js";
-import { type CodexTurn, codexTurnProblem } from "./codex-model.js";
+import { type CodexTurn, codexTooOldProblem, codexTurnProblem } from "./codex-model.js";
+import { codexUpdateCommand } from "./codex-update.js";
 import { parseAppConfig, readConfigFile } from "./config.js";
 import { hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
 import { checkServiceKey, type KeyCheck } from "./key-check.js";
@@ -380,9 +382,9 @@ async function checkAgents(
 }
 
 /**
- * Codex is signed in, and offers the model config.json picks for it, if any: one it doesn't
- * fails every run. Said only when Codex's catalog for the account says so, or when the test turn
- * setup tried was refused.
+ * Codex is signed in, and offers the model config.json picks for it, if any, and is new enough
+ * to run it: otherwise every run fails. Said only when Codex's catalog for the account says so,
+ * or when the test turn setup tried was refused.
  */
 async function checkCodexSignIn(
   deps: DoctorDependencies,
@@ -402,10 +404,17 @@ async function checkCodexSignIn(
     dirname(hookLocations(deps.env, deps.userHome ?? homedir()).codexConfig),
     "models_cache.json",
   );
+  const codex = (args: string[]) => run("codex", args);
+  const version =
+    model === undefined ? undefined : codexVersionIn((await codex(["--version"])).stdout);
   const check =
-    model === undefined
-      ? undefined
-      : await checkCodexModel(model, (args) => run("codex", args), cache);
+    model === undefined ? undefined : await checkCodexModel(model, codex, cache, version);
+  if (check?.offered === true && check.needs !== undefined) {
+    const command = await codexUpdateCommand(deps.env);
+    const tooOld = codexTooOldProblem(defined({ version, needs: check.needs, command }), model);
+    problem(tooOld.text, tooOld.fix);
+    return;
+  }
   if (check === undefined || check.offered) {
     const answered = turn?.kind === "answered" || turn?.kind === "switched";
     pass(`${label}: signed in${answered ? " and answering" : ""}`);

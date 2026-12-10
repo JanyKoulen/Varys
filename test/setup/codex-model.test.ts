@@ -21,8 +21,14 @@ const refusal = (model: string): AgentReply => ({
 const answer: AgentReply = { ok: true, spoken: "ok" };
 
 /** Codex's catalog for the account, and the one it ships with. */
-const catalog = (...models: { slug: string; priority?: number; visibility?: string }[]) =>
-  JSON.stringify({ models: models.map((model) => ({ visibility: "list", ...model })) });
+const catalog = (
+  ...models: {
+    slug: string;
+    priority?: number;
+    visibility?: string;
+    minimal_client_version?: string;
+  }[]
+) => JSON.stringify({ models: models.map((model) => ({ visibility: "list", ...model })) });
 const shipped = catalog({ slug: "default-one", priority: 1 }, { slug: "other", priority: 2 });
 
 describe("settleCodexModel", () => {
@@ -51,15 +57,18 @@ describe("settleCodexModel", () => {
       { slug: "other", priority: 2 },
     ),
   ): Promise<CodexTurn> {
-    const run: RunCodex = async (args) =>
-      args.includes("--bundled")
+    const run: RunCodex = async (args) => {
+      if (args[0] === "--version") return { code: 0, stdout: "codex-cli 0.175.0\n" };
+      return args.includes("--bundled")
         ? { code: 0, stdout: shipped }
         : { code: account === null ? 1 : 0, stdout: account ?? "" };
+    };
     return settleCodexModel({
       paths: paths(),
       env: { CODEX_HOME: join(root, "codex") },
       userHome: join(root, "user"),
       run,
+      updateCommand: async () => "npm install -g @openai/codex@latest",
       tryTurn: async (model) => {
         tried.push(model);
         return answers(model);
@@ -119,6 +128,58 @@ describe("settleCodexModel", () => {
     expect(await settle(() => offline)).toEqual({ kind: "untested", why: "no connection" });
     expect((await config()).agent).toEqual({ default: "codex" });
     expect(codexTurnProblem({ kind: "untested", why: "no connection" }, "/c.json")).toBeUndefined();
+  });
+
+  it("says when the Codex installed is too old for the model", async () => {
+    const account = catalog(
+      { slug: "newest", priority: 1, minimal_client_version: "0.180.0" },
+      { slug: "older", priority: 2, minimal_client_version: "0.150.0" },
+    );
+    const update = {
+      version: "0.175.0",
+      needs: "0.180.0",
+      command: "npm install -g @openai/codex@latest",
+    };
+    const turn = await settle(
+      (model) => (model === undefined ? refusal("newest") : answer),
+      account,
+    );
+    expect(turn).toEqual({ kind: "switched", from: "newest", to: "older", update });
+    expect(codexTurnNews(turn)).toBe(
+      "Codex 0.175.0 is too old for the model newest, which needs 0.180.0 or later, so Varys now runs Codex on older. To use newest, update Codex with `npm install -g @openai/codex@latest`.",
+    );
+
+    // Every model the account offers needs a newer Codex.
+    await writeFile(paths().config, JSON.stringify({ agent: { default: "codex" } }));
+    const only = catalog({
+      slug: "newest",
+      priority: 1,
+      minimal_client_version: "0.180.0",
+    });
+    const stuck = await settle(() => refusal("newest"), only);
+    expect(stuck).toEqual({ kind: "refused", model: "newest", update });
+    expect(codexTurnProblem(stuck, "/c.json")).toEqual({
+      text: "Codex 0.175.0 is too old for the model newest, which needs 0.180.0 or later, so Varys's Codex runs fail.",
+      fix: "update Codex with `npm install -g @openai/codex@latest`.",
+    });
+  });
+
+  it("goes by an error that asks for a newer Codex, even without a refused model", async () => {
+    const outdated: AgentReply = {
+      ok: false,
+      spoken: "",
+      error: "crash",
+      detail: "codex exited with 1: This model requires a newer version of Codex.",
+    };
+    const turn = await settle((model) => (model === undefined ? outdated : answer));
+    expect(turn).toEqual({
+      kind: "switched",
+      to: "default-one",
+      update: { version: "0.175.0", command: "npm install -g @openai/codex@latest" },
+    });
+    expect(codexTurnNews(turn)).toBe(
+      "Codex 0.175.0 is too old for Codex's default model, so Varys now runs Codex on default-one. To use it, update Codex with `npm install -g @openai/codex@latest`.",
+    );
   });
 
   it("says when Codex is signed out", async () => {

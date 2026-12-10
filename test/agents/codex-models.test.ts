@@ -6,9 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   accountCodexModels,
   checkCodexModel,
+  codexVersionIn,
+  codexVersionNeeded,
   pickCodexModel,
   type RunCodex,
   refusedModelIn,
+  saysCodexIsOutdated,
   tryCodexTurn,
 } from "../../src/agents/codex-models.js";
 
@@ -101,6 +104,50 @@ describe("pickCodexModel", () => {
     expect(pickCodexModel(models, undefined)).toBe("first");
     expect(pickCodexModel(models, "first")).toBe("second");
     expect(pickCodexModel([{ slug: "secret", visibility: "hide" }], undefined)).toBeUndefined();
+  });
+
+  it("skips a model that needs a newer Codex than the one installed", () => {
+    const newer = [
+      { slug: "new", priority: 1, minimal_client_version: "0.180.0" },
+      { slug: "old", priority: 2, minimal_client_version: "0.98.0" },
+    ];
+    expect(pickCodexModel(newer, undefined, "0.175.0")).toBe("old");
+    expect(pickCodexModel(newer, undefined, "0.180.0")).toBe("new");
+    // Unknown version: Codex is left to say.
+    expect(pickCodexModel(newer, undefined)).toBe("new");
+  });
+});
+
+describe("Codex's version", () => {
+  it("reads it from `codex --version`", () => {
+    expect(codexVersionIn("codex-cli 0.175.0\n")).toBe("0.175.0");
+    expect(codexVersionIn("codex-cli\n")).toBeUndefined();
+  });
+
+  it("says which newer version a model needs", () => {
+    const model = (needs: string | null) => ({ slug: "m", minimal_client_version: needs });
+    expect(codexVersionNeeded(model("0.180.0"), "0.175.0")).toBe("0.180.0");
+    expect(codexVersionNeeded(model("0.175.0"), "0.175.0")).toBeUndefined();
+    expect(codexVersionNeeded(model("0.98.0"), "0.175.0")).toBeUndefined();
+    expect(codexVersionNeeded(model("0.176.0-alpha.2"), "0.175.9")).toBe("0.176.0-alpha.2");
+    expect(codexVersionNeeded(model(null), "0.1.0")).toBeUndefined();
+    expect(codexVersionNeeded(model("0.180.0"), undefined)).toBeUndefined();
+  });
+
+  it("tells an error that asks for a newer Codex", () => {
+    expect(saysCodexIsOutdated("This model requires a newer version of Codex.")).toBe(true);
+    expect(saysCodexIsOutdated("Please upgrade Codex to use gpt-x.")).toBe(true);
+    expect(saysCodexIsOutdated("Update to the latest version to keep going.")).toBe(true);
+    expect(saysCodexIsOutdated("The model `x` does not exist.")).toBe(false);
+  });
+
+  it("says when the account offers a model the Codex installed is too old for", async () => {
+    const account = JSON.stringify({
+      models: [{ slug: "luna", minimal_client_version: "0.180.0" }],
+    });
+    expect(
+      await checkCodexModel("luna", codex({ code: 0, stdout: account }), undefined, "0.175.0"),
+    ).toEqual({ offered: true, needs: "0.180.0" });
   });
 });
 

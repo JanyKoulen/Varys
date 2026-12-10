@@ -20,6 +20,8 @@ const catalogSchema = z.looseObject({
       visibility: z.string().optional(),
       /** Lower comes first: Codex's own order, whose first listed model is its default. */
       priority: z.number().optional(),
+      /** The oldest Codex that can run it, e.g. "0.175.0". */
+      minimal_client_version: z.string().nullish(),
     }),
   ),
 });
@@ -70,33 +72,79 @@ function listedInOrder(models: readonly CodexModel[]): CodexModel[] {
     .sort((a, b) => order(a) - order(b));
 }
 
-/** What Codex said of a model: offered, or not, with the models it lists instead. */
-export type CodexModelCheck = { offered: true } | { offered: false; instead: string[] };
+/** The version `codex --version` prints, e.g. "0.175.0" from "codex-cli 0.175.0". */
+export function codexVersionIn(text: string): string | undefined {
+  return /\b(\d+\.\d+\.\d+)\b/.exec(text)?.[1];
+}
+
+/** Whether version `a` comes after `b`, by their numbers; a suffix such as -alpha is left out. */
+function newer(a: string, b: string): boolean {
+  const numbers = (version: string) => (version.split("-")[0] ?? "").split(".").map(Number);
+  const [left, right] = [numbers(a), numbers(b)];
+  for (let index = 0; index < Math.max(left.length, right.length); index++) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return difference > 0;
+  }
+  return false;
+}
 
 /**
- * Whether the signed-in account can use `model` in Codex; undefined when Codex couldn't say.
- * `cache` is Codex's models_cache.json.
+ * The Codex version a model needs, when it is newer than `version`, the one installed;
+ * undefined when that one can run it, or either version is unknown.
+ */
+export function codexVersionNeeded(entry: CodexModel, version: string | undefined) {
+  const needs = entry.minimal_client_version ?? undefined;
+  return needs !== undefined && version !== undefined && newer(needs, version) ? needs : undefined;
+}
+
+// Codex or the service saying the installed Codex is too old for what was asked.
+const outdated =
+  /\b(?:upgrade|update) (?:codex|to (?:a newer|the latest)(?: version)?)\b|\brequires? a newer version\b|\bnewer version of codex\b/i;
+
+/** Whether an error says the installed Codex must be updated. */
+export function saysCodexIsOutdated(text: string): boolean {
+  return outdated.test(text);
+}
+
+/** What Codex said of a model: offered, or not, with the models it lists instead. */
+export type CodexModelCheck =
+  /** `needs` is the newer Codex version the model needs, when the one installed is older. */
+  { offered: true; needs?: string } | { offered: false; instead: string[] };
+
+/**
+ * Whether the signed-in account can use `model` in Codex, and whether `version`, the Codex
+ * installed, can run it; undefined when Codex couldn't say. `cache` is Codex's
+ * models_cache.json.
  */
 export async function checkCodexModel(
   model: string,
   run: RunCodex,
   cache?: string,
+  version?: string,
 ): Promise<CodexModelCheck | undefined> {
   const account = await accountCodexModels(run, cache);
   if (account === undefined) return undefined;
-  if (account.some((entry) => entry.slug === model)) return { offered: true };
-  return { offered: false, instead: listedInOrder(account).map((entry) => entry.slug) };
+  const entry = account.find((one) => one.slug === model);
+  if (entry !== undefined) {
+    const needs = codexVersionNeeded(entry, version);
+    return needs === undefined ? { offered: true } : { offered: true, needs };
+  }
+  return { offered: false, instead: listedInOrder(account).map((one) => one.slug) };
 }
 
 /**
  * The model to run Codex on in place of one the account refused: the first Codex lists for the
- * account, in its own order, other than the refused one. Undefined when it lists none.
+ * account, in its own order, other than the refused one, that `version`, the Codex installed,
+ * can run. Undefined when it lists none.
  */
 export function pickCodexModel(
   models: readonly CodexModel[],
   refused: string | undefined,
+  version?: string,
 ): string | undefined {
-  return listedInOrder(models).find((entry) => entry.slug !== refused)?.slug;
+  return listedInOrder(models).find(
+    (entry) => entry.slug !== refused && codexVersionNeeded(entry, version) === undefined,
+  )?.slug;
 }
 
 // The service naming the model it turned down: "The model `x` does not exist or you do not have
