@@ -814,7 +814,7 @@ const openChat = tool({
   name: "open_chat",
   annotations: { title: "Open a chat in the Claude app", readOnlyHint: false },
   description:
-    "Open a new chat for a job only computer use can do, which runs Varys starts can't use: in the user's Claude app, with the request typed in, which you then send for them. The user approves each app it uses there. Not for other work: handoff and tell reach the user's chats.",
+    "Open a new chat for a job only computer use can do, when your run has no computer use tools of its own: in the user's Claude app, with the request typed in, which you then send for them. The user approves each app it uses there. Not for other work: handoff and tell reach the user's chats.",
   args: z.object({
     request: z
       .string()

@@ -216,7 +216,12 @@ describe("run rules", () => {
     // Websites go through the browser tools: a page a shell command opens can't be used.
     const conversation = conversationPrompt("open the news site", "");
     expect(conversation).toContain("Open websites with your browser tools");
-    expect(conversation).toContain("can't use computer use");
+    expect(conversation).toContain(
+      "For moves on this computer's screen, use the varys screen tool",
+    );
+    // Whether a run has computer use is the agent's: it judges from its own tools.
+    expect(conversation).toContain("this run has no computer use tools of its own");
+    expect(conversation).not.toContain("can't use computer use");
 
     // A job only computer use can do gets a new chat, never whichever chat happens to be open.
     const elsewhere = "open a new chat for it with open_chat";

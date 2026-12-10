@@ -44,10 +44,12 @@ export const tryAgainRule = [
 ].join("\n");
 
 /**
- * For runs with the user's own tools. A job only computer use can do goes to a new chat the user
- * drives, never to whichever other chat happens to be open: Claude Code's own session tools are
- * turned off in these runs for that reason.
+ * For runs with the user's own tools. Whether a run has computer use depends on the agent and
+ * how it is set up (a Claude Code run Varys starts has none; Codex may have its own plugin), so
+ * the run judges from the tools it has. A job only computer use can do, in a run without it,
+ * goes to a new chat the user drives, never to whichever other chat happens to be open: Claude
+ * Code's own session tools are turned off in these runs for that reason.
  */
 export const computerUseElsewhere =
-  "Runs Varys starts can't use computer use: use the varys screen tool, and if only computer use " +
-  "can do the job, open a new chat for it with open_chat.";
+  "For moves on this computer's screen, use the varys screen tool. If a job needs computer use " +
+  "and this run has no computer use tools of its own, open a new chat for it with open_chat.";
