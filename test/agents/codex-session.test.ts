@@ -36,7 +36,7 @@ describe("Codex session", () => {
       cwd: scratch,
       command: process.execPath,
       commandArgs: [fakeServer],
-      env: { ...process.env, FAKE_RECORD: record },
+      env: { ...process.env, FAKE_RECORD: record, CODEX_HOME: scratch },
       killGraceMs: 200,
       varysMcp: [process.execPath, "varys.js", "mcp"],
     });
@@ -111,6 +111,21 @@ describe("Codex session", () => {
     expect(String(start?.params.developerInstructions)).toMatch(/structured reply/);
     const turn = log.requests.find((each) => each.method === "turn/start");
     expect(turn?.params.outputSchema).toMatchObject({ required: ["ok", "spoken"] });
+  });
+
+  it("lets a granted server's tools run without asking, when the user's Codex has it", async () => {
+    await writeFile(join(scratch, "config.toml"), '[mcp_servers.calendar]\ncommand = "cal"\n');
+    const tools: ToolGrant[] = [
+      { kind: "mcp", server: "calendar" },
+      { kind: "mcp", server: "unknown" },
+    ];
+    expect(await open(undefined, tools).send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({
+      ok: true,
+    });
+    const start = (await recorded()).requests.find((each) => each.method === "thread/start");
+    const config = start?.params.config as Record<string, unknown>;
+    expect(config["mcp_servers.calendar.default_tools_approval_mode"]).toBe("approve");
+    expect(Object.keys(config).some((key) => key.includes("unknown"))).toBe(false);
   });
 
   it("resumes the earlier thread, or starts anew when it is gone", async () => {

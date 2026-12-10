@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import type { AgentRequest } from "../core/providers.js";
 import { userToolsVariable } from "./environment.js";
 import { checkEditPath, checkImage, checkName } from "./grants.js";
@@ -41,16 +44,42 @@ export interface CodexPolicy {
   config: Record<string, unknown>;
 }
 
+// A server's table header in Codex's config.toml, `[mcp_servers.name]` or a table under it,
+// with the name bare or quoted.
+const serverTable = /^\s*\[\s*mcp_servers\s*\.\s*(?:"([^"]+)"|'([^']+)'|([\w-]+))\s*[\].]/;
+
+/** The MCP servers a Codex config.toml names, by their table headers. */
+export function codexServersIn(text: string): Set<string> {
+  const names = new Set<string>();
+  for (const line of text.split("\n")) {
+    const match = serverTable.exec(line);
+    const name = match?.[1] ?? match?.[2] ?? match?.[3];
+    if (name !== undefined) names.add(name);
+  }
+  return names;
+}
+
+/** The MCP servers the user registered with Codex (`codex mcp add`); none when unreadable. */
+export function registeredCodexServers(env: NodeJS.ProcessEnv): Set<string> {
+  const home = env.CODEX_HOME || join(homedir(), ".codex");
+  try {
+    return codexServersIn(readFileSync(join(home, "config.toml"), "utf8"));
+  } catch {
+    return new Set();
+  }
+}
+
 /**
  * Turns grants into Codex settings. Codex has no per-tool allowlist: its sandbox is the
  * boundary. Every run may read files and run read-only commands; an edit grant switches the
  * whole working folder to writable. A user grant leaves the sandbox and web search to the
  * user's own Codex config. Grants it can't express (shell prefixes, the browser) are refused
- * rather than widened.
+ * rather than widened. `registered` names the MCP servers the user's Codex config has.
  */
 export function codexPolicy(
   tools: AgentRequest["tools"],
   varysMcp: readonly string[] = [],
+  registered: ReadonlySet<string> = new Set(),
 ): { ok: true; policy: CodexPolicy } | { ok: false; reason: string } {
   let sandbox: CodexPolicy["sandbox"];
   let web = false;
@@ -90,6 +119,11 @@ export function codexPolicy(
           }
           config[`mcp_servers.${grant.server}.enabled_tools`] = grant.tools;
         }
+        // Runs never stop to ask, so Codex refuses a granted tool that would need asking. Only
+        // for a server the user has: Codex refuses a whole config naming one without a command.
+        if (registered.has(grant.server)) {
+          config[`mcp_servers.${grant.server}.default_tools_approval_mode`] = "approve";
+        }
         break;
       }
       case "web":
@@ -125,8 +159,9 @@ export function codexArgs(
   request: AgentRequest,
   options: Pick<CodexOptions, "cwd" | "model" | "varysMcp">,
   files: CodexFiles,
+  registered: ReadonlySet<string> = new Set(),
 ): CodexArgs {
-  const read = codexPolicy(request.tools, options.varysMcp);
+  const read = codexPolicy(request.tools, options.varysMcp, registered);
   if (!read.ok) return read;
   const { policy } = read;
   const mcpConfig = Object.entries(policy.config).flatMap(([key, value]) => [

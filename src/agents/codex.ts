@@ -5,7 +5,13 @@ import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
 import type { Agent } from "../core/providers.js";
 import { errorCode } from "../core/unknown.js";
-import { type CodexFiles, type CodexOptions, codexArgs, codexPrompt } from "./codex-args.js";
+import {
+  type CodexFiles,
+  type CodexOptions,
+  codexArgs,
+  codexPrompt,
+  registeredCodexServers,
+} from "./codex-args.js";
 import { codexInbox, sendToCodex } from "./codex-inbox.js";
 import { codexAvailability, codexReply, codexToolCall } from "./codex-output.js";
 import { openCodexSession } from "./codex-session.js";
@@ -60,7 +66,7 @@ export function createCodexAgent(options: CodexOptions): Agent {
           schemaPath: join(scratch, "reply-schema.json"),
           outputPath: join(scratch, "last-message.txt"),
         };
-        const built = codexArgs(request, options, files);
+        const built = codexArgs(request, options, files, registeredCodexServers(baseEnv));
         if (!built.ok) {
           return { ok: false, spoken: "", error: "denied", detail: built.reason };
         }

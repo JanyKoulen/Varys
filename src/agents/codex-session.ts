@@ -6,7 +6,7 @@ import type {
   TokenUsage,
 } from "../core/providers.js";
 import { isRecord, recordOrEmpty } from "../core/unknown.js";
-import { type CodexOptions, codexPolicy } from "./codex-args.js";
+import { type CodexOptions, codexPolicy, registeredCodexServers } from "./codex-args.js";
 import { codexMcpToolName, tokenCount } from "./codex-output.js";
 import { agentEnvironment } from "./environment.js";
 import { checkImage } from "./grants.js";
@@ -157,7 +157,11 @@ export function openCodexSession(
   const command = options.command ?? "codex";
   const prefix = options.commandArgs ?? [];
   const killGraceMs = options.killGraceMs ?? 5000;
-  const read = codexPolicy(session.tools, options.varysMcp);
+  const read = codexPolicy(
+    session.tools,
+    options.varysMcp,
+    registeredCodexServers(options.env ?? process.env),
+  );
 
   let alive = read.ok;
   let current: Turn | undefined;

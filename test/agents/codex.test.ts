@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createCodexAgent } from "../../src/agents/codex.js";
-import { codexArgs } from "../../src/agents/codex-args.js";
+import { codexArgs, codexServersIn, registeredCodexServers } from "../../src/agents/codex-args.js";
 import { codexReply, codexToolCall } from "../../src/agents/codex-output.js";
 import { codexItemTool } from "../../src/agents/codex-session.js";
 import type { AgentRequest, ToolGrant } from "../../src/core/providers.js";
@@ -94,6 +94,21 @@ describe("codexArgs", () => {
     ]);
   });
 
+  it("lets a granted server's tools run without asking, when the user's Codex has it", () => {
+    const tools: ToolGrant[] = [
+      { kind: "mcp", server: "calendar" },
+      { kind: "mcp", server: "notes", tools: ["search"] },
+    ];
+    const built = codexArgs(request({ tools }), { cwd }, files, new Set(["calendar", "notes"]));
+    expect(built.ok && configValues(built.args).slice(2)).toEqual([
+      'mcp_servers.calendar.default_tools_approval_mode="approve"',
+      'mcp_servers.notes.enabled_tools=["search"]',
+      'mcp_servers.notes.default_tools_approval_mode="approve"',
+    ]);
+    // Codex refuses a whole config that names a server without its command.
+    expect(configValues(argsFor(tools.slice(0, 1))).join(" ")).not.toContain("calendar");
+  });
+
   it("attaches images before the other options", () => {
     const image = join(cwd, "frames", "frame-1.jpg");
     const args = argsFor([], { images: [image] });
@@ -138,6 +153,33 @@ describe("codexArgs", () => {
     ["malformed MCP tool names", [{ kind: "mcp", server: "varys", tools: ["say;rm"] }]],
   ])("refuses %s", (_label, tools) => {
     expect(codexArgs(request({ tools }), { cwd }, files).ok).toBe(false);
+  });
+});
+
+describe("registered Codex servers", () => {
+  it("reads every server table, bare or quoted, and nothing else", () => {
+    const config = [
+      'model = "gpt-5.4"',
+      "[mcp_servers.calendar]",
+      'command = "node"',
+      "[mcp_servers.calendar.env]",
+      '[ mcp_servers."home-hub" ]',
+      "[mcp_servers.notes.tools.search]",
+      "# [mcp_servers.commented]",
+      "[profiles.mcp_servers]",
+    ].join("\n");
+    expect([...codexServersIn(config)].sort()).toEqual(["calendar", "home-hub", "notes"]);
+  });
+
+  it("reads config.toml under CODEX_HOME, and none when there is none", async () => {
+    const home = await mkdtemp(join(tmpdir(), "varys-codex-home-"));
+    try {
+      expect(registeredCodexServers({ CODEX_HOME: home }).size).toBe(0);
+      await writeFile(join(home, "config.toml"), '[mcp_servers.calendar]\ncommand = "node"\n');
+      expect([...registeredCodexServers({ CODEX_HOME: home })]).toEqual(["calendar"]);
+    } finally {
+      await rm(home, { recursive: true, force: true });
+    }
   });
 });
 
