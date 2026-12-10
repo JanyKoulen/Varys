@@ -10,6 +10,7 @@ import {
   hookQuote as quote,
 } from "../agents/claude-code.js";
 import { claudeSettingsPath } from "../agents/claude-plugin.js";
+import { type CodexTrust, trustCodexHooks, type WantedCodexHook } from "../agents/codex-hooks.js";
 import { exists, readEditedFile, writePrivateFile } from "../core/files.js";
 import { jsonMistakeWords } from "../core/json-mistake.js";
 import { errorMessage, isRecord, recordOrEmpty } from "../core/unknown.js";
@@ -361,9 +362,10 @@ async function updateCodex(path: string, cli: readonly string[] | undefined): Pr
 }
 
 // Codex's hooks (`~/.codex/hooks.json`) tell Varys when a session starts, takes a prompt and
-// ends, in Claude Code's words. A turn's end still comes from the `notify` line, which needs no
-// review: Codex runs a new hook only once the user has trusted it in `/hooks`. Only when another
-// program holds the `notify` line does a Stop hook bring the turn's end instead.
+// ends, in Claude Code's words. A turn's end still comes from the `notify` line. Only when another
+// program holds the `notify` line does a Stop hook bring the turn's end instead. Codex runs a hook
+// only once it is trusted, as the user would in `/hooks`: the user said yes to connecting Codex,
+// so setup trusts the hooks it installs, and only those (codex-hooks.ts).
 
 /** Codex hook events that only keep Varys's list of sessions up to date. */
 const codexEvents = ["SessionStart", "UserPromptSubmit", "SessionEnd"] as const;
@@ -393,6 +395,30 @@ function codexHooks(cli: readonly string[], turnEnds: boolean): [string, Json][]
   ]);
 }
 
+/** The Codex hooks Varys installs, as Codex lists them to be trusted. */
+function wantedCodexHooks(cli: readonly string[], turnEnds: boolean): WantedCodexHook[] {
+  return codexHooks(cli, turnEnds).map(([event, hook]) => ({
+    event,
+    command: String(hook.command),
+  }));
+}
+
+/** Trusts Varys's hooks in Codex's hooks.json, by asking Codex itself. */
+export type TrustCodexHooks = (
+  hooksFile: string,
+  wanted: readonly WantedCodexHook[],
+) => Promise<CodexTrust>;
+
+/** Asks the Codex on PATH, with the Codex home the hooks file is in. */
+const trustWithCodex: TrustCodexHooks = (hooksFile, wanted) => {
+  const home = dirname(hooksFile);
+  return trustCodexHooks(
+    { env: { ...process.env, CODEX_HOME: home }, cwd: home },
+    hooksFile,
+    wanted,
+  );
+};
+
 /** Puts Varys's hooks in Codex's hooks.json, or takes them out without `cli`. */
 function updateCodexHooks(
   path: string,
@@ -414,6 +440,8 @@ export interface HookOptions {
    */
   agents?: readonly ("claude-code" | "codex")[];
   platform?: NodeJS.Platform;
+  /** How Varys's Codex hooks are trusted once installed; by default the Codex on PATH says how. */
+  trustCodex?: TrustCodexHooks;
 }
 
 /** Adds (or with no `cli`, removes) Varys's hooks for each of the agents that is installed. */
@@ -423,6 +451,7 @@ export async function updateHooks({
   say,
   agents = ["claude-code", "codex"],
   platform = process.platform,
+  trustCodex = trustWithCodex,
 }: HookOptions): Promise<number> {
   let problems = 0;
   const verb = cli === undefined ? "Removed" : "Installed";
@@ -461,14 +490,26 @@ export async function updateHooks({
     }
     try {
       const changed = await updateCodexHooks(locations.codexHooks, cli, taken);
-      if (!changed) {
-        say(`Codex hooks: ${cli === undefined ? "none to remove" : "already installed"}.`);
-      } else if (cli === undefined) {
-        say(`Removed the Codex hooks in ${locations.codexHooks}.`);
-      } else {
+      if (cli === undefined) {
         say(
-          `Installed the Codex hooks in ${locations.codexHooks}. Codex runs them once you trust them: type /hooks in Codex.`,
+          changed
+            ? `Removed the Codex hooks in ${locations.codexHooks}.`
+            : "Codex hooks: none to remove.",
         );
+      } else {
+        const trust = await trustCodex(locations.codexHooks, wantedCodexHooks(cli, taken));
+        const review =
+          "unavailable" in trust || trust.untrusted > 0
+            ? " Codex runs them once you trust them: type /hooks in Codex."
+            : "";
+        say(
+          changed
+            ? `Installed the Codex hooks in ${locations.codexHooks}.${review}`
+            : `Codex hooks: already installed.${review}`,
+        );
+        if ("added" in trust && trust.added > 0) {
+          say(`Trusted Varys's Codex hooks in ${locations.codexConfig}, so Codex runs them.`);
+        }
       }
     } catch (error) {
       problems += 1;

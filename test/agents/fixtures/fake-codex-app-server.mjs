@@ -4,6 +4,8 @@
 // "fail" ends the turn failed, "unknown model" fails it as Codex 0.175 does for a model the
 // service turns down, "tool" runs a command and an MCP call first, "watching" and
 // "looking" call Varys's watch or look at once and finish once words are steered in.
+// `hooks/list` lists the hooks in FAKE_HOOKS (JSON, as Codex lists them, without hashes);
+// `config/batchWrite` trusts those whose hash it is given, as Codex's own /hooks review does.
 import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
@@ -13,6 +15,13 @@ const save = () => record && writeFileSync(record, JSON.stringify(log));
 
 const send = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 const notify = (method, params) => send({ method, params });
+
+/** Hooks Codex would find, each trusted once its hash is written to hooks.state. */
+const hooks = JSON.parse(process.env.FAKE_HOOKS ?? "[]").map((hook) => ({
+  trustStatus: "untrusted",
+  ...hook,
+  currentHash: `sha256:${hook.command}`,
+}));
 
 let threadId;
 let turns = 0;
@@ -63,6 +72,23 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = message;
   if (id === undefined) return;
   if (method === "initialize") return send({ id, result: { userAgent: "fake" } });
+  if (method === "hooks/list") {
+    return send({
+      id,
+      result: { data: [{ cwd: params.cwds[0], hooks, warnings: [], errors: [] }] },
+    });
+  }
+  if (method === "config/batchWrite") {
+    for (const edit of params.edits) {
+      if (edit.keyPath !== "hooks.state") continue;
+      for (const hook of hooks) {
+        const trusted = edit.value[hook.key]?.trusted_hash;
+        if (trusted !== undefined)
+          hook.trustStatus = trusted === hook.currentHash ? "trusted" : "modified";
+      }
+    }
+    return send({ id, result: { status: "ok" } });
+  }
   if (method === "thread/start" || method === "thread/resume") {
     if (method === "thread/resume" && params.threadId === "gone") {
       return send({ id, error: { code: -32600, message: "no rollout found" } });

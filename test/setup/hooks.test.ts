@@ -8,6 +8,7 @@ import {
   claudeApproveCommand,
   hookQuote,
 } from "../../src/agents/claude-code.js";
+import type { CodexTrust, WantedCodexHook } from "../../src/agents/codex-hooks.js";
 import {
   claudeHookCommand,
   codexHookCommand,
@@ -22,10 +23,15 @@ const cli = ["/usr/bin/node", "/home/user/Varys/dist/cli/main.js"];
 describe("agent hooks", () => {
   let home: string;
   let lines: string[];
+  /** What trusting Varys's Codex hooks comes to, and what was asked to be trusted. */
+  let trust: CodexTrust;
+  let trusted: { hooksFile: string; wanted: readonly WantedCodexHook[] }[];
 
   beforeEach(async () => {
     home = await mkdtemp(join(tmpdir(), "varys-hooks-"));
     lines = [];
+    trust = { unavailable: "codex was not found" };
+    trusted = [];
   });
 
   afterEach(async () => {
@@ -33,8 +39,12 @@ describe("agent hooks", () => {
   });
 
   const locations = () => hookLocations({}, home);
+  const trustCodex = async (hooksFile: string, wanted: readonly WantedCodexHook[]) => {
+    trusted.push({ hooksFile, wanted });
+    return trust;
+  };
   const install = () =>
-    updateHooks({ locations: locations(), cli, say: (line) => lines.push(line) });
+    updateHooks({ locations: locations(), cli, say: (line) => lines.push(line), trustCodex });
   const remove = () => updateHooks({ locations: locations(), say: (line) => lines.push(line) });
   const claudeSettings = async () =>
     JSON.parse(await readFile(join(home, ".claude", "settings.json"), "utf8"));
@@ -386,12 +396,49 @@ describe("agent hooks", () => {
       codexHooks: true,
       codexHooksCurrent: true,
     });
+    // Each install trusts exactly the hooks it put in place.
+    expect(trusted.at(-1)).toEqual({
+      hooksFile: join(home, ".codex", "hooks.json"),
+      wanted: [
+        { event: "SessionStart", command },
+        { event: "UserPromptSubmit", command },
+        { event: "SessionEnd", command },
+      ],
+    });
 
     await remove();
     expect(await codexHooks()).toEqual({
       description: "mine",
       hooks: { UserPromptSubmit: [{ hooks: [mine] }] },
     });
+  });
+
+  it("trusts its Codex hooks, so Codex runs them without a review in /hooks", async () => {
+    await mkdir(join(home, ".codex"));
+    trust = { added: 3, untrusted: 0 };
+    await install();
+    expect(lines).toContain(`Installed the Codex hooks in ${join(home, ".codex", "hooks.json")}.`);
+    expect(lines).toContain(
+      `Trusted Varys's Codex hooks in ${join(home, ".codex", "config.toml")}, so Codex runs them.`,
+    );
+    expect(lines.join("\n")).not.toContain("type /hooks");
+    // Trusted already: nothing more to say.
+    lines = [];
+    trust = { added: 0, untrusted: 0 };
+    await install();
+    expect(lines).toContain("Codex hooks: already installed.");
+    expect(lines.join("\n")).not.toContain("Trusted");
+    // A hook Codex didn't take, e.g. one from an older Codex, still needs the user's review.
+    lines = [];
+    trust = { added: 2, untrusted: 1 };
+    await install();
+    expect(lines).toContain(
+      "Codex hooks: already installed. Codex runs them once you trust them: type /hooks in Codex.",
+    );
+    // Removing asks nothing of Codex.
+    const asked = trusted.length;
+    await remove();
+    expect(trusted).toHaveLength(asked);
   });
 
   it("hears a Codex turn end from a hook when another notify program holds the line", async () => {
@@ -401,6 +448,10 @@ describe("agent hooks", () => {
     expect((await codexHooks()).hooks.Stop).toEqual([
       { hooks: [{ type: "command", command: codexHookCommand(cli), timeout: 5 }] },
     ]);
+    expect(trusted.at(-1)?.wanted).toContainEqual({
+      event: "Stop",
+      command: codexHookCommand(cli),
+    });
     expect(await hookStatus(locations(), cli)).toMatchObject({ codexHooksCurrent: true });
     // The user's own program goes: the notify line becomes Varys's, and the Stop hook goes.
     await writeFile(join(home, ".codex", "config.toml"), "");

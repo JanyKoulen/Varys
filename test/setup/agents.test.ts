@@ -151,6 +151,7 @@ describe("taking Varys out of agents", () => {
       skillSource: source,
       packageRoot: home,
       platform: "linux",
+      trustCodex: async () => ({ added: 0, untrusted: 0 }),
     });
     execs = [];
   }

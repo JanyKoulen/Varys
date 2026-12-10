@@ -1,10 +1,11 @@
 import { cp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { agentLabel } from "../agents/kinds.js";
+import { defined } from "../core/defined.js";
 import { exists } from "../core/files.js";
 import type { VarysPaths } from "../core/paths.js";
 import { setCodexToolTimeout, toolTimeoutSeconds } from "./codex-config.js";
-import { hookLocations, hookStatus, updateHooks } from "./hooks.js";
+import { hookLocations, hookStatus, type TrustCodexHooks, updateHooks } from "./hooks.js";
 import { connectMoreAgents, type MoreAgent, moreAgentInstalled } from "./more-agents.js";
 import {
   claudePluginId,
@@ -132,6 +133,8 @@ export interface ConnectOptions {
   skillSource?: string;
   packageRoot?: string;
   platform?: NodeJS.Platform;
+  /** How Varys's Codex hooks are trusted once installed; by default the Codex on PATH says how. */
+  trustCodex?: TrustCodexHooks;
 }
 
 export interface Connected {
@@ -212,7 +215,13 @@ export async function connectAgents(options: ConnectOptions): Promise<Connected>
   }
   const hooked = pieceByPiece.filter(isStartable);
   if (hooked.length > 0) {
-    const hookProblems = await updateHooks({ locations, cli, say, agents: hooked });
+    const hookProblems = await updateHooks({
+      locations,
+      cli,
+      say,
+      agents: hooked,
+      ...defined({ trustCodex: options.trustCodex }),
+    });
     problems += hookProblems;
     if (hookProblems > 0) {
       for (const id of hooked) agents[id] = false;
