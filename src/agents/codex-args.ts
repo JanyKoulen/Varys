@@ -5,7 +5,7 @@ import type { AgentRequest } from "../core/providers.js";
 import { askFirstMatcher } from "./ask-first.js";
 import { configArgs, type WantedCodexHook } from "./codex-hooks.js";
 import { userToolsVariable } from "./environment.js";
-import { checkEditPath, checkImage, checkName } from "./grants.js";
+import { checkEditPath, checkImage, checkName, checkShellPrefix } from "./grants.js";
 import { replyInstructionsIn } from "./reply.js";
 
 // How Varys starts Codex: its sandbox and approval policy, the command line and the prompt.
@@ -141,6 +141,7 @@ export function codexPolicy(
   let sandbox: CodexPolicy["sandbox"];
   let web = false;
   let user = false;
+  let commands = false;
   const config: Record<string, unknown> = {};
 
   for (const grant of tools) {
@@ -159,11 +160,15 @@ export function codexPolicy(
         }
         sandbox = "workspace-write";
         break;
-      case "shell":
-        return {
-          ok: false,
-          reason: `Codex can't limit a run to "${grant.prefix.join(" ")}" commands`,
-        };
+      case "shell": {
+        // Codex can't limit a run to one command, so the command is a guide (`codexInstructions`)
+        // and the run may step outside its sandbox when Codex's reviewer agrees, e.g. to reach
+        // the network the command needs.
+        const problem = checkShellPrefix(grant.prefix);
+        if (problem !== undefined) return { ok: false, reason: problem };
+        commands = true;
+        break;
+      }
       case "mcp": {
         const problem = checkName("MCP server", grant.server);
         if (problem !== undefined) {
@@ -204,9 +209,10 @@ export function codexPolicy(
     config["mcp_servers.varys.default_tools_approval_mode"] = "approve";
   }
 
-  // A run with the user's tools may step outside the sandbox when Codex's reviewer agrees, as
-  // a Claude Code run does in auto mode; any other run keeps to its grants.
-  const policy: CodexPolicy = { approval: user ? "auto-review" : "never", config };
+  // A run with the user's tools, or with commands to run, may step outside the sandbox when
+  // Codex's reviewer agrees, as a Claude Code run does in auto mode; any other run keeps to its
+  // grants.
+  const policy: CodexPolicy = { approval: user || commands ? "auto-review" : "never", config };
   const mode = sandbox ?? (user ? undefined : "read-only");
   if (mode !== undefined) policy.sandbox = mode;
   if (web || !user) policy.webSearch = web ? "live" : "disabled";
@@ -280,6 +286,11 @@ export function codexPrompt(request: AgentRequest, language?: string, askAloud =
   return `${request.prompt}\n\n${codexInstructions(request.tools, language, askAloud)}`;
 }
 
+/** For a run granted commands, which Codex can't hold it to: they guide it. */
+function commandsNote(commands: readonly string[]): string {
+  return `This run is meant to do its work with these commands: ${commands.join(", ")}. Use others only when the job needs them.`;
+}
+
 /**
  * What every Codex run is told besides its prompt, in `language`. `askAloud`: Varys asks the user
  * out loud before the run's ask-first steps, through its hook.
@@ -290,7 +301,14 @@ export function codexInstructions(
   askAloud = false,
 ): string {
   const user = tools.some((grant) => grant.kind === "user");
-  if (!user) return replyInstructionsIn(language);
+  const commands = tools.flatMap((grant) =>
+    grant.kind === "shell" ? [`\`${grant.prefix.join(" ")}\``] : [],
+  );
+  if (!user) {
+    return commands.length === 0
+      ? replyInstructionsIn(language)
+      : `${replyInstructionsIn(language)}\n\n${commandsNote(commands)}`;
+  }
   const notes = [replyInstructionsIn(language), codexSandboxNote];
   if (!askAloud) notes.push(codexAskYourselfNote);
   return notes.join("\n\n");

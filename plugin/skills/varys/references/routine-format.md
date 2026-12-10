@@ -96,8 +96,10 @@ summary"): the permission check of Claude Code or Codex asks the user out loud f
 answer decides. Anything else hard to undo it confirms with `mcp: varys/ask`, or leaves undone
 without it. With Codex, `user` keeps the sandbox and web search from your Codex config.
 
-Codex can't limit runs to individual shell commands or drive the browser, so routines that
-use `shell` or `browser` only run on Claude Code. An `edit` grant lets Codex write anywhere in
+Codex can't limit runs to individual shell commands, so on Codex a `shell` grant guides the
+run: Codex starts with those commands, and its own reviewer decides when it needs more. Codex
+can't drive the browser, so routines that use `browser` only run on Claude Code. An `edit`
+grant lets Codex write anywhere in
 the agent folder. An agent added under `agent.custom` runs with its own settings only, so its
 routines take `tools: [user]`.
 

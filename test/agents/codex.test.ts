@@ -167,6 +167,19 @@ describe("codexArgs", () => {
     expect(codexPrompt(request({ tools: [{ kind: "read" }] }))).not.toContain(codexAskYourselfNote);
   });
 
+  it("runs a routine's commands as a guide, with Codex's reviewer judging the rest", () => {
+    const tools: ToolGrant[] = [{ kind: "shell", prefix: ["gh", "pr", "list"] }];
+    const args = argsFor(tools);
+    expect(valueAfter(args, "--sandbox")).toBe("read-only");
+    expect(configValues(args).slice(0, 2)).toEqual([
+      'approval_policy="on-request"',
+      'approvals_reviewer="auto_review"',
+    ]);
+    expect(codexPrompt(request({ tools }))).toContain(
+      "meant to do its work with these commands: `gh pr list`",
+    );
+  });
+
   it("attaches images before the other options", () => {
     const image = join(cwd, "frames", "frame-1.jpg");
     const args = argsFor([], { images: [image] });
@@ -204,7 +217,7 @@ describe("codexArgs", () => {
   });
 
   it.each<[string, ToolGrant[]]>([
-    ["shell grants", [{ kind: "shell", prefix: ["gh", "pr", "list"] }]],
+    ["shell grants with another rule in them", [{ kind: "shell", prefix: ["gh;rm"] }]],
     ["browser grants", [{ kind: "browser" }]],
     ["edit paths outside the folder", [{ kind: "edit", paths: ["../x/**"] }]],
     ["edit paths that hold another rule", [{ kind: "edit", paths: ["notes/**,../x"] }]],
