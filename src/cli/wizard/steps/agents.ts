@@ -10,6 +10,7 @@ import {
   type FoundAgent,
   findAgents,
 } from "../../../setup/agents.js";
+import { type CodexTurn, codexTurnNews, codexTurnProblem } from "../../../setup/codex-model.js";
 import {
   leftOutAgents,
   readConfigFile,
@@ -27,6 +28,11 @@ export interface AgentsStepDependencies {
   cli: string[];
   status: AgentCheck;
   exec: Exec;
+  /**
+   * Tries one short Codex turn on the model Varys runs it on, and picks another the account
+   * offers when it refuses that one.
+   */
+  settleCodex: () => Promise<CodexTurn>;
   skillSource?: string;
   packageRoot?: string;
   platform?: NodeJS.Platform;
@@ -44,26 +50,27 @@ export interface AgentsStepOptions {
  * The step where the user picks which of their coding agents get Varys. Every agent setup knows
  * is listed: those on this computer ticked, unless the user left them out before, and those
  * missing greyed out with why. The ticked ones are connected, and an unticked one has Varys
- * taken out again and stays out on the next setup.
+ * taken out again and stays out on the next setup. Resolves with what a test turn in Codex
+ * said, when Codex is one of them.
  */
 export async function agentsStep(
   p: Prompter,
   deps: AgentsStepDependencies,
   options: AgentsStepOptions = {},
-): Promise<void> {
+): Promise<CodexTurn | undefined> {
   p.heading(
     options.quick === true ? "Your agents" : "Which of your agents get Varys?",
     options.step,
   );
   const found = await readyOrSkipped(p, deps, options.found);
-  if (found === undefined) return;
+  if (found === undefined) return undefined;
   const ready = found.filter((agent) => agent.ready);
   const before = await leftOutAgents(deps.paths.config);
   const ticked = ready.filter((agent) => !before.includes(agent.id)).map((agent) => agent.id);
   if (options.quick === true) {
-    await connect(p, deps, ready, ticked);
+    const turn = await connect(p, deps, ready, ticked);
     await ownAgentFrom(p, deps, found, ticked);
-    return;
+    return turn;
   }
 
   p.say(
@@ -79,7 +86,7 @@ export async function agentsStep(
     ...before.filter((id) => !ready.some((agent) => agent.id === id)),
     ...leftOut,
   ]);
-  await connect(p, deps, ready, chosen);
+  const turn = await connect(p, deps, ready, chosen);
   await ownAgentFrom(p, deps, found, chosen);
   if (leftOut.length > 0) {
     await disconnectAgents({
@@ -92,6 +99,7 @@ export async function agentsStep(
     });
     p.note(`${labels(ready, leftOut)} ${leftOut.length === 1 ? "doesn't" : "don't"} get Varys.`);
   }
+  return turn;
 }
 
 /**
@@ -180,14 +188,17 @@ function reasonWords(agent: FoundAgent | undefined): string {
   return reason.startsWith(own) ? reason.slice(own.length) : reason;
 }
 
-/** Connects the chosen agents and says how each went. */
+/**
+ * Connects the chosen agents and says how each went. Codex also gets a test turn, since signed
+ * in doesn't mean its account takes the model it runs on; resolves with what that said.
+ */
 async function connect(
   p: Prompter,
   deps: AgentsStepDependencies,
   ready: readonly FoundAgent[],
   chosen: readonly ConnectableAgent[],
-): Promise<void> {
-  if (chosen.length === 0) return;
+): Promise<CodexTurn | undefined> {
+  if (chosen.length === 0) return undefined;
   const connected = await connectAgents({
     agents: chosen,
     paths: deps.paths,
@@ -211,6 +222,16 @@ async function connect(
       );
     }
   }
+  if (!chosen.includes("codex")) return undefined;
+  p.say("Trying one short Codex turn, to check the model it runs on…", "quiet");
+  const turn = await deps.settleCodex();
+  const news = codexTurnNews(turn);
+  if (news !== undefined) p.done(news);
+  const problem = codexTurnProblem(turn, deps.paths.config);
+  if (problem !== undefined) {
+    p.problem(problem.text, problem.fix.charAt(0).toUpperCase() + problem.fix.slice(1));
+  }
+  return turn;
 }
 
 /** "Codex", "Codex and Cursor", "Codex, OpenCode and Cursor", in the list's order. */

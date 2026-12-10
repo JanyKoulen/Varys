@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { builtInAgents, defaultAgentId, findAgentKind, noAgentId } from "../agents/kinds.js";
 import { runCommand } from "../agents/process.js";
+import { defined } from "../core/defined.js";
 import { exists, writePrivateFile } from "../core/files.js";
 import { type Output, UsageError } from "../core/output.js";
 import type { VarysPaths } from "../core/paths.js";
@@ -12,6 +13,7 @@ import { ensureAgentWorkspace } from "../memory/workspace.js";
 import { buildMacAudio } from "../sensors/mac-audio.js";
 import { pickedKeys } from "../voice/config.js";
 import { type AgentCheck, type ConnectableAgent, connectAgents, findAgents } from "./agents.js";
+import { type CodexTurn, codexTurnNews, settleCodexModel } from "./codex-model.js";
 import {
   defaultConfig,
   parseAppConfig,
@@ -21,7 +23,12 @@ import {
   saveVoicePick,
 } from "./config.js";
 import { ConfigError } from "./config-error.js";
-import { defaultAgentStatus, defaultCliCommand, doctor } from "./doctor.js";
+import {
+  type DoctorDependencies,
+  defaultAgentStatus,
+  defaultCliCommand,
+  doctor,
+} from "./doctor.js";
 import { type ModelInstaller, modelInstallers } from "./models.js";
 import type { Exec } from "./plugin.js";
 import { hasKeySlot } from "./service-key.js";
@@ -58,8 +65,16 @@ export interface SetupDependencies {
   platform?: NodeJS.Platform;
   /** Builds the Mac's audio helper; by default, with the Mac's Swift compiler. */
   buildMacAudio?: BuildMacAudio;
-  /** Checks everything once setup is done; resolves with the number of problems. */
-  verify?: () => Promise<number>;
+  /**
+   * Tries one short Codex turn on the model Varys runs it on, and picks another the account
+   * offers when it refuses that one; by default, with the real Codex.
+   */
+  settleCodex?: () => Promise<CodexTurn>;
+  /**
+   * Checks everything once setup is done, told what setup found out on its way; resolves with
+   * the number of problems.
+   */
+  verify?: (found: Pick<DoctorDependencies, "codexTurn">) => Promise<number>;
 }
 
 export function parseSetupArgs(args: string[]): SetupOptions {
@@ -191,11 +206,23 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     }
   }
 
+  // Signed in isn't enough: the account may refuse the model Codex runs on.
+  let codexTurn: CodexTurn | undefined;
+  if (ready.includes("codex")) {
+    say("Trying one short Codex turn, to check the model it runs on…");
+    codexTurn = await (
+      deps.settleCodex ?? (() => settleCodexModel({ paths, env: deps.env, userHome }))
+    )();
+    const news = codexTurnNews(codexTurn);
+    if (news !== undefined) say(`  ${news}`);
+  }
+
   const helper = await macAudio;
   if (helper !== undefined) say(macAudioLine(helper));
 
   say("");
   say("Checking everything…");
+  const learned = defined({ codexTurn });
   problems += await (
     deps.verify ??
     (() =>
@@ -206,8 +233,9 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
         userHome,
         cliCommand: cli,
         agentStatus: status,
+        ...learned,
       }))
-  )();
+  )(learned);
 
   say("");
   say(

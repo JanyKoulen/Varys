@@ -73,6 +73,10 @@ describe("the agents step", () => {
         execs.push([command, ...args]);
         return 0;
       },
+      settleCodex: async () => {
+        execs.push(["codex test turn"]);
+        return { kind: "answered" };
+      },
       skillSource: join(root, "no-skill"),
       packageRoot: "/opt/varys",
       platform: "linux",
@@ -167,6 +171,35 @@ describe("the agents step", () => {
     await agentsStep(prompter, deps(["claude-code"]), { step: "step 2 of 5" });
     expect(asked).toEqual([]);
     expect((await config()).agent?.default).toBeUndefined();
+  });
+
+  it("tries one Codex turn and says what it found", async () => {
+    const switched = { kind: "switched", to: "offered" } as const;
+    const first = picking(["claude-code", "codex"]);
+    const turn = await agentsStep(
+      first.prompter,
+      { ...deps(), settleCodex: async () => switched },
+      { step: "step 2 of 5" },
+    );
+    expect(turn).toEqual(switched);
+    expect(first.shown).toContain(
+      "✓ Your Codex account refused Codex's default model, so Varys now runs Codex on offered, one it offers.",
+    );
+
+    const second = picking(["claude-code", "codex"]);
+    await agentsStep(
+      second.prompter,
+      { ...deps(), settleCodex: async () => ({ kind: "refused", model: "gone" }) },
+      { step: "step 2 of 5" },
+    );
+    expect(second.shown).toContain(
+      "! Codex is signed in, but your account refused the model gone, so Varys's Codex runs fail.",
+    );
+
+    // Codex left out: no turn.
+    execs = [];
+    await agentsStep(picking(["claude-code"]).prompter, deps(), { step: "step 2 of 5" });
+    expect(execs).not.toContainEqual(["codex test turn"]);
   });
 
   it("on Quick too, asks which ready agent runs it, the current one first", async () => {

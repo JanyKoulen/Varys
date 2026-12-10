@@ -47,9 +47,9 @@ export const command: Command = {
       paths,
       output,
       env,
-      verify: async () => {
+      verify: async (found) => {
         const { doctor } = await import("../../setup/doctor.js");
-        return doctor({ paths, output, env, ...runningChecks(client) });
+        return doctor({ paths, output, env, ...runningChecks(client), ...found });
       },
     });
   },

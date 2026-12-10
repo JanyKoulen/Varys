@@ -113,6 +113,7 @@ describe("setup wizard", () => {
         execs.push([command, ...args]);
         return 0;
       },
+      settleCodex: async () => ({ kind: "answered" }),
       installers: async (config) => {
         const voice = (config as { voice?: { textToSpeech?: { provider?: string } } }).voice;
         return [

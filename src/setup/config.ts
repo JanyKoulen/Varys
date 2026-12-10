@@ -614,6 +614,17 @@ export function saveDefaultAgent(path: string, agent: string): Promise<void> {
   }));
 }
 
+/** Keeps the model a built-in agent runs on (`agent.<id>.model`), and the rest of the file. */
+export function saveAgentModel(path: string, agent: string, model: string): Promise<void> {
+  return changeConfig(path, (root) => {
+    const section = recordOrEmpty(root.agent);
+    return {
+      ...root,
+      agent: { ...section, [agent]: { ...recordOrEmpty(section[agent]), model } },
+    };
+  });
+}
+
 /** Keeps one setting of the conversation section, and everything else in the file. */
 function saveConversationSetting(
   path: string,

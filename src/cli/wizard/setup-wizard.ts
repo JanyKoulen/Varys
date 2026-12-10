@@ -4,12 +4,14 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { KNOWN_DEVICES_FILE } from "../../app/new-devices.js";
 import type { ControlClient } from "../../control/control-client.js";
+import { defined } from "../../core/defined.js";
 import { exists } from "../../core/files.js";
 import type { Output } from "../../core/output.js";
 import type { VarysPaths } from "../../core/paths.js";
 import { profileFileName } from "../../memory/profile.js";
 import { type CastDevice, findCastDevices } from "../../sensors/cast-discovery.js";
 import { type AgentCheck, findAgents } from "../../setup/agents.js";
+import { type CodexTurn, settleCodexModel } from "../../setup/codex-model.js";
 import { parseAppConfig, readConfigFile } from "../../setup/config.js";
 import { defaultAgentStatus, defaultCliCommand, doctor } from "../../setup/doctor.js";
 import {
@@ -71,6 +73,8 @@ export interface WizardDependencies {
   macSwitches?: MacSwitches;
   agentStatus?: AgentCheck;
   exec?: Exec;
+  /** Tries one short Codex turn and settles its model; by default, with the real Codex. */
+  settleCodex?: () => Promise<CodexTurn>;
   installers?: (config: unknown, paths: VarysPaths) => Promise<ModelInstaller[]>;
   /** Checks a service's key, e.g. OpenAI's, as soon as it is pasted. */
   checkKey?: (service: ProviderKey, key: string) => Promise<KeyCheck>;
@@ -147,13 +151,15 @@ async function freeName(folder: string, name: string): Promise<string> {
 /** What the agents step needs, from the wizard's own dependencies or their defaults. */
 function agentsDependencies(deps: WizardDependencies): AgentsStepDependencies {
   const { paths, env } = deps;
+  const userHome = deps.userHome ?? homedir();
   return {
     paths,
     env,
-    userHome: deps.userHome ?? homedir(),
+    userHome,
     cli: deps.cliCommand ?? defaultCliCommand(),
     status: deps.agentStatus ?? defaultAgentStatus(paths),
     exec: deps.exec ?? defaultExec,
+    settleCodex: deps.settleCodex ?? (() => settleCodexModel({ paths, env, userHome })),
     skillSource: deps.skillSource,
     packageRoot: deps.packageRoot,
     platform: deps.platform,
@@ -326,7 +332,7 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   p.done("Started downloading what hears and sees you, in the background");
 
   // 2. Which of the user's agents get Varys.
-  await agentsStep(p, agentsDependencies(deps), {
+  const codexTurn = await agentsStep(p, agentsDependencies(deps), {
     step: step("agents"),
     quick: pace !== "custom",
     found: agents,
@@ -389,7 +395,15 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   const problems = await (
     deps.verify ??
     ((output: Output) =>
-      doctor({ paths, output, env, userHome, cliCommand: cli, agentStatus: status }))
+      doctor({
+        paths,
+        output,
+        env,
+        userHome,
+        cliCommand: cli,
+        agentStatus: status,
+        ...defined({ codexTurn }),
+      }))
   )(check);
 
   const code = problems === 0 ? 0 : 1;

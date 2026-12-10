@@ -1,50 +1,128 @@
+import { readFile } from "node:fs/promises";
 import { z } from "zod";
+import type { AgentReply } from "../core/providers.js";
+import { createCodexAgent } from "./codex.js";
+import type { CodexOptions } from "./codex-args.js";
 
-// Whether Codex offers a model, from its own model catalog (`codex debug models`), which asks
-// the signed-in account and costs no tokens. Codex falls back to the catalog it ships with when
-// it can't reach the account (signed out, offline, another provider), and that list says
-// nothing about what the account may use.
+// Which models the signed-in account may use in Codex, from its own model catalog
+// (`codex debug models`), which asks the account and costs no tokens, and the copy of it Codex
+// keeps in models_cache.json. Codex falls back to the catalog it ships with when it can't reach
+// the account (signed out, offline, another provider), and that list says nothing about what the
+// account may use.
 
 /** Runs `codex` with the given arguments. */
 export type RunCodex = (args: string[]) => Promise<{ code: number | null; stdout: string }>;
 
 const catalogSchema = z.looseObject({
-  models: z.array(z.looseObject({ slug: z.string(), visibility: z.string().optional() })),
+  models: z.array(
+    z.looseObject({
+      slug: z.string(),
+      visibility: z.string().optional(),
+      /** Lower comes first: Codex's own order, whose first listed model is its default. */
+      priority: z.number().optional(),
+    }),
+  ),
 });
 
-type Catalog = z.infer<typeof catalogSchema>["models"];
+/** A model in Codex's catalog, as far as Varys reads it. */
+export type CodexModel = z.infer<typeof catalogSchema>["models"][number];
 
-function readCatalog(result: { code: number | null; stdout: string }): Catalog | undefined {
-  if (result.code !== 0) return undefined;
+function readCatalog(text: string): CodexModel[] | undefined {
   try {
-    const parsed = catalogSchema.safeParse(JSON.parse(result.stdout));
-    return parsed.success ? parsed.data.models : undefined;
+    const parsed = catalogSchema.safeParse(JSON.parse(text));
+    return parsed.success && parsed.data.models.length > 0 ? parsed.data.models : undefined;
   } catch {
     return undefined;
   }
+}
+
+const slugs = (catalog: readonly CodexModel[]) =>
+  [...new Set(catalog.map((entry) => entry.slug))].sort().join("\n");
+
+/**
+ * The models the signed-in account offers in Codex; undefined when Codex couldn't say, e.g. when
+ * its catalog is only the one it ships with. `cache` is Codex's models_cache.json, which Codex
+ * writes only from the account's own catalog: it tells when that catalog is the same as the one
+ * Codex ships with.
+ */
+export async function accountCodexModels(
+  run: RunCodex,
+  cache?: string,
+): Promise<CodexModel[] | undefined> {
+  // Also refreshes models_cache.json when it is out of date.
+  const listed = await run(["debug", "models"]);
+  const account = listed.code === 0 ? readCatalog(listed.stdout) : undefined;
+  if (account !== undefined) {
+    const bundled = await run(["debug", "models", "--bundled"]);
+    const shipped = bundled.code === 0 ? readCatalog(bundled.stdout) : undefined;
+    if (shipped !== undefined && slugs(shipped) !== slugs(account)) return account;
+  }
+  if (cache === undefined) return undefined;
+  return readCatalog(await readFile(cache, "utf8").catch(() => ""));
+}
+
+const order = (entry: CodexModel) => entry.priority ?? Number.MAX_SAFE_INTEGER;
+
+/** The models Codex lists for picking, in its own order: hidden ones are left out. */
+function listedInOrder(models: readonly CodexModel[]): CodexModel[] {
+  return models
+    .filter((entry) => entry.visibility === undefined || entry.visibility === "list")
+    .sort((a, b) => order(a) - order(b));
 }
 
 /** What Codex said of a model: offered, or not, with the models it lists instead. */
 export type CodexModelCheck = { offered: true } | { offered: false; instead: string[] };
 
 /**
- * Whether the signed-in account can use `model` in Codex; undefined when Codex couldn't say,
- * e.g. when its catalog is only the one it ships with.
+ * Whether the signed-in account can use `model` in Codex; undefined when Codex couldn't say.
+ * `cache` is Codex's models_cache.json.
  */
 export async function checkCodexModel(
   model: string,
   run: RunCodex,
+  cache?: string,
 ): Promise<CodexModelCheck | undefined> {
-  const account = readCatalog(await run(["debug", "models"]));
+  const account = await accountCodexModels(run, cache);
   if (account === undefined) return undefined;
   if (account.some((entry) => entry.slug === model)) return { offered: true };
-  const shipped = readCatalog(await run(["debug", "models", "--bundled"]));
-  const slugs = (catalog: Catalog) => [...new Set(catalog.map((entry) => entry.slug))].sort();
-  if (shipped === undefined || slugs(shipped).join("\n") === slugs(account).join("\n")) {
-    return undefined;
-  }
-  const instead = account
-    .filter((entry) => entry.visibility === undefined || entry.visibility === "list")
-    .map((entry) => entry.slug);
-  return { offered: false, instead };
+  return { offered: false, instead: listedInOrder(account).map((entry) => entry.slug) };
+}
+
+/**
+ * The model to run Codex on in place of one the account refused: the first Codex lists for the
+ * account, in its own order, other than the refused one. Undefined when it lists none.
+ */
+export function pickCodexModel(
+  models: readonly CodexModel[],
+  refused: string | undefined,
+): string | undefined {
+  return listedInOrder(models).find((entry) => entry.slug !== refused)?.slug;
+}
+
+// The service naming the model it turned down: "The model `x` does not exist or you do not have
+// access to it." and "The 'x' model is not supported when using Codex with a ChatGPT account."
+const namedModel = /\bmodel [`'"]([^`'"\s]+)[`'"]|[`'"]([^`'"\s]+)[`'"] model\b/i;
+
+/** The model a refusal names, if it names one. */
+export function refusedModelIn(text: string): string | undefined {
+  const match = namedModel.exec(text);
+  return match?.[1] ?? match?.[2];
+}
+
+/** How long a test turn may take before Varys stops waiting for it. */
+const testTurnMs = 60_000;
+
+/**
+ * One short Codex turn that changes nothing (read-only, no web, asking nothing, not kept), to
+ * learn whether Codex answers on `options.model`, or on its own pick when that is unset. The
+ * reply's error says why not: "model" when the account refused the model.
+ */
+export function tryCodexTurn(options: CodexOptions): Promise<AgentReply> {
+  return createCodexAgent(options).run({
+    runId: "varys-setup-check",
+    prompt: "Varys is checking that you answer. Reply with the single word ok.",
+    tools: [],
+    persist: false,
+    timeoutMs: testTurnMs,
+  });
 }

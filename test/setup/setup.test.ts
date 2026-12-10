@@ -229,6 +229,38 @@ describe("setup", () => {
     );
   });
 
+  it("tries one Codex turn, says what it changed and has the checks go by it", async () => {
+    const turns: string[] = [];
+    let told: unknown;
+    const turn = { kind: "switched", from: "gone", to: "offered" } as const;
+    const settleCodex = async () => {
+      turns.push("tried");
+      return turn;
+    };
+    await setup(
+      { ...options, installModels: false },
+      deps({
+        agentStatus: async () => ({ ok: true }),
+        exec: plugin(),
+        settleCodex,
+        verify: async (found) => {
+          told = found;
+          return 0;
+        },
+      }),
+    );
+    expect(turns).toEqual(["tried"]);
+    expect(lines).toContain(
+      "  Your Codex account refused the model gone, so Varys now runs Codex on offered, one it offers.",
+    );
+    expect(told).toEqual({ codexTurn: turn });
+
+    // Without Codex, no turn.
+    turns.length = 0;
+    await setup({ ...options, installModels: false }, deps({ exec: plugin(), settleCodex }));
+    expect(turns).toEqual([]);
+  });
+
   it("takes out what an earlier setup added to Claude Code piece by piece", async () => {
     const claude = join(root, "user", ".claude");
     const old = "/usr/bin/node /old/varys/dist/cli/main.js";

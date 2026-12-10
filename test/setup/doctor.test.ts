@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { varysPaths } from "../../src/core/paths.js";
+import type { CodexTurn } from "../../src/setup/codex-model.js";
 import { defaultConfig } from "../../src/setup/config.js";
 import { type DoctorDependencies, doctor, supportsAutoMode } from "../../src/setup/doctor.js";
 import { hookLocations, updateHooks } from "../../src/setup/hooks.js";
@@ -179,6 +180,38 @@ describe("doctor", () => {
     lines = [];
     expect(await doctor(withCatalog(catalog("a", "x-9")))).toBe(0);
     expect(lines).toContain("✓ Codex: signed in");
+  });
+
+  it("goes by the test turn setup tried in Codex", async () => {
+    await healthy();
+    const codex = (codexTurn: CodexTurn) =>
+      deps({
+        agentStatus: async () => ({ ok: true }),
+        codexTurn,
+        // Codex can't say which models the account offers.
+        run: async (command, args) =>
+          command === "codex" && args[0] === "debug"
+            ? { code: 1, stdout: "" }
+            : ((await deps().run?.(command, args)) ?? { code: 1, stdout: "" }),
+      });
+
+    expect(await doctor(codex({ kind: "refused" }))).toBe(1);
+    expect(errors).toEqual([
+      "! Codex is signed in, but your account refused Codex's default model, so Varys's Codex runs fail.",
+      `  Fix: in Codex, type /model to see the models your account offers, and set one as agent.codex.model in ${paths().config}.`,
+    ]);
+    expect(lines.some((line) => line.startsWith("✓ Codex: signed in"))).toBe(false);
+
+    lines = [];
+    expect(await doctor(codex({ kind: "switched", from: "a", to: "b" }))).toBe(0);
+    expect(lines).toContain("✓ Codex: signed in and answering");
+
+    lines = [];
+    expect(await doctor(codex({ kind: "untested", why: "no connection" }))).toBe(0);
+    expect(lines).toContain("✓ Codex: signed in");
+    expect(lines).toContain(
+      "- Codex didn't finish a test turn (no connection), so Varys couldn't check its model.",
+    );
   });
 
   it("passes a complete setup", async () => {

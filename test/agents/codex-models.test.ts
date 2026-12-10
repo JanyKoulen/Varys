@@ -1,5 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { checkCodexModel, type RunCodex } from "../../src/agents/codex-models.js";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  accountCodexModels,
+  checkCodexModel,
+  pickCodexModel,
+  type RunCodex,
+  refusedModelIn,
+  tryCodexTurn,
+} from "../../src/agents/codex-models.js";
+
+const fakeCodex = fileURLToPath(new URL("./fixtures/fake-codex.mjs", import.meta.url));
 
 const catalog = (...models: { slug: string; visibility?: string }[]) =>
   JSON.stringify({ models: models.map((model) => ({ ...model, description: "…" })) });
@@ -17,7 +30,8 @@ function codex(account: { code: number | null; stdout: string }): RunCodex & { c
 
 describe("checkCodexModel", () => {
   it("finds a model the account's catalog lists, hidden ones too", async () => {
-    const run = codex({ code: 0, stdout: shipped });
+    const account = catalog({ slug: "luna" }, { slug: "hidden", visibility: "hide" });
+    const run = codex({ code: 0, stdout: account });
     expect(await checkCodexModel("luna", run)).toEqual({ offered: true });
     expect(await checkCodexModel("hidden", run)).toEqual({ offered: true });
     expect(run.calls[0]).toEqual(["debug", "models"]);
@@ -45,5 +59,92 @@ describe("checkCodexModel", () => {
     ]) {
       expect(await checkCodexModel("luna", codex(answer))).toBeUndefined();
     }
+  });
+});
+
+describe("accountCodexModels", () => {
+  let root: string;
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "varys-codex-models-"));
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  it("reads Codex's cache of the account's catalog when it lists what Codex ships with", async () => {
+    // models_cache.json as Codex writes it: the account's catalog, with when and for whom.
+    const cache = join(root, "models_cache.json");
+    await writeFile(
+      cache,
+      JSON.stringify({
+        fetched_at: "2026-12-10T10:00:00Z",
+        etag: "W/1",
+        client_version: "0.175.0",
+        models: [{ slug: "sol", visibility: "list", priority: 1 }],
+      }),
+    );
+    const run = codex({ code: 0, stdout: shipped });
+    expect((await accountCodexModels(run, cache))?.map((model) => model.slug)).toEqual(["sol"]);
+    expect(await accountCodexModels(run, join(root, "missing.json"))).toBeUndefined();
+  });
+});
+
+describe("pickCodexModel", () => {
+  const models = [
+    { slug: "late", visibility: "list", priority: 9 },
+    { slug: "secret", visibility: "hide", priority: 0 },
+    { slug: "first", visibility: "list", priority: 1 },
+    { slug: "second", priority: 2 },
+  ];
+
+  it("takes the first model Codex lists, in its own order, but the refused one", () => {
+    expect(pickCodexModel(models, undefined)).toBe("first");
+    expect(pickCodexModel(models, "first")).toBe("second");
+    expect(pickCodexModel([{ slug: "secret", visibility: "hide" }], undefined)).toBeUndefined();
+  });
+});
+
+describe("refusedModelIn", () => {
+  it("reads the model out of the service's refusals", () => {
+    expect(
+      refusedModelIn("The model `gpt-6-luna` does not exist or you do not have access to it."),
+    ).toBe("gpt-6-luna");
+    expect(
+      refusedModelIn("The 'o9' model is not supported when using Codex with a ChatGPT account."),
+    ).toBe("o9");
+    expect(refusedModelIn("model_not_found")).toBeUndefined();
+  });
+});
+
+describe("tryCodexTurn", () => {
+  let root: string;
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), "varys-codex-turn-"));
+  });
+  afterEach(async () => {
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const turn = (mode: string, model?: string) =>
+    tryCodexTurn({
+      cwd: root,
+      command: process.execPath,
+      commandArgs: [fakeCodex],
+      env: { ...process.env, FAKE_MODE: mode, FAKE_RECORD: join(root, "call.json") },
+      ...(model === undefined ? {} : { model }),
+    });
+
+  it("runs one read-only turn that asks nothing and isn't kept, on the model given", async () => {
+    expect((await turn("reply", "sol")).error).toBeUndefined();
+    const { args } = JSON.parse(await readFile(join(root, "call.json"), "utf8"));
+    expect(args).toEqual(expect.arrayContaining(["--sandbox", "read-only", "--ephemeral"]));
+    expect(args).toContain('approval_policy="never"');
+    expect(args[args.indexOf("--model") + 1]).toBe("sol");
+  });
+
+  it("says when the account refuses the model", async () => {
+    const reply = await turn("unknown-model");
+    expect(reply.error).toBe("model");
+    expect(refusedModelIn(reply.detail ?? "")).toBe("gpt-6-luna");
   });
 });

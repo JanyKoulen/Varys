@@ -42,6 +42,7 @@ import { parseVoiceConfig, pickedKeys } from "../voice/config.js";
 import type { ProviderKey } from "../voice/provider.js";
 import { voiceFileName, voiceProgress } from "../voice/your-voice.js";
 import type { AgentCheck, ConnectableAgent } from "./agents.js";
+import { type CodexTurn, codexTurnProblem } from "./codex-model.js";
 import { parseAppConfig, readConfigFile } from "./config.js";
 import { hookLocations, hookStatus, varysEntryIn } from "./hooks.js";
 import { checkServiceKey, type KeyCheck } from "./key-check.js";
@@ -110,6 +111,8 @@ export interface DoctorDependencies {
   macSwitch?: (id: MacPermission["id"]) => Promise<boolean | undefined>;
   /** Whether the app Varys runs in may use the microphone; macOS's own answer by default. */
   macMicrophone?: () => Promise<MicrophoneAccess | undefined>;
+  /** What the test turn setup just tried in Codex said; doctor alone tries none. */
+  codexTurn?: CodexTurn;
 }
 
 /** The first Claude Code with cross-session messaging, which Varys delivers the user's words by. */
@@ -345,7 +348,7 @@ async function checkAgents(
     if (name === "claude-code") {
       await checkClaudeCodeVersion(run, report);
     } else {
-      await checkCodexSignIn(run, models.codex, paths.config, report);
+      await checkCodexSignIn(deps, models.codex, report);
     }
     if (leftOut.includes(name)) {
       note(leftOutWords(label));
@@ -378,19 +381,37 @@ async function checkAgents(
 
 /**
  * Codex is signed in, and offers the model config.json picks for it, if any: one it doesn't
- * fails every run. Said only when Codex's catalog for the account says so.
+ * fails every run. Said only when Codex's catalog for the account says so, or when the test turn
+ * setup tried was refused.
  */
 async function checkCodexSignIn(
-  run: NonNullable<DoctorDependencies["run"]>,
+  deps: DoctorDependencies,
   model: string | undefined,
-  config: string,
-  { pass, problem }: Report,
+  { pass, note, problem }: Report,
 ): Promise<void> {
   const label = agentLabel("codex");
+  const config = deps.paths.config;
+  const turn = deps.codexTurn;
+  const turned = turn === undefined ? undefined : codexTurnProblem(turn, config);
+  if (turned !== undefined) {
+    problem(turned.text, turned.fix);
+    return;
+  }
+  const run = deps.run ?? defaultRun;
+  const cache = join(
+    dirname(hookLocations(deps.env, deps.userHome ?? homedir()).codexConfig),
+    "models_cache.json",
+  );
   const check =
-    model === undefined ? undefined : await checkCodexModel(model, (args) => run("codex", args));
+    model === undefined
+      ? undefined
+      : await checkCodexModel(model, (args) => run("codex", args), cache);
   if (check === undefined || check.offered) {
-    pass(`${label}: signed in`);
+    const answered = turn?.kind === "answered" || turn?.kind === "switched";
+    pass(`${label}: signed in${answered ? " and answering" : ""}`);
+    if (turn?.kind === "untested") {
+      note(`Codex didn't finish a test turn (${turn.why}), so Varys couldn't check its model.`);
+    }
     return;
   }
   const others = check.instead.slice(0, 3);
