@@ -374,6 +374,51 @@ describe("createScreenControl", () => {
     expect(calls.some((call) => call[0] === "activate")).toBe(false);
   });
 
+  it("puts the user's app back in front when the one behind came forward anyway", async () => {
+    const { hands, calls } = fakeHands();
+    let inFront = "Editor";
+    hands.front = async () => ({ app: inFront });
+    hands.aim = async (app) => app;
+    hands.open = async () => {
+      // Some apps bring themselves forward when told to play something.
+      inFront = "Player";
+    };
+    hands.activate = async (app) => {
+      calls.push(["activate", app]);
+      inFront = app;
+      return app;
+    };
+    const said = await createScreenControl(hands).run([{ open: "player:track:1" }], "Player");
+    expect(calls).toEqual([["activate", "Editor"]]);
+    expect(said).toMatch(/Player came forward, so Editor is back in front\.\nNow: Editor\.$/);
+  });
+
+  it("leaves an app the user switched to meanwhile in front", async () => {
+    const { hands, calls } = fakeHands();
+    let inFront = "Editor";
+    hands.front = async () => ({ app: inFront });
+    hands.aim = async (app) => app;
+    hands.keys = async () => {
+      inFront = "Browser";
+    };
+    hands.activate = async (app) => {
+      calls.push(["activate", app]);
+      return app;
+    };
+    expect(await createScreenControl(hands).run([{ keys: "space" }], "Player")).toMatch(
+      /Now: Browser\.$/,
+    );
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves the window in front alone when nothing came forward, or when asked to bring one", async () => {
+    const { hands, calls } = fakeHands();
+    hands.aim = async (app) => app;
+    await createScreenControl(hands).run([{ keys: "space" }], "Player");
+    await createScreenControl(hands).run([{ app: "safari" }]);
+    expect(calls.filter((call) => call[0] === "activate")).toEqual([["activate", "safari"]]);
+  });
+
   it("says so when this computer can't work behind the user's window", async () => {
     const { hands, calls } = fakeHands();
     await expect(createScreenControl(hands).run([{ keys: "space" }], "Player")).rejects.toThrow(

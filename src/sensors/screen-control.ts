@@ -444,28 +444,65 @@ export function createScreenControl(
     throw new ScreenError("failed", `${app} didn't start; try again, or do it another way.`);
   };
 
-  const runSteps = async (steps: readonly ScreenStep[], behind?: string): Promise<string> => {
-    const done: string[] = [];
-    if (behind !== undefined) {
-      try {
-        done.push(`In ${await aimAt(behind)}, behind the user's window:`);
-      } catch (error) {
-        if (error instanceof ScreenError && error.code !== "failed") throw error;
-        return errorMessage(error);
-      }
-    }
+  /**
+   * Puts back the app the user was in when the one worked in came forward anyway, as an app
+   * opened behind their window may do: the last rung of Cua Driver's ladder, which restores the
+   * previous app. Any other app in front is one the user switched to meanwhile, and stays.
+   */
+  const keepInFront = async (
+    was: FrontWindow | undefined,
+    worked: string | undefined,
+  ): Promise<string | undefined> => {
+    if (was?.app === undefined || worked === undefined || was.app === worked) return undefined;
+    const now = await hands.front().catch(() => undefined);
+    if (now?.app !== worked) return undefined;
+    const back = await hands.activate(was.app).catch(() => undefined);
+    return back === undefined ? undefined : `${now.app} came forward, so ${back} is back in front.`;
+  };
+
+  /**
+   * Does the steps, adding what each did to `done`; resolves with why it stopped, if it did. The
+   * first that fails stops the rest.
+   */
+  const doSteps = async (
+    steps: readonly ScreenStep[],
+    behind: boolean,
+    done: string[],
+  ): Promise<string | undefined> => {
     for (const [number, each] of steps.entries()) {
       try {
-        done.push(await step(each, behind !== undefined));
+        done.push(await step(each, behind));
       } catch (error) {
         if (error instanceof ScreenError && error.code !== "failed") throw error;
         const stopped =
           steps.length > 1 ? ` Step ${number + 1} failed, so the rest weren't done.` : "";
-        return [...done, `${errorMessage(error)}${stopped}`].join("\n");
+        return `${errorMessage(error)}${stopped}`;
       }
     }
+    return undefined;
+  };
+
+  const runSteps = async (steps: readonly ScreenStep[], behind?: string): Promise<string> => {
+    const done: string[] = [];
+    let was: FrontWindow | undefined;
+    let worked: string | undefined;
+    if (behind !== undefined) {
+      was = await hands.front().catch(() => undefined);
+      try {
+        worked = await aimAt(behind);
+      } catch (error) {
+        if (error instanceof ScreenError && error.code !== "failed") throw error;
+        return errorMessage(error);
+      }
+      done.push(`In ${worked}, behind the user's window:`);
+    }
+    const stopped = await doSteps(steps, behind !== undefined, done);
+    if (stopped !== undefined) done.push(stopped);
+    const kept = await keepInFront(was, worked);
+    if (kept !== undefined) done.push(kept);
+    if (stopped !== undefined) return done.join("\n");
     // A list already says what is in front.
-    if (steps.at(-1)?.list === true) return done.join("\n");
+    if (steps.at(-1)?.list === true && kept === undefined) return done.join("\n");
     const front = await hands.front().catch(() => undefined);
     return [...done, ...(front === undefined ? [] : [`Now: ${frontLine(front)}.`])].join("\n");
   };
