@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { InboxResult } from "../agents/session-inbox.js";
 import type { AgentRegistry } from "../chats/agent-registry.js";
 import { askYesNo } from "../chats/approve.js";
+import { spokenRecipients } from "../chats/recipients.js";
 import { sendOkProblem, watchSchema } from "../control/control-protocol.js";
 import type { ControlHandlers } from "../control/control-server.js";
 import { defined } from "../core/defined.js";
@@ -24,6 +25,7 @@ import {
   watchMessage,
 } from "../senses/watches.js";
 import type { Places } from "../server/places.js";
+import type { OneSend } from "./approvals.js";
 
 // "Tell me when the doorbell rings": an agent or a script waits once for something Varys can
 // sense. Nothing runs and no tokens are used until it happens; then Varys says the line it was
@@ -54,9 +56,9 @@ export interface WaitsParts {
    * Runs a wait's action as a routine, once, for the event that fired it. Its greeting, the
    * wait's line, is said the moment it starts, and what it answers after, as a routine's is.
    * `about` names it in the recent events. With `sendOk`, the wait the user let send its one
-   * message unasked, e.g. "the wait for anna_arrived", the run may send once without asking.
+   * message unasked and to whom, the run may send once to them without asking.
    */
-  act: (routine: Routine, event: VarysEvent, about: string, sendOk?: string) => Promise<unknown>;
+  act: (routine: Routine, event: VarysEvent, about: string, sendOk?: OneSend) => Promise<unknown>;
   /**
    * Asks the user out loud, word for word, and resolves with their answer in their own voice, ""
    * for none. Unset, Varys can't ask, so no wait's message goes out unasked.
@@ -110,9 +112,10 @@ function happening(watch: Pick<Watch, "event" | "see">): string {
   return watch.see === undefined ? `${watch.event} happens` : `it sees ${watch.see}`;
 }
 
-/** What the run of a wait the user let send its message is told. */
-const sendOkNote =
-  "When this wait was set, the user said yes out loud to the one message these instructions describe going out then without asking them again, so send that message, once, without asking. Anything else that needs their yes, above all paying or ordering, and also deleting, pushing or a second message, still needs it out loud.";
+/** What the run of a wait the user let send its message to `to` is told. */
+function sendOkNote(to: readonly string[]): string {
+  return `When this wait was set, the user said yes out loud to the one message these instructions describe going out then without asking them again, to ${to.join(", ")} only. So send that message, once, without asking, as a new message addressed to exactly them by that address or number: a send to anyone else, or one into a thread or draft, is asked out loud. Anything else that needs their yes, above all paying or ordering, and also deleting, pushing or a second message, still needs it out loud.`;
+}
 
 /**
  * A wait's action as a routine: the default agent with the user's own tools, a camera frame from
@@ -124,7 +127,10 @@ function actionRoutine(watch: Watch & { action: string }): Routine {
   return {
     name: `when-${watch.event}-${watch.id}`,
     trigger: triggerFor(watch.event),
-    instructions: watch.sendOk === true ? `${asked}\n\n${sendOkNote}` : asked,
+    instructions:
+      watch.sendOk === true && watch.sendTo !== undefined
+        ? `${asked}\n\n${sendOkNote(watch.sendTo)}`
+        : asked,
     tools: [{ kind: "user" }],
     attachFrame: {},
     // The greeting is said the moment it starts, and the agent is told so.
@@ -299,6 +305,7 @@ export function createWaits(parts: WaitsParts): Waits {
   async function sendOkAsked(
     watch: Pick<Watch, "event" | "see">,
     action: string,
+    to: readonly string[],
     signal: AbortSignal | undefined,
   ): Promise<boolean> {
     const ask = parts.ask;
@@ -309,8 +316,8 @@ export function createWaits(parts: WaitsParts): Waits {
     const { decision } = await askYesNo(
       (question) => ask(question, signal),
       [
-        `${momentWords(watch, parts)}, I'll do this: ${sentence(action)} Should that message go out then without asking you again?`,
-        "Just to check: should that message go out then without asking you again? Yes or no?",
+        `${momentWords(watch, parts)}, I'll do this: ${sentence(action)} Should that message to ${spokenRecipients(to)} go out then without asking you again?`,
+        `Just to check: should that message to ${spokenRecipients(to)} go out then without asking you again? Yes or no?`,
       ],
       signal,
     );
@@ -367,7 +374,9 @@ export function createWaits(parts: WaitsParts): Waits {
             actionRoutine({ ...watch, action: watch.action }),
             event,
             `what ${watch.by} asked Varys to do when ${happening(watch)}`,
-            watch.sendOk === true ? `the wait for ${watch.event}` : undefined,
+            watch.sendOk === true && watch.sendTo !== undefined
+              ? { about: `the wait for ${watch.event}`, to: watch.sendTo }
+              : undefined,
           );
     // Said now and as asked: it is about this moment, whoever is in the room. A run says it
     // itself, as its greeting.
@@ -408,11 +417,12 @@ export function createWaits(parts: WaitsParts): Waits {
       const near = lookout === undefined ? namesNear(request.event) : [];
       // Only the user's own yes, said now, lets the message go out unasked then.
       let sendOk = false;
+      const sendTo = request.sendTo?.map((each) => each.trim());
       if (request.sendOk === true) {
-        const problem = sendOkProblem(request.action) ?? watchEventProblem(request.event);
+        const problem = sendOkProblem(request.action, sendTo) ?? watchEventProblem(request.event);
         if (problem !== undefined) throw new Error(problem);
         const action = request.action?.trim() ?? "";
-        sendOk = await sendOkAsked({ event: request.event, see }, action, signal);
+        sendOk = await sendOkAsked({ event: request.event, see }, action, sendTo ?? [], signal);
       }
       const watch = watches.add({
         event: request.event,
@@ -421,6 +431,7 @@ export function createWaits(parts: WaitsParts): Waits {
           near: near.length === 0 ? undefined : near,
           see,
           sendOk: sendOk ? (true as const) : undefined,
+          sendTo: sendOk ? sendTo : undefined,
         }),
         place,
         say: request.say,

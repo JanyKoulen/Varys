@@ -220,20 +220,30 @@ export const emitRequestSchema = z.object({
 export const maxActionLength = 1000;
 /** The longest action whose message may go out unasked: the user hears all of it first. */
 export const maxSendOkActionLength = 300;
+/** The most people a message that goes out unasked may go to, and the longest way to name one. */
+export const maxSendTo = 5;
+export const maxRecipientLength = 120;
 /**
  * Why a wait can't ask for its action's message to go out unasked (`sendOk`), or undefined when
- * it can: it needs an action, short enough to read out to the user. `names` are the options as
- * the caller knows them, e.g. `--send-ok` on the command line.
+ * it can: it needs an action, short enough to read out to the user, and who the message goes to.
+ * `names` are the options as the caller knows them, e.g. `--send-ok` on the command line.
  */
 export function sendOkProblem(
   action: string | undefined,
-  names = { sendOk: "send_ok", action: "action" },
+  sendTo: readonly string[] | undefined,
+  names = { sendOk: "send_ok", action: "action", sendTo: "send_to" },
 ): string | undefined {
   const length = action?.trim().length ?? 0;
   if (length === 0)
     return `${names.sendOk} goes with an ${names.action}: the one that sends the message.`;
-  if (length <= maxSendOkActionLength) return undefined;
-  return `With ${names.sendOk}, keep the ${names.action} to a sentence or two (at most ${maxSendOkActionLength} characters): Varys reads it out to the user.`;
+  if (length > maxSendOkActionLength)
+    return `With ${names.sendOk}, keep the ${names.action} to a sentence or two (at most ${maxSendOkActionLength} characters): Varys reads it out to the user.`;
+  const people = (sendTo ?? []).map((each) => each.trim());
+  if (people.length === 0 || people.includes(""))
+    return `With ${names.sendOk}, give ${names.sendTo}: who the message goes to, as the send will name them, e.g. "Anna Example <anna@example.com>" or a phone number. A send to anyone else is asked out loud.`;
+  if (people.length > maxSendTo || people.some((each) => each.length > maxRecipientLength))
+    return `With ${names.sendOk}, ${names.sendTo} takes at most ${maxSendTo} people, each in at most ${maxRecipientLength} characters.`;
+  return undefined;
 }
 /**
  * Wait once for an event, then say a line, tell the session that asked and run what it was asked
@@ -251,6 +261,12 @@ export const whenRequestSchema = z.object({
    * without asking again. Only their clear yes marks the wait `sendOk`.
    */
   sendOk: z.boolean().optional(),
+  /** With `sendOk`: who the message goes to, e.g. "Anna Example <anna@example.com>". */
+  sendTo: z
+    .array(z.string().trim().min(1).max(maxRecipientLength))
+    .min(1)
+    .max(maxSendTo)
+    .optional(),
   withinMs: z
     .number()
     .int()
@@ -272,6 +288,8 @@ export const watchSchema = z.object({
   action: z.string().optional(),
   /** The user said yes out loud to the action's one message going out without asking again. */
   sendOk: z.literal(true).optional(),
+  /** Who that message may go to: a send to anyone else is asked. */
+  sendTo: z.array(z.string()).optional(),
   agent: agentInfoSchema.optional(),
   by: z.string(),
   until: z.number(),

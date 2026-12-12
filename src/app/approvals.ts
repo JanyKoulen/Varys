@@ -2,6 +2,7 @@ import { rm, writeFile } from "node:fs/promises";
 import { agentShortLabel } from "../agents/kinds.js";
 import { type AgentRegistry, agentName } from "../chats/agent-registry.js";
 import { approveAnswerMs, askApproval, describeToolUse } from "../chats/approve.js";
+import { sendsOnlyTo } from "../chats/recipients.js";
 import { isPlainSend } from "../chats/sending.js";
 import { createStoppedSteps, retryWindowMs } from "../chats/stopped-steps.js";
 import type { ControlHandlers } from "../control/control-server.js";
@@ -11,13 +12,21 @@ import type { Shelf, TaskSession } from "../memory/shelf.js";
 // Permission questions asked out loud: a session's "Allow?" (Claude Code's PermissionRequest
 // hook runs `varys approve`), and a step auto mode stopped, whose yes waits for Claude's retry.
 // A run the user already let send one message, when they set the wait it does, sends that one
-// without being asked again.
+// without being asked again: to the people they said yes to, and nobody else.
 
 /** A task Varys started that is still running, so a permission it asks for marks it. */
 export interface RunningTask {
   title: string;
   folder: string | undefined;
   session: () => TaskSession;
+}
+
+/** A run's one message the user said yes to: which wait it is for, and who it goes to. */
+export interface OneSend {
+  /** E.g. "the wait for anna_arrived". */
+  about: string;
+  /** Who the user said yes to, e.g. "Anna Example <anna@example.com>". */
+  to: readonly string[];
 }
 
 export interface ApprovalsParts {
@@ -49,11 +58,11 @@ export interface Approvals {
   /** The user spoke to the session: a step it is stopped on next is asked about again. */
   heardFrom(sessionId: string): void;
   /**
-   * Lets the run with this id (its VARYS_RUN) send one message without asking, as the user said
-   * when they set the wait it does, e.g. `about` "the wait for anna_arrived". The returned
-   * function takes the allowance back, used or not: call it when the run ends.
+   * Lets the run with this id (its VARYS_RUN) send one message to the people the user named
+   * without asking, as they said when they set the wait it does. A send to anyone else is asked.
+   * The returned function takes the allowance back, used or not: call it when the run ends.
    */
-  allowOneSend(runId: string, about: string): () => void;
+  allowOneSend(runId: string, send: OneSend): () => void;
   /** Removes the retry file once nothing writes it any more: a yes dies with Varys. */
   close(): Promise<void>;
 }
@@ -66,7 +75,7 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
   /** Permission questions still being asked, by session id, until that session moves on. */
   const asked = new Map<string, Set<AbortController>>();
   /** Runs that may still send one message without asking, by run id: what each one is. */
-  const oneSend = new Map<string, string>();
+  const oneSend = new Map<string, OneSend>();
   /** Writes and removes the file that wakes the PreToolUse hook, one change at a time. */
   let retryFile: Promise<void> = Promise.resolve();
   /** Steps auto mode stopped: a yes said to one waits here for Claude's retry. */
@@ -100,20 +109,25 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
         (run !== undefined || folder === undefined ? label : agentName(label, folder));
       const action = describeToolUse(toolName, toolInput, programs);
       // The user said yes to this one message when they set the wait, so it isn't asked again.
-      // Only once, and only a plain send: paying, ordering, deleting or pushing is still asked.
+      // Only once, only a plain send and only to whom they said yes to: paying, ordering,
+      // deleting, pushing or a message to anyone else is still asked.
       const allowance = run === undefined ? undefined : oneSend.get(run);
-      if (
-        run !== undefined &&
-        allowance !== undefined &&
-        isPlainSend({ toolName, toolInput, stopped, programs })
-      ) {
+      const plainSend =
+        allowance !== undefined && isPlainSend({ toolName, toolInput, stopped, programs });
+      const toThem = plainSend && sendsOnlyTo({ toolName, toolInput }, allowance.to);
+      if (plainSend && !toThem) {
+        log(
+          `${who} may be sending to someone the user didn't say yes to, so it is asked: ${action}`,
+        );
+      }
+      if (run !== undefined && allowance !== undefined && toThem) {
         oneSend.delete(run);
         if (stopped !== undefined && sessionId !== undefined) {
           stoppedSteps.allow({ sessionId, toolName, toolInput });
           const expiry = setTimeout(() => stoppedSteps.waiting(), retryWindowMs + 1000);
           expiry.unref?.();
         }
-        const line = `sent without asking again, as the user said when setting ${allowance}: ${action}`;
+        const line = `sent without asking again, as the user said when setting ${allowance.about}: ${action}`;
         log(`${who} ${line}`);
         parts.note?.(`${who} ${line}`);
         return { decision: "allow", answer: "" };
@@ -229,10 +243,10 @@ export function createApprovals(parts: ApprovalsParts): Approvals {
       stoppedSteps.unhush(sessionId);
     },
 
-    allowOneSend(runId, about) {
-      oneSend.set(runId, about);
+    allowOneSend(runId, send) {
+      oneSend.set(runId, send);
       return () => {
-        if (oneSend.get(runId) === about) oneSend.delete(runId);
+        if (oneSend.get(runId) === send) oneSend.delete(runId);
       };
     },
 
