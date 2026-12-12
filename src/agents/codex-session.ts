@@ -10,6 +10,7 @@ import {
   type CodexOptions,
   codexApproval,
   codexInstructions,
+  codexModel,
   codexPolicy,
   codexRunHooks,
   registeredCodexServers,
@@ -177,7 +178,7 @@ export function openCodexSession(
   let lines = "";
   let threadId: string | undefined;
   /** The model the thread runs, as Codex says once it starts it. */
-  let model: string | undefined = session.model ?? options.model;
+  let model: string | undefined = codexModel(session.model, options.model);
   /** The thread's token totals as of the last update, to count each turn's share. */
   let totals: Json | undefined;
   /** Totals when the current turn began. */
@@ -286,7 +287,7 @@ export function openCodexSession(
         trust !== undefined,
       ),
       sandbox: policy.sandbox,
-      model: session.model ?? options.model,
+      model: codexModel(session.model, options.model),
     };
     const resume = session.resumeSessionId;
     let started =

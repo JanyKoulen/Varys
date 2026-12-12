@@ -8,6 +8,7 @@ import { createCodexAgent } from "../../src/agents/codex.js";
 import {
   codexArgs,
   codexAskYourselfNote,
+  codexModel,
   codexPrompt,
   codexRunHooks,
   codexServersIn,
@@ -189,6 +190,14 @@ describe("codexArgs", () => {
   it("prefers the routine model over the configured one", () => {
     const built = codexArgs(request({ model: "gpt-5.4-mini" }), { cwd, model: "gpt-5.4" }, files);
     expect(built.ok && valueAfter(built.args, "--model")).toBe("gpt-5.4-mini");
+  });
+
+  it("passes over a model only Claude Code knows, as in the starter routines", () => {
+    const configured = codexArgs(request({ model: "haiku" }), { cwd, model: "gpt-5.4" }, files);
+    expect(configured.ok && valueAfter(configured.args, "--model")).toBe("gpt-5.4");
+    const unset = codexArgs(request({ model: "claude-sonnet-4-5" }), { cwd }, files);
+    expect(unset.ok && unset.args).not.toContain("--model");
+    expect(codexModel("Opus", undefined)).toBeUndefined();
   });
 
   it("ignores reasoning and names the first real tool", () => {

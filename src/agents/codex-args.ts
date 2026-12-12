@@ -219,6 +219,21 @@ export function codexPolicy(
   return { ok: true, policy };
 }
 
+/** Claude Code's names for its models, such as the starter routines' `model: haiku`. */
+const claudeModel = /^(claude-|haiku|sonnet|opus)/i;
+
+/**
+ * The model a Codex run asks for: the routine's, else the one in config.json. A name only Claude
+ * Code knows is passed over, so a routine written for Claude Code runs on Codex's own default
+ * instead of failing.
+ */
+export function codexModel(
+  wanted: string | undefined,
+  configured: string | undefined,
+): string | undefined {
+  return [wanted, configured].find((model) => model !== undefined && !claudeModel.test(model));
+}
+
 /**
  * Builds the `codex exec` arguments, from the grants as `codexPolicy` reads them. `hooks` are
  * config entries for the run's own hooks and their trust.
@@ -266,7 +281,7 @@ export function codexArgs(
   if (!request.persist) {
     shared.push("--ephemeral");
   }
-  const model = request.model ?? options.model;
+  const model = codexModel(request.model, options.model);
   if (model !== undefined) {
     shared.push("--model", model);
   }
