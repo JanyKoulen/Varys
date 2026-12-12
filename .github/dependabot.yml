@@ -10,6 +10,11 @@ updates:
       npm:
         patterns: ["*"]
         update-types: [minor, patch]
+    ignore:
+      # 2.x dropped espeak-ng from Kokoro: any word missing from its lexicon (names such as
+      # "Varys") is skipped silently, so the local voice leaves words out.
+      - dependency-name: sherpa-onnx-node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
