@@ -56,6 +56,34 @@ describe("screen focus", () => {
     expect(clipboardHidden(["org.nspasteboard.ConcealedType"])).toBe(true);
   });
 
+  it("hides keys and passwords in what was selected or copied, and in titles", () => {
+    // Put together, so the repository's secret scan doesn't take these for real ones.
+    const key = ["gh", "p_", "A1b2C3d4E5".repeat(4)].join("");
+    const selection = `Use ${key} here.`;
+    const focus = parseFocus(
+      printed({
+        app: "Terminal",
+        window: `curl -u user:${"s3cret"}Pass example.com`,
+        document: `https://example.com/cb?access_token=${"abc123"}def456`,
+        selection,
+        selectionLength: selection.length,
+        clipboard: "Tr0ub4dor&3",
+        clipboardTypes: ["public.utf8-plain-text"],
+      }),
+    );
+    expect(focus).toMatchObject({
+      window: "curl -u user:[secret hidden] example.com",
+      document: "https://example.com/cb?access_token=[secret hidden]",
+      selection: "Use [secret hidden] here.",
+      selectionLength: "Use [secret hidden] here.".length,
+      clipboard: "[secret hidden]",
+      clipboardLength: "[secret hidden]".length,
+    });
+    const linux = linuxFocus({ primary: selection, clipboard: "DB_PASSWORD=hunter22" });
+    expect(linux.selection).toBe("Use [secret hidden] here.");
+    expect(linux.clipboard).toBe("DB_PASSWORD=[secret hidden]");
+  });
+
   it("cuts long text and keeps its full length", () => {
     const long = "a".repeat(maxText + 500);
     const focus = parseFocus(printed({ selection: long, selectionLength: maxText + 500 }));

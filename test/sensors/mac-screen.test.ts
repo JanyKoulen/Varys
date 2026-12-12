@@ -61,6 +61,13 @@ describe("parseElements", () => {
     ]);
     expect(parseElements(undefined)).toEqual([]);
   });
+
+  it("hides a key or password a field shows", () => {
+    // Put together, so the repository's secret scan doesn't take it for a real one.
+    expect(
+      parseElements([{ role: "AXTextField", name: "Token", value: `token=${"abc123"}def456` }]),
+    ).toEqual([{ role: "AXTextField", name: "Token", value: "token=[secret hidden]" }]);
+  });
 });
 
 describe("createMacHands", () => {

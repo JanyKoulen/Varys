@@ -56,6 +56,8 @@ When you talk, your agent decides where your words go: it answers, passes them t
 | **Your agent's provider** | What your agent works on, including pictures it looks at, on your own Claude or ChatGPT plan or API key |
 | **Nowhere else** | Varys has no server and collects nothing |
 
+When you talk to Varys, it shares your screen and recently copied text with your agent: the app in front, the text you selected and what you copied lately, so "summarize this" just works. Passwords, keys and tokens are left out. [SECURITY.md](SECURITY.md#what-leaves-your-computer) has the details.
+
 ## Install
 
 ```sh

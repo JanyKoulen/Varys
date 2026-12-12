@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { hideCopiedSecrets, hideSecrets } from "../core/secrets.js";
 import { clipboardHidden as x11ClipboardHidden } from "./x11.js";
 
 // What the user has in front of them on this computer's screen, read the moment it is asked
@@ -20,7 +21,10 @@ export interface ScreenFocus {
   selection?: string;
   /** How long the selection is in full. */
   selectionLength?: number;
-  /** Text on the clipboard, cut at `maxText` characters; never a password manager's. */
+  /**
+   * Text on the clipboard, cut at `maxText` characters; never a password manager's, and with
+   * keys and passwords in it hidden, as in the selection.
+   */
   clipboard?: string;
   /** How long the clipboard text is in full. */
   clipboardLength?: number;
@@ -147,6 +151,26 @@ const oneLine = (words: string | undefined, max: number): string | undefined => 
 const someText = (words: string | undefined): string | undefined =>
   words === undefined || words.trim() === "" ? undefined : words.slice(0, maxText);
 
+/**
+ * Selected or copied text with its passwords and keys hidden, and its full length less what
+ * hiding took out, so a cut is still told right.
+ */
+function shownText(
+  words: string | undefined,
+  length: number | undefined,
+): { text?: string; length?: number } {
+  const read = someText(words);
+  if (read === undefined) return {};
+  const text = hideCopiedSecrets(read);
+  return { text, length: Math.max(length ?? 0, read.length) - read.length + text.length };
+}
+
+/** A title or address with any key or password in it hidden. */
+const shownLine = (words: string | undefined, max: number): string | undefined => {
+  const line = oneLine(words, max);
+  return line === undefined ? undefined : hideSecrets(line);
+};
+
 /** What the script printed, checked; undefined when it isn't what the script prints. */
 export function parseFocus(printed: string): ScreenFocus | undefined {
   let json: unknown;
@@ -160,18 +184,16 @@ export function parseFocus(printed: string): ScreenFocus | undefined {
   const out = parsed.data;
   // Checked here too, so a password never passes even if the script read it.
   const hidden = clipboardHidden(out.clipboardTypes ?? []);
-  const clipboard = hidden ? undefined : someText(out.clipboard);
-  const selection = someText(out.selection);
+  const clipboard = hidden ? {} : shownText(out.clipboard, out.clipboardLength);
+  const selection = shownText(out.selection, out.selectionLength);
   return {
     app: oneLine(out.app, 120),
-    window: oneLine(out.window, 300),
-    document: oneLine(out.document, 600),
-    selection,
-    selectionLength:
-      selection === undefined ? undefined : Math.max(out.selectionLength ?? 0, selection.length),
-    clipboard,
-    clipboardLength:
-      clipboard === undefined ? undefined : Math.max(out.clipboardLength ?? 0, clipboard.length),
+    window: shownLine(out.window, 300),
+    document: shownLine(out.document, 600),
+    selection: selection.text,
+    selectionLength: selection.length,
+    clipboard: clipboard.text,
+    clipboardLength: clipboard.length,
     clipboardChanges: out.clipboardChanges,
     refused: out.refused,
   };
@@ -205,16 +227,18 @@ export interface LinuxReadings {
  * selection, so any app's selection can be read without asking the app.
  */
 export function linuxFocus(readings: LinuxReadings): ScreenFocus {
-  const selection = someText(readings.primary);
+  const selection = shownText(readings.primary, readings.primary?.length);
   // Checked here too, so a password never passes even if it was read.
-  const clipboard = x11ClipboardHidden(readings.targets) ? undefined : someText(readings.clipboard);
+  const clipboard = x11ClipboardHidden(readings.targets)
+    ? {}
+    : shownText(readings.clipboard, readings.clipboard?.length);
   return {
     app: oneLine(readings.app, 120),
-    window: oneLine(readings.window, 300),
-    selection,
-    selectionLength: selection === undefined ? undefined : readings.primary?.length,
-    clipboard,
-    clipboardLength: clipboard === undefined ? undefined : readings.clipboard?.length,
+    window: shownLine(readings.window, 300),
+    selection: selection.text,
+    selectionLength: selection.length,
+    clipboard: clipboard.text,
+    clipboardLength: clipboard.length,
     clipboardChanges: textMark(`${readings.targets ?? ""}\n${readings.clipboard ?? ""}`),
   };
 }

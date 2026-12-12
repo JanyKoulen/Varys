@@ -7,6 +7,7 @@ import type { ScreenFocus } from "./screen-focus.js";
 // listening, so the turn has it at once, the way voice agents take the latest camera frame as
 // the user's turn ends, and kept in memory only, replaced by the next read. Nothing is read
 // in the background between conversations, and Varys's trace file leaves the quoted text out.
+// Passwords and keys are hidden as the screen is read (screen-focus.ts).
 
 export interface ScreenContextParts {
   /** Reads the screen now; undefined when Varys can't tell, as on a system it can't ask. */

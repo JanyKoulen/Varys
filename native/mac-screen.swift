@@ -246,7 +246,8 @@ func elements(max: Int) -> [String: Any] {
         "h": Int(box.height),
       ]
       if let name = name { item["name"] = String(name.prefix(100)) }
-      if let value = read["AXValue"] {
+      // A password field's value is never read, even as the dots it shows.
+      if subrole != "AXSecureTextField", let value = read["AXValue"] {
         if let string = text(value) {
           item["value"] = String(string.prefix(80))
         } else if let number = value as? NSNumber, kind != "AXRow", kind != "AXCell" {

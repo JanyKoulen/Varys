@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { defined } from "../core/defined.js";
 import { runProgram } from "../core/run.js";
+import { hideSecrets } from "../core/secrets.js";
 import { isRecord } from "../core/unknown.js";
 import { copyToClipboard } from "./clipboard.js";
 import { eachLine, stopProcess } from "./helper-process.js";
@@ -70,12 +71,14 @@ const requestMs = 8000;
 type Answer = Record<string, unknown>;
 
 const text = (value: unknown) => (typeof value === "string" ? value : undefined);
+/** Text the screen shows, with any key or password in it hidden before an agent reads it. */
+const shown = (value: unknown) => (typeof value === "string" ? hideSecrets(value) : undefined);
 
 function front(answer: Answer): FrontWindow {
   return defined({
     app: text(answer.app),
-    window: text(answer.window),
-    focused: text(answer.focused),
+    window: shown(answer.window),
+    focused: shown(answer.focused),
   });
 }
 
@@ -88,8 +91,8 @@ export function parseElements(value: unknown): ScreenElement[] {
       {
         role: item.role,
         ...defined({
-          name: text(item.name),
-          value: text(item.value),
+          name: shown(item.name),
+          value: shown(item.value),
           focused: item.focused === true ? true : undefined,
           disabled: item.disabled === true ? true : undefined,
         }),
