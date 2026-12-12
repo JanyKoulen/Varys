@@ -130,15 +130,16 @@ describe("Codex session", () => {
     expect(Object.keys(config).some((key) => key.includes("unknown"))).toBe(false);
   });
 
-  it("lets Codex's reviewer judge leaving the sandbox only in runs with the user's tools", async () => {
+  it("runs a session with the user's tools outside the sandbox, as Claude Code runs", async () => {
     const own = open(undefined, [{ kind: "user" }]);
     expect(await own.send({ prompt: "hi", timeoutMs: 5000 })).toMatchObject({ ok: true });
     const start = (await recorded()).requests.find((each) => each.method === "thread/start");
     expect(start?.params).toMatchObject({
       approvalPolicy: "on-request",
       approvalsReviewer: "auto_review",
+      sandbox: "danger-full-access",
     });
-    expect(String(start?.params.developerInstructions)).toMatch(/asking to leave the sandbox/);
+    expect(String(start?.params.developerInstructions)).not.toMatch(/sandbox/);
   });
 
   it("asks out loud before ask-first steps with the user's tools, trusted as Codex says", async () => {

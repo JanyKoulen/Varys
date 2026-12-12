@@ -68,7 +68,7 @@ export type CodexArgs = { ok: true; args: string[] } | { ok: false; reason: stri
 /** What a run's grants come to in Codex's terms. */
 export interface CodexPolicy {
   /** Unset leaves the sandbox to the user's own Codex config. */
-  sandbox?: "read-only" | "workspace-write";
+  sandbox?: "read-only" | "workspace-write" | "danger-full-access";
   /** Unset leaves web search to the user's own Codex config. */
   webSearch?: "live" | "disabled";
   /**
@@ -91,15 +91,17 @@ export function codexApproval(approval: CodexPolicy["approval"]): {
 }
 
 /**
- * For runs with the user's tools, said with the prompt. Codex's sandbox keeps commands from
- * reaching other apps, and its errors read as if the app weren't there.
+ * For runs with commands to run, said with the prompt: they may leave the sandbox. Codex's
+ * sandbox may keep commands from the network, and keeps them from other apps, and its errors
+ * read as if the site were down or the app weren't there.
  */
 export const codexSandboxNote = [
-  "Your commands run in a sandbox. A command that controls another app, such as AppleScript or",
-  '`open`, fails in it with errors like "Can\'t get application" even when the app is installed:',
-  "run it again asking to leave the sandbox. If that is refused, tell the user the sandbox",
-  "blocked it, never that the app is missing. The clipboard can't be reached from the sandbox",
-  "either: put text on it with a copy step of the varys screen tool.",
+  "Your commands run in a sandbox. A command that needs the network, such as an API call, may",
+  "fail in it as if it couldn't connect, and one that controls another app, such as AppleScript",
+  'or `open`, with errors like "Can\'t get application" even when the app is installed: run it',
+  "again asking to leave the sandbox. If that is refused, tell the user the sandbox blocked it,",
+  "never that the site is down or the app is missing. The clipboard can't be reached from the",
+  "sandbox either: put text on it with a copy step of the varys screen tool.",
 ].join(" ");
 
 // A server's table header in Codex's config.toml, `[mcp_servers.name]` or a table under it,
@@ -130,9 +132,10 @@ export function registeredCodexServers(env: NodeJS.ProcessEnv): Set<string> {
 /**
  * Turns grants into Codex settings. Codex has no per-tool allowlist: its sandbox is the
  * boundary. Every run may read files and run read-only commands; an edit grant switches the
- * whole working folder to writable. A user grant leaves the sandbox and web search to the
- * user's own Codex config. Grants it can't express (shell prefixes, the browser) are refused
- * rather than widened. `registered` names the MCP servers the user's Codex config has.
+ * whole working folder to writable. A user grant runs outside the sandbox, as a Claude Code run
+ * with the user's tools does, and leaves web search to the user's own Codex config. Grants it
+ * can't express (the browser) are refused rather than widened. `registered` names the MCP
+ * servers the user's Codex config has.
  */
 export function codexPolicy(
   tools: AgentRequest["tools"],
@@ -210,12 +213,13 @@ export function codexPolicy(
     config["mcp_servers.varys.default_tools_approval_mode"] = "approve";
   }
 
-  // A run with the user's tools, or with commands to run, may step outside the sandbox when
-  // Codex's reviewer agrees, as a Claude Code run does in auto mode; any other run keeps to its
-  // grants.
+  // A run with the user's tools acts as a Claude Code run in auto mode does: outside the
+  // sandbox, where a command can reach the network, the clipboard and other apps, with the
+  // ask-first hook (`codexRunHooks`) asking the user out loud before sends, deletes, pushes and
+  // purchases. A run with commands to run may step outside the sandbox when Codex's reviewer
+  // agrees; any other run keeps to its grants.
   const policy: CodexPolicy = { approval: user || commands ? "auto-review" : "never", config };
-  const mode = sandbox ?? (user ? undefined : "read-only");
-  if (mode !== undefined) policy.sandbox = mode;
+  policy.sandbox = user ? "danger-full-access" : (sandbox ?? "read-only");
   if (web || !user) policy.webSearch = web ? "live" : "disabled";
   return { ok: true, policy };
 }
@@ -323,9 +327,9 @@ export function codexInstructions(
   if (!user) {
     return commands.length === 0
       ? replyInstructionsIn(language)
-      : `${replyInstructionsIn(language)}\n\n${commandsNote(commands)}`;
+      : [replyInstructionsIn(language), commandsNote(commands), codexSandboxNote].join("\n\n");
   }
-  const notes = [replyInstructionsIn(language), codexSandboxNote];
+  const notes = [replyInstructionsIn(language)];
   if (!askAloud) notes.push(codexAskYourselfNote);
   return notes.join("\n\n");
 }

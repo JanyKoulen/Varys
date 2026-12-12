@@ -94,7 +94,8 @@ just never fires; `varys check` lists the custom events your routines wait for.
 A `user` routine may send, delete, buy or push when its instructions ask for it ("email me the
 summary"): the permission check of Claude Code or Codex asks the user out loud first, and their
 answer decides. Anything else hard to undo it confirms with `mcp: varys/ask`, or leaves undone
-without it. With Codex, `user` keeps the sandbox and web search from your Codex config.
+without it. With Codex, `user` runs outside Codex's sandbox, as Claude Code does, and keeps web
+search from your Codex config.
 
 Codex can't limit runs to individual shell commands, so on Codex a `shell` grant guides the
 run: Codex starts with those commands, and its own reviewer decides when it needs more. Codex

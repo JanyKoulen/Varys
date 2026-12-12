@@ -11,6 +11,7 @@ import {
   codexModel,
   codexPrompt,
   codexRunHooks,
+  codexSandboxNote,
   codexServersIn,
   registeredCodexServers,
 } from "../../src/agents/codex-args.js";
@@ -76,16 +77,15 @@ describe("codexArgs", () => {
     );
   });
 
-  it("leaves the sandbox and web search to the user's config for a user grant", () => {
+  it("runs a user grant outside the sandbox, as Claude Code runs, with web search as configured", () => {
     const args = argsFor([{ kind: "user" }]);
-    expect(args).not.toContain("--sandbox");
-    // Stepping outside the sandbox is up to Codex's own reviewer, as Claude Code's auto mode.
+    expect(valueAfter(args, "--sandbox")).toBe("danger-full-access");
     expect(configValues(args)).toEqual([
       'approval_policy="on-request"',
       'approvals_reviewer="auto_review"',
     ]);
     const writable = argsFor([{ kind: "user" }, { kind: "edit", paths: ["memory/**"] }]);
-    expect(valueAfter(writable, "--sandbox")).toBe("workspace-write");
+    expect(valueAfter(writable, "--sandbox")).toBe("danger-full-access");
   });
 
   it("enables web search and limits MCP tools", () => {
@@ -123,10 +123,11 @@ describe("codexArgs", () => {
     expect(configValues(argsFor(tools.slice(0, 1))).join(" ")).not.toContain("calendar");
   });
 
-  it("tells only runs with the user's tools that an app the sandbox hides is still there", () => {
-    const own = codexPrompt(request({ tools: [{ kind: "user" }] }));
-    expect(own).toMatch(/fails in it with errors like "Can't get application"/);
-    expect(own).toMatch(/never that the app is missing/);
+  it("tells only runs with commands that the sandbox hides the network and apps", () => {
+    const commands = codexPrompt(request({ tools: [{ kind: "shell", prefix: ["gh"] }] }));
+    expect(commands).toMatch(/with errors like "Can't get application"/);
+    expect(commands).toMatch(/never that the site is down or the app is missing/);
+    expect(codexPrompt(request({ tools: [{ kind: "user" }] }))).not.toMatch(/sandbox/);
     expect(codexPrompt(request({ tools: [{ kind: "read" }] }))).not.toMatch(/sandbox/);
   });
 
@@ -176,9 +177,11 @@ describe("codexArgs", () => {
       'approval_policy="on-request"',
       'approvals_reviewer="auto_review"',
     ]);
-    expect(codexPrompt(request({ tools }))).toContain(
-      "meant to do its work with these commands: `gh pr list`",
-    );
+    const prompt = codexPrompt(request({ tools }));
+    expect(prompt).toContain("meant to do its work with these commands: `gh pr list`");
+    // The sandbox has no network, so a command that needs it is run again outside, if allowed.
+    expect(prompt).toContain(codexSandboxNote);
+    expect(codexSandboxNote).toMatch(/needs the network.*asking to leave the sandbox/s);
   });
 
   it("attaches images before the other options", () => {
