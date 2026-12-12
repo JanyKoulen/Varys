@@ -41,8 +41,8 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/build-pages.mjs && node scripts/stamp-build.mjs",
-    "prepare": "npm run build",
+    "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/build-pages.mjs && node scripts/stamp-build.mjs && node -e \"fs.chmodSync('dist/cli/main.js', 0o755)\"",
+    "prepare": "node scripts/is-built.mjs || npm run build",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pages.json && tsc -p adapters/tsconfig.json",
     "lint": "biome check .",
     "format": "biome check --write .",
