@@ -2,13 +2,14 @@ import { appendFileSync, mkdirSync, statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { removeFilesBefore } from "./files.js";
+import { hideSecrets } from "./secrets.js";
 import { errorCode, errorMessage } from "./unknown.js";
 import { wordCount } from "./words.js";
 
 /**
  * A day's trace: everything `varys start` printed, plus what it leaves out of the terminal
  * without --verbose, such as what was heard, what the agent was asked, every tool it used and
- * its full answer. Kept on this computer only, for a week.
+ * its full answer, with passwords and keys hidden. Kept on this computer only, for a week.
  */
 export interface TraceFile {
   write(text: string): void;
@@ -91,7 +92,8 @@ export function createTraceFile(options: TraceFileOptions): TraceFile {
           cut = size >= maxBytes;
         }
         if (cut) return;
-        let line = `${text}\n`;
+        // A key the agent read or wrote, or one in a command it ran, stays out of the file.
+        let line = `${hideSecrets(text)}\n`;
         if (size + Buffer.byteLength(line) > maxBytes) {
           line = "(today's trace was cut here, at its size limit; it goes on tomorrow)\n";
           cut = true;

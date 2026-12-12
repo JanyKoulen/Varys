@@ -32,6 +32,12 @@ describe("trace file", () => {
     expect((await readdir(dir)).sort()).toEqual(["varys-2026-10-23.log", "varys-2026-10-29.log"]);
   });
 
+  it("hides passwords and keys", async () => {
+    const trace = createTraceFile({ dir, now: () => new Date(2026, 9, 22, 9, 0) });
+    trace.write("ran: export DB_PASSWORD=hunter22");
+    expect(await readFile(trace.path, "utf8")).toBe("ran: export DB_PASSWORD=[secret hidden]\n");
+  });
+
   it("stops a day's file at its size limit, says so once, and goes on the next day", async () => {
     let now = new Date(2026, 9, 22, 9, 0);
     const cutLine = "(today's trace was cut here, at its size limit; it goes on tomorrow)\n";
