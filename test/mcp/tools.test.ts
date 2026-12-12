@@ -211,9 +211,13 @@ describe("Varys's MCP tools", () => {
       event: "anna_arrived",
       action: "Text Anna that the door is open.",
       send_ok: true,
+      send_to: ["Anna Example <anna@example.com>"],
     };
     for (const [yes, said] of [
-      [true, "The user said yes, so its one message goes out then without asking again"],
+      [
+        true,
+        "The user said yes, so its one message to those people goes out then without asking again; a message to anyone else",
+      ],
       [false, "The user didn't say yes, so the message is asked out loud when it happens"],
     ] as const) {
       const asked: WhenRequest[] = [];
@@ -230,6 +234,7 @@ describe("Varys's MCP tools", () => {
           event: "anna_arrived",
           action: "Text Anna that the door is open.",
           sendOk: true,
+          sendTo: ["Anna Example <anna@example.com>"],
           by: "Claude",
         },
       ]);
@@ -237,7 +242,7 @@ describe("Varys's MCP tools", () => {
     }
   });
 
-  it("takes send_ok only with a short action", async () => {
+  it("takes send_ok only with a short action and who the message goes to", async () => {
     const { asked, client } = waiting();
     const spoken = { ...userSession, userSession: false };
     const alone = await callTool(
@@ -253,11 +258,28 @@ describe("Varys's MCP tools", () => {
     const long = await callTool(
       client,
       "when",
-      { event: "doorbell", action: "Text Anna. ".repeat(40), send_ok: true },
+      { event: "doorbell", action: "Text Anna. ".repeat(40), send_ok: true, send_to: ["Anna"] },
       spoken,
     );
     expect(long.isError).toBe(true);
     expect(long.content[0]).toMatchObject({ text: expect.stringContaining("at most 300") });
+    const toNobody = await callTool(
+      client,
+      "when",
+      { event: "doorbell", action: "Text Anna.", send_ok: true },
+      spoken,
+    );
+    expect(toNobody.isError).toBe(true);
+    expect(toNobody.content[0]).toMatchObject({
+      text: expect.stringContaining("give send_to: who the message goes to"),
+    });
+    const toMany = await callTool(
+      client,
+      "when",
+      { event: "doorbell", action: "Text them.", send_ok: true, send_to: Array(6).fill("Anna") },
+      spoken,
+    );
+    expect(toMany.content[0]).toMatchObject({ text: expect.stringContaining("at most 5 people") });
     expect(asked).toEqual([]);
   });
 

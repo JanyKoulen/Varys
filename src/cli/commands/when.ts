@@ -30,6 +30,10 @@ export const command: Command = {
           "--send-ok",
           "Varys asks you now, out loud, whether the action's message may go out then without asking again",
         ],
+        [
+          "--send-to <who>",
+          'With --send-ok, who the message goes to, e.g. "Anna Example <anna@example.com>"; repeat for more. A send to anyone else is asked',
+        ],
         ["--place <place>", "Only there"],
         ["--within <time>", "How long to wait, e.g. 30m or 2h, at most 24h"],
         ["--cancel", "Stop waiting for that event"],
@@ -56,6 +60,7 @@ export const command: Command = {
         place: { type: "string" },
         within: { type: "string" },
         cancel: { type: "boolean" },
+        "send-to": { type: "string", multiple: true },
         "send-ok": { type: "boolean" },
       },
     });
@@ -84,7 +89,8 @@ export const command: Command = {
           const place = watch.place === undefined ? "" : ` in ${watch.place}`;
           const say = watch.say === undefined ? "" : `, says "${watch.say}"`;
           const action = watch.action === undefined ? "" : `, then: ${watch.action}`;
-          const sends = watch.sendOk === true ? " (its message goes out unasked)" : "";
+          const to = watch.sendTo === undefined ? "" : ` to ${watch.sendTo.join(", ")}`;
+          const sends = watch.sendOk === true ? ` (its message${to} goes out unasked)` : "";
           output.out(
             `${watch.event}${sees}${place}: for ${watch.by}${say}${action}${sends}, until ${until}`,
           );
@@ -108,7 +114,11 @@ export const command: Command = {
       }
       const sendOk = values["send-ok"] === true;
       const sendOkWrong = sendOk
-        ? sendOkProblem(action, { sendOk: "--send-ok", action: "--action" })
+        ? sendOkProblem(action, values["send-to"], {
+            sendOk: "--send-ok",
+            action: "--action",
+            sendTo: "--send-to",
+          })
         : undefined;
       if (sendOkWrong !== undefined) {
         output.err(sendOkWrong);
@@ -132,7 +142,7 @@ export const command: Command = {
         action,
         place: values.place,
         ...(withinMs === undefined ? {} : { withinMs: Math.max(60_000, withinMs) }),
-        ...(sendOk ? { sendOk } : {}),
+        ...(sendOk ? { sendOk, sendTo: values["send-to"] } : {}),
         by: "a script",
       });
       const until = clockTime(watch.until);

@@ -667,7 +667,7 @@ const when = tool({
     destructiveHint: false,
     openWorldHint: false,
   },
-  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session so it can carry on; and given an action, it runs the default agent once with the user's own tools to do it. A message the action sends is asked out loud then; for one the user asked to go out then, see send_ok. For every time something happens, write a routine instead (the varys skill says how). Events: person_entered (someone comes in, such as the user back at their desk), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its snake_case name, e.g. microwave_oven (when it starts), a sound stopping as <sound>_stopped, e.g. dog_barking_stopped (about 30 s after it was last heard), an everyday thing (any of the 79 COCO kinds) coming into camera view, or one more of it, as <thing>_appeared, or the last one leaving as <thing>_gone, e.g. cat_appeared, cell_phone_gone, someone whose face the user had Varys learn (learn with a name) coming into view as <name>_arrived, e.g. anna_arrived, or a custom event. For anything else a camera could show, e.g. "a package by the front door" or "the garage door open", give see in a few words, with the place whose camera shows it: each time the picture there changes and settles (at most every 30 s), Varys's own agent checks a frame, a small run each time, so prefer a free event when one fits (cat_appeared, not see "a cat"). Such a wait is named seen_ and its words, e.g. seen_package_by_front_door. Waits belong to Varys, not this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
+  description: `Wait once for something Varys can sense, using no tokens while waiting, then act on it: "tell me when the doorbell rings", or "when I'm back at my desk, walk me through the diff" (person_entered). When it happens, Varys says the say line; in a session the user opened, it messages this session to carry on; and given an action, it runs the default agent once with the user's own tools to do it. A message the action sends is asked out loud then, unless send_ok. For every time, write a routine instead (the varys skill says how). Events: person_entered (someone comes in), person_left (the room empties), lights_on, a sound (${soundEventNames.join(", ")}), any other everyday sound by its snake_case name, e.g. microwave_oven (when it starts), a sound stopping as <sound>_stopped, e.g. dog_barking_stopped (about 30 s after it was last heard), an everyday thing (any of the 79 COCO kinds) coming into camera view, or one more of it, as <thing>_appeared, or the last one leaving as <thing>_gone, e.g. cat_appeared, cell_phone_gone, someone whose face the user had Varys learn (learn with a name) coming into view as <name>_arrived, e.g. anna_arrived, or a custom event. For anything else a camera could show, e.g. "a package by the front door", give see in a few words, with the place whose camera shows it: each time the picture there changes and settles (at most every 30 s), Varys's own agent checks a frame, so prefer a free event when one fits (cat_appeared, not see "a cat"). Such a wait is named seen_ and its words, e.g. seen_package_by_front_door. Waits belong to Varys, not this session: they outlast it, and now lists them. When the user calls one off ("never mind the doorbell"), call when with that event and cancel: true, even if another session started it.`,
   args: z.object({
     event: z
       .string()
@@ -699,7 +699,13 @@ const when = tool({
       .boolean()
       .optional()
       .describe(
-        `True only when the user asked for a message to go out then: Varys reads them the action now and asks once, and only their yes lets that one message go out without asking again. Needs an action of at most ${maxSendOkActionLength} characters.`,
+        `True only when the user asked for a message to go out then: Varys reads them the action and asks once now. Their yes lets that one message, to send_to only, go out unasked. Needs an action of at most ${maxSendOkActionLength} characters.`,
+      ),
+    send_to: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'With send_ok: who it goes to, by address or number, e.g. "Anna <anna@example.com>".',
       ),
     place: z.string().min(1).max(64).optional().describe("Only in this place; omit for anywhere"),
     within_minutes: z
@@ -725,7 +731,7 @@ const when = tool({
       );
     }
     const sendOk = args.send_ok === true;
-    const sendOkWrong = sendOk ? sendOkProblem(args.action) : undefined;
+    const sendOkWrong = sendOk ? sendOkProblem(args.action, args.send_to) : undefined;
     if (sendOkWrong !== undefined) return text(sendOkWrong, true);
     // Varys's own runs end, and some agents' sessions take no messages: only `say` or `action`
     // follows then.
@@ -740,7 +746,7 @@ const when = tool({
       event,
       ...defined({ see: args.see, say: args.say, action: args.action, place: args.place }),
       ...(args.within_minutes === undefined ? {} : { withinMs: args.within_minutes * 60_000 }),
-      ...(sendOk ? { sendOk } : {}),
+      ...(sendOk ? { sendOk, sendTo: args.send_to } : {}),
       ...(tellable ? { agent } : {}),
       ...defined({ by: from }),
     });
@@ -752,7 +758,7 @@ const when = tool({
     const sends = !sendOk
       ? ""
       : watch.sendOk === true
-        ? " The user said yes, so its one message goes out then without asking again; anything else, such as paying, is still asked."
+        ? " The user said yes, so its one message to those people goes out then without asking again; a message to anyone else, or anything else such as paying, is still asked."
         : " The user didn't say yes, so the message is asked out loud when it happens; don't ask them again now.";
     const told = tellable
       ? " This session gets a message when it happens; end your turn now instead of waiting."

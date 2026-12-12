@@ -1222,11 +1222,12 @@ describe("app", () => {
       event: "anna_arrived",
       action: "Text Anna that the door is open.",
       sendOk: true,
+      sendTo: ["Anna"],
       by: "Claude",
     });
     expect(watch?.sendOk).toBe(true);
     expect(tts.spoken.map((spoken) => spoken.text).join(" ")).toBe(
-      "When Anna gets here, I'll do this: Text Anna that the door is open. Should that message go out then without asking you again?",
+      "When Anna gets here, I'll do this: Text Anna that the door is open. Should that message to Anna go out then without asking you again?",
     );
 
     bus.publish({ type: "custom", name: "anna_arrived", source: "camera", deviceId: "phone", at });

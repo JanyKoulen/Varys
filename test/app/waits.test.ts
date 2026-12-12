@@ -2,6 +2,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { OneSend } from "../../src/app/approvals.js";
 import { createWaits, type WaitsParts } from "../../src/app/waits.js";
 import type { VarysEvent } from "../../src/core/events.js";
 import type { Routine } from "../../src/routines/routine.js";
@@ -211,6 +212,7 @@ describe("waits", () => {
       event: "anna_arrived",
       action: "Text Anna that the door is open",
       sendOk: true,
+      sendTo: ["Anna Example <anna@example.com>"],
       by: "Claude",
     };
 
@@ -230,16 +232,20 @@ describe("waits", () => {
       const before = createWaits({ ...partsFor([], lines), ...asking(["yes, go ahead"], asked) });
       const watch = await before.when(textAnna);
       expect(asked).toEqual([
-        "When Anna gets here, I'll do this: Text Anna that the door is open. Should that message go out then without asking you again?",
+        "When Anna gets here, I'll do this: Text Anna that the door is open. Should that message to Anna Example, anna@example.com go out then without asking you again?",
       ]);
       expect(watch.sendOk).toBe(true);
+      expect(watch.sendTo).toEqual(["Anna Example <anna@example.com>"]);
       expect(lines).toContain(
         "asked whether its message may go out unasked when anna_arrived happens: the user said yes",
       );
       await before.saved();
-      expect(JSON.parse(await readFile(file, "utf8"))[0]).toMatchObject({ sendOk: true });
+      expect(JSON.parse(await readFile(file, "utf8"))[0]).toMatchObject({
+        sendOk: true,
+        sendTo: ["Anna Example <anna@example.com>"],
+      });
 
-      const sent: (string | undefined)[] = [];
+      const sent: (OneSend | undefined)[] = [];
       const acted: { routine: Routine; event: VarysEvent; about: string }[] = [];
       const after = createWaits({
         ...partsFor([], [], acted),
@@ -250,9 +256,11 @@ describe("waits", () => {
       });
       after.happened({ ...doorbell, name: "anna_arrived", source: "camera" });
       await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(sent).toEqual(["the wait for anna_arrived"]);
+      expect(sent).toEqual([
+        { about: "the wait for anna_arrived", to: ["Anna Example <anna@example.com>"] },
+      ]);
       expect(acted[0]?.routine.instructions).toContain(
-        "the user said yes out loud to the one message these instructions describe going out then without asking them again",
+        "the user said yes out loud to the one message these instructions describe going out then without asking them again, to Anna Example <anna@example.com> only",
       );
       expect(acted[0]?.routine.instructions).toContain("above all paying or ordering");
       await after.saved();
@@ -266,7 +274,7 @@ describe("waits", () => {
       const asked: string[] = [];
       const lines: string[] = [];
       const acted: { routine: Routine; event: VarysEvent; about: string }[] = [];
-      const sent: (string | undefined)[] = [];
+      const sent: (OneSend | undefined)[] = [];
       const waits = createWaits({
         ...partsFor([], lines, acted),
         ...asking([...answers], asked),
@@ -278,10 +286,30 @@ describe("waits", () => {
       const watch = await waits.when(textAnna);
       expect(asked).toHaveLength(questions);
       expect(watch.sendOk).toBeUndefined();
+      expect(watch.sendTo).toBeUndefined();
       expect(watch.action).toBe("Text Anna that the door is open");
       expect(lines).toContain(
         `asked whether its message may go out unasked when anna_arrived happens: ${outcome}`,
       );
+      waits.happened({ ...doorbell, name: "anna_arrived", source: "camera" });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(sent).toEqual([undefined]);
+      expect(acted[0]?.routine.instructions).not.toContain("without asking them again");
+      await waits.saved();
+    });
+
+    it("asks then about a yes kept from before it named who the message goes to", async () => {
+      const old = { id: "w1", event: "anna_arrived", action: textAnna.action, sendOk: true };
+      await writeFile(file, JSON.stringify([{ ...old, by: "Claude", until: Date.now() + 60_000 }]));
+      const sent: (OneSend | undefined)[] = [];
+      const acted: { routine: Routine; event: VarysEvent; about: string }[] = [];
+      const waits = createWaits({
+        ...partsFor([], [], acted),
+        act: async (routine, event, about, sendOk) => {
+          acted.push({ routine, event, about });
+          sent.push(sendOk);
+        },
+      });
       waits.happened({ ...doorbell, name: "anna_arrived", source: "camera" });
       await new Promise((resolve) => setTimeout(resolve, 10));
       expect(sent).toEqual([undefined]);
@@ -316,6 +344,9 @@ describe("waits", () => {
       await expect(
         waits.when({ ...textAnna, action: `Text Anna ${"that the door is open ".repeat(20)}` }),
       ).rejects.toThrow("at most 300 characters");
+      const { sendTo: _, ...toNobody } = textAnna;
+      await expect(waits.when(toNobody)).rejects.toThrow("give send_to: who the message goes to");
+      await expect(waits.when({ ...textAnna, sendTo: [" "] })).rejects.toThrow("give send_to");
       await expect(waits.when({ ...textAnna, event: "Bad Name" })).rejects.toThrow();
       expect(asked).toEqual([]);
       expect(waits.events()).toEqual([]);

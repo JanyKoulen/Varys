@@ -1830,7 +1830,8 @@ describe("varys commands", () => {
     it("asks Varys to ask the user now whether the action's message may go out then", async () => {
       const { client, calls } = fakeClient();
       const act = ["when", "anna_arrived", "--action", "Text Anna that the door is open."];
-      const result = await exec([...act, "--send-ok"], { client });
+      const to = ["--send-to", "Anna Example <anna@example.com>", "--send-to", "+46 70 123 45 67"];
+      const result = await exec([...act, "--send-ok", ...to], { client });
       expect(result.code).toBe(0);
       // The fake Varys gave no yes.
       expect(result.out).toContain("Without a yes, its message is asked about when it happens.");
@@ -1841,6 +1842,7 @@ describe("varys commands", () => {
             event: "anna_arrived",
             action: "Text Anna that the door is open.",
             sendOk: true,
+            sendTo: ["Anna Example <anna@example.com>", "+46 70 123 45 67"],
             by: "a script",
           },
         ],
@@ -1850,13 +1852,17 @@ describe("varys commands", () => {
         code: 2,
         err: "--send-ok goes with an --action: the one that sends the message.",
       });
+      expect((await exec([...act, "--send-ok"], { client })).err).toContain(
+        "With --send-ok, give --send-to: who the message goes to",
+      );
       // Measured as Varys keeps it, trimmed.
       const long = `  ${"a".repeat(300)}  `;
+      const sendOk = ["--send-ok", ...to];
+      expect((await exec([...act.slice(0, 2), "--action", long, ...sendOk], { client })).code).toBe(
+        0,
+      );
       expect(
-        (await exec([...act.slice(0, 2), "--action", long, "--send-ok"], { client })).code,
-      ).toBe(0);
-      expect(
-        (await exec([...act.slice(0, 2), "--action", `${long}a`, "--send-ok"], { client })).err,
+        (await exec([...act.slice(0, 2), "--action", `${long}a`, ...sendOk], { client })).err,
       ).toContain(
         "With --send-ok, keep the --action to a sentence or two (at most 300 characters)",
       );

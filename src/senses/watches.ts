@@ -41,6 +41,8 @@ export interface Watch {
    * without asking them again: its run may send once unasked. Anything else is still asked.
    */
   sendOk?: true;
+  /** Who the user said that message may go to, e.g. "Anna Example <anna@example.com>". */
+  sendTo?: string[];
   /** The session to tell when it happens, through its inbox. */
   agent?: { id: string; name: string };
   /** Who asked, for the log, e.g. "Claude" or "a script". */
@@ -121,7 +123,7 @@ export function eventName(event: VarysEvent): string | undefined {
 export function waitingLine(
   watches: readonly Pick<
     Watch,
-    "event" | "see" | "place" | "say" | "action" | "sendOk" | "by" | "until"
+    "event" | "see" | "place" | "say" | "action" | "sendOk" | "sendTo" | "by" | "until"
   >[],
 ): string {
   if (watches.length === 0) return "";
@@ -129,7 +131,8 @@ export function waitingLine(
     const place = watch.place === undefined ? "" : ` in ${watch.place}`;
     const say = watch.say === undefined ? "" : `, to say "${watch.say}"`;
     const action = watch.action === undefined ? "" : `, then: ${firstWords(watch.action)}`;
-    const sends = watch.sendOk === true ? ", its message going out without asking again" : "";
+    const to = watch.sendTo === undefined ? "" : ` to ${watch.sendTo.join(", ")}`;
+    const sends = watch.sendOk === true ? `, its message${to} going out without asking again` : "";
     const what = watch.see === undefined ? watch.event : `${watch.event}, to see ${watch.see}`;
     return `${what}${place} (for ${watch.by}${say}${action}${sends}, until ${clockTime(watch.until)})`;
   });
@@ -231,8 +234,11 @@ export function createWatches(
       );
       if (same !== undefined) {
         same.until = Math.max(same.until, until);
-        // The user's yes to its message stands, whichever of the two asked for it.
-        if (request.sendOk === true) same.sendOk = true;
+        // The user's latest yes to its message stands, whichever of the two asked for it.
+        if (request.sendOk === true) {
+          same.sendOk = true;
+          if (request.sendTo !== undefined) same.sendTo = request.sendTo;
+        }
         changed();
         return same;
       }
