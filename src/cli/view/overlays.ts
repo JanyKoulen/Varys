@@ -23,7 +23,7 @@ const helpKeys: readonly [key: string, does: string][] = [
   ["p", "pair a phone: shows a code to scan"],
   ["tab", "switch between the flow and Varys's log"],
   ["t", "change the colours"],
-  ["esc", "quit"],
+  ["esc", "press twice to quit"],
 ];
 
 /** The QR code in half blocks: two rows of modules per line, with a quiet zone around it. */
@@ -85,9 +85,9 @@ export function helpOverlay(frame: Frame, options: RenderOptions, paint: Paint):
     {
       text:
         key === "esc" && frame.ownsVarys
-          ? "quit, and stop Varys: this view started it"
+          ? "press twice to quit and stop Varys: this view started it"
           : key === "esc"
-            ? "quit this view; Varys keeps running"
+            ? "press twice to quit this view; Varys keeps running"
             : does,
       tone: "ink",
     },

@@ -55,17 +55,41 @@ function view(io: ReturnType<typeof terminal>, more: Partial<Parameters<typeof r
 }
 
 const restored = "\x1b[?25h\x1b[?1049l";
+const ctrlC = "\x03";
 const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
 
 describe("running the terminal view", () => {
-  it("quits on q, gives the terminal back, and draws nothing after", async () => {
+  it("quits on Ctrl+C, gives the terminal back, and draws nothing after", async () => {
     const io = terminal();
     const done = view(io);
     await settle();
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
     await settle();
     expect(io.written.at(-1)).toBe(restored);
+  });
+
+  it("quits on a second esc or q, not on the first", async () => {
+    const io = terminal();
+    let ended = false;
+    const done = view(io).then((code) => {
+      ended = true;
+      return code;
+    });
+    await settle();
+    io.stdin.write("\x1b");
+    await vi.waitFor(() => expect(io.written.join("")).toContain("esc again to quit"), {
+      timeout: 3000,
+    });
+    // Another key in between starts over: a script's stray keys must not add up to a quit.
+    io.stdin.write("j");
+    io.stdin.write("q");
+    await vi.waitFor(() => expect(io.written.join("")).toContain("q again to quit"), {
+      timeout: 3000,
+    });
+    expect(ended).toBe(false);
+    io.stdin.write("q");
+    expect(await done).toBe(0);
   });
 
   for (const [signal, code] of [
@@ -73,7 +97,7 @@ describe("running the terminal view", () => {
     ["SIGHUP", 129],
     ["SIGINT", 130],
   ] as const) {
-    it(`quits on ${signal} as on q, and leaves no listener behind`, async () => {
+    it(`quits on ${signal} as on Ctrl+C, and leaves no listener behind`, async () => {
       const before = process.listenerCount(signal);
       const io = terminal();
       const done = view(io);
@@ -103,7 +127,7 @@ describe("running the terminal view", () => {
       } as Partial<ControlClient> as ControlClient,
     });
     await vi.waitFor(() => expect(io.written.join("")).toContain("Done now."), { timeout: 3000 });
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
     const drawn = io.written.join("");
     expect(drawn).not.toContain("\u001b]52");
@@ -120,7 +144,7 @@ describe("running the terminal view", () => {
     await vi.waitFor(() => expect(io.written.join("")).toContain("Phone is the only camera"), {
       timeout: 3000,
     });
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
   });
 });
@@ -165,7 +189,7 @@ describe("keys in the running view", () => {
     await vi.waitFor(() =>
       expect(used).toEqual([{ role: "camera", device: "phone", place: "home" }]),
     );
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
   });
 
@@ -187,9 +211,9 @@ describe("keys in the running view", () => {
       { role: "camera", place: "home", device: "phone" },
       { role: "camera", place: "home", device: "laptop" },
     ]);
-    // q closes the panel first, then the view.
+    // q closes the panel, and Ctrl+C the view.
     io.stdin.write("q");
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
   });
 
@@ -206,9 +230,9 @@ describe("keys in the running view", () => {
     const done = view(io, { client: varys });
     io.stdin.write("p");
     await vi.waitFor(() => expect(paired).toBe(1));
-    // The first q closes the code, the second the view.
+    // q closes the code, and Ctrl+C the view.
     io.stdin.write("q");
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
   });
 });
@@ -254,7 +278,7 @@ describe("a Varys started from the view", () => {
     });
     io.stdin.write("s");
     expect(started).toBe(1);
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
     expect(varys.signals).toEqual(["SIGINT"]);
   });
@@ -280,7 +304,7 @@ describe("a Varys started from the view", () => {
     });
     io.stdin.write("s");
     expect(started).toBe(2);
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
     expect([failing.signals, varys.signals]).toEqual([[], ["SIGINT"]]);
   });
@@ -289,7 +313,7 @@ describe("a Varys started from the view", () => {
     const io = terminal();
     const varys = fakeVarys();
     const done = view(io, { varys: varys.child });
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
     expect(varys.signals).toEqual(["SIGINT"]);
   });
@@ -306,7 +330,7 @@ describe("a Varys started from the view", () => {
       },
     } as ControlClient;
     const done = view(io, { client: listening, varys: varys.child });
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
     expect(asked).toEqual(["stop"]);
     expect(varys.signals).toEqual([]);
@@ -322,7 +346,7 @@ describe("a Varys started from the view", () => {
       },
     } as ControlClient;
     const done = view(io, { client: starting, varys: varys.child });
-    io.stdin.write("q");
+    io.stdin.write(ctrlC);
     expect(await done).toBe(0);
     expect(varys.signals).toEqual(["SIGINT"]);
   });

@@ -276,14 +276,14 @@ describe("terminal view", () => {
       "pick a row in AGENTS",
       "make a new routine, with Claude",
       "switch to the next camera",
-      "quit this view; Varys keeps running",
+      "press twice to quit this view; Varys keeps running",
       "say “Hey Varys”",
     ]) {
       expect(text).toContain(words);
     }
     expect(help.at(-1)?.trim()).toBe("any key closes this");
     expect(render(80, 24, { help: true, ownsVarys: true }).join("\n")).toContain(
-      "quit, and stop Varys: this view started it",
+      "press twice to quit and stop Varys: this view started it",
     );
     // Even before Varys answers.
     expect(render(80, 24, { connection: "not running", help: true }).join("\n")).toContain(
@@ -415,10 +415,12 @@ describe("terminal view keys", () => {
     expect(keyAction({}, "connected", false)).toEqual({ type: "none" });
   });
 
-  it("quits with escape, q or Ctrl+C, and closes the pairing code first", () => {
-    expect(keyAction({ name: "escape" }, "connected", false)).toEqual({ type: "quit" });
-    expect(keyAction({ name: "q" }, "connected", false)).toEqual({ type: "quit" });
+  it("quits with Ctrl+C, asks first on escape or q, and closes the pairing code first", () => {
+    expect(keyAction({ name: "escape" }, "connected", false)).toEqual({ type: "askQuit" });
+    expect(keyAction({ name: "q" }, "connected", false)).toEqual({ type: "askQuit" });
+    expect(keyAction({ name: "q" }, "not running", false)).toEqual({ type: "askQuit" });
     expect(keyAction({ name: "c", ctrl: true }, "connected", false)).toEqual({ type: "quit" });
+    expect(keyAction({ name: "d", ctrl: true }, "connected", false)).toEqual({ type: "quit" });
     expect(keyAction({ name: "escape" }, "connected", true)).toEqual({ type: "unpair" });
     expect(keyAction({ name: "p" }, "connected", true)).toEqual({ type: "unpair" });
     expect(keyAction({ name: "n" }, "connected", true)).toEqual({ type: "none" });

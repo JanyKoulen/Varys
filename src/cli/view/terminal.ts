@@ -58,6 +58,7 @@ export type KeyAction =
   | { type: "help" }
   | { type: "closeHelp" }
   | { type: "start" }
+  | { type: "askQuit" }
   | { type: "quit" }
   | { type: "none" };
 
@@ -102,7 +103,9 @@ export function keyAction(
         return { type: "none" };
     }
   }
-  if (key.name === "escape" || key.name === "q") return { type: "quit" };
+  // A single Esc or q only asks: a slip, or a script sending keys to the window in front, must not
+  // quit Varys. A second press soon after quits; Ctrl+C quits at once.
+  if (key.name === "escape" || key.name === "q") return { type: "askQuit" };
   if (key.name === "t") return { type: "theme" };
   if (connection === "not running") {
     if (key.name === "return" || key.name === "enter" || key.name === "s") return { type: "start" };
@@ -403,6 +406,8 @@ export async function runView(options: ViewOptions): Promise<number> {
   let noticeTimer: NodeJS.Timeout | undefined;
   let drawing: NodeJS.Timeout | undefined;
   let quitting = false;
+  /** When Esc or q was last pressed, so a second press soon after quits. */
+  let quitAskedAt: number | undefined;
   /** Set once the terminal is given back; nothing is drawn after. */
   let closed = false;
   let tick = 0;
@@ -719,6 +724,9 @@ export async function runView(options: ViewOptions): Promise<number> {
         frame.devices !== undefined,
         frame.help === true,
       );
+      // Only a second Esc or q right after the first quits; any other key in between starts over.
+      const askedAt = quitAskedAt;
+      quitAskedAt = undefined;
       switch (action.type) {
         case "move": {
           const count = openables(frame.state).length;
@@ -789,6 +797,16 @@ export async function runView(options: ViewOptions): Promise<number> {
           return;
         case "start":
           start();
+          return;
+        case "askQuit":
+          if (askedAt !== undefined && Date.now() - askedAt < noticeMs) {
+            void quit();
+            return;
+          }
+          quitAskedAt = Date.now();
+          notice(
+            `${key?.name === "q" ? "q" : "esc"} again to ${frame.ownsVarys ? "stop Varys and quit" : "quit"}`,
+          );
           return;
         case "quit":
           void quit();
