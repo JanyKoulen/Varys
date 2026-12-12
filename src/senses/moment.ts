@@ -105,7 +105,7 @@ export interface NowParts {
 export function nowText(parts: NowParts): string {
   return [
     parts.room,
-    parts.screen === undefined ? "" : screenWords(parts.screen),
+    parts.screen === undefined ? "" : screenWords(parts.screen, { asked: true }),
     otherSessionsNote(parts.sessions, parts.kinds),
     waitingLine(parts.watches),
   ]

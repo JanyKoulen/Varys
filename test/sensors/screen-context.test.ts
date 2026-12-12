@@ -168,6 +168,25 @@ describe("the screen in words", () => {
     expect(words).not.toContain("Selected there");
   });
 
+  it("names what was copied before Varys first looked, unless an agent asked for the screen", () => {
+    const before = read({ app: "Code", clipboard: "git checkout -f main", clipboardLength: 20 });
+    const words = screenWords(before);
+    expect(words).toContain("- Clipboard: 20 characters of text, copied before 21:00.");
+    expect(words).not.toContain("git checkout");
+    expect(screenWords(before, { asked: true })).toContain(
+      '- Clipboard, copied before 21:00: "git checkout -f main"',
+    );
+  });
+
+  it("leaves the clipboard out when asked to", () => {
+    const words = screenWords(
+      read({ app: "Notes", clipboard: "notes" }, { copiedAfter: nine - 60_000 }),
+      { clipboard: false },
+    );
+    expect(words).not.toContain("Clipboard");
+    expect(words).toContain("- In front: Notes.");
+  });
+
   it("names what was copied long ago instead of quoting it", () => {
     const words = screenWords(
       read({ clipboard: "secret plans", clipboardLength: 12 }, { copiedAfter: nine - 60 * 60_000 }),

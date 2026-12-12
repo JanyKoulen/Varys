@@ -301,6 +301,44 @@ describe("the live picture on every turn", () => {
     expect(prompts[1]).not.toContain("On the computer's screen");
     expect(prompts[2]).toContain('- Selected there: "Kind regards"');
   });
+
+  it("tells a follow-up about the clipboard only once something new was copied", async () => {
+    const prompts: string[] = [];
+    const agent: Agent = {
+      name: "claude-code",
+      available: async () => ({ ok: true }),
+      run: async () => ({ ok: true, spoken: "Cold." }),
+      openSession: () => ({
+        alive: true,
+        send: async (turn) => {
+          prompts.push(turn.prompt);
+          return { ok: true, spoken: "Done.", sessionId: "day-1" };
+        },
+        close: async () => {},
+      }),
+    };
+    const at = new Date(2026, 11, 6, 21, 40).getTime();
+    const copied = { clipboard: "https://example.com", clipboardChanges: 2 };
+    let read: ScreenRead = {
+      at,
+      copiedAfter: at - 60_000,
+      copiedBy: at,
+      focus: { app: "Notes", ...copied },
+    };
+    const t = setup({ agent: () => agent, screen: async () => read });
+    const delegate = t.tasks.delegate();
+    await delegate?.("open this");
+    read = { ...read, focus: { app: "Safari", ...copied } };
+    await delegate?.("and read it");
+    read = { ...read, focus: { app: "Safari", clipboard: "Example City", clipboardChanges: 3 } };
+    await delegate?.("and this");
+    expect(prompts[0]).toContain(
+      '- Clipboard, copied between 21:39 and 21:40: "https://example.com"',
+    );
+    expect(prompts[1]).toContain("- In front: Safari.");
+    expect(prompts[1]).not.toContain("Clipboard");
+    expect(prompts[2]).toContain('"Example City"');
+  });
 });
 
 describe("handing a request to a project", () => {

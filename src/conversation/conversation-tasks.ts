@@ -527,8 +527,11 @@ export function createConversationTasks(parts: ConversationTasksParts): Conversa
       const room = parts.room?.() ?? "";
       const read = await parts.screen?.();
       const screenChanged = !followUp || !sameView(read, toldScreen);
+      const copiedSince =
+        !followUp || read?.focus.clipboardChanges !== toldScreen?.focus.clipboardChanges;
       toldScreen = read;
-      const screen = read !== undefined && screenChanged ? screenWords(read) : "";
+      const screen =
+        read !== undefined && screenChanged ? screenWords(read, { clipboard: copiedSince }) : "";
       const picture = [room, screen].filter((each) => each !== "").join("\n\n");
       return picture === "" ? "" : `Right now, from Varys's senses:\n${picture}`;
     };
