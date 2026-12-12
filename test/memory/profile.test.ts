@@ -87,6 +87,11 @@ describe("profileSection", () => {
     expect(rememberPrompt).toContain('add one short line under "## Ways that worked"');
   });
 
+  it("at the end, keeps above all what the user corrected or Varys promised to remember", () => {
+    expect(rememberPrompt).toContain("keep what they corrected or asked you to do from\nnow on");
+    expect(rememberPrompt).toContain("anything you told them you would remember");
+  });
+
   it("says nothing of ways to try while the profile has none", () => {
     expect(profileSection("# Sam")).not.toContain("Try what");
     expect(profileSection("")).not.toContain("Try what");
