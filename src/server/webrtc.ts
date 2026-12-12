@@ -58,7 +58,14 @@ async function gathered(connection: RTCPeerConnection): Promise<void> {
 export function createWebRtcCalls(): CallAnswerer {
   return {
     async answer(offerSdp) {
-      const connection = new RTCPeerConnection({ codecs: { audio: [useOPUS()] } });
+      // Phones call from the same network, so Varys offers only its own addresses. As an ICE lite
+      // peer it gathers no others: werift otherwise asks a public STUN server for the computer's
+      // public address, even with no servers listed.
+      const connection = new RTCPeerConnection({
+        codecs: { audio: [useOPUS()] },
+        iceServers: [],
+        iceLite: true,
+      });
       const outgoing = new MediaStreamTrack({ kind: "audio" });
       let receive: (rtp: RtpPacket) => void = () => {};
       connection.onTrack.subscribe((track) => {
