@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { defined } from "../core/defined.js";
 import { runProgram } from "../core/run.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
+import { copyToClipboard } from "./clipboard.js";
 import {
   type FrontWindow,
   type Modifier,
@@ -217,6 +218,7 @@ export function createLinuxHands(options: LinuxHandsOptions = {}): ScreenHands {
       }
       return undefined;
     },
+    copy: (text) => copyToClipboard(text, { platform: "linux" }),
     async open(target, kind) {
       if (kind === "app") {
         throw new ScreenError("failed", `No window of ${target} is open; open it another way.`);

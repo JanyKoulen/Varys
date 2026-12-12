@@ -12,6 +12,7 @@ describe("varys screen", () => {
     expect(screenStep(["type", "hello", "there"])).toEqual({ type: "hello there" });
     expect(screenStep(["app", "Notes"])).toEqual({ app: "Notes" });
     expect(screenStep(["open", "https://example.com"])).toEqual({ open: "https://example.com" });
+    expect(screenStep(["copy", "Choosin'", "Texas"])).toEqual({ copy: "Choosin' Texas" });
     expect(screenStep(["wait", "1.5"])).toEqual({ wait: 1.5 });
   });
 

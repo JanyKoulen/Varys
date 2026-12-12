@@ -62,6 +62,9 @@ function fakeHands(elements: ScreenElement[] = mail): {
       open: async (target, kind) => {
         calls.push(["open", target, kind]);
       },
+      copy: async (text) => {
+        calls.push(["copy", text]);
+      },
       close() {},
     },
   };
@@ -435,6 +438,28 @@ describe("createScreenControl", () => {
     await expect(createScreenControl(hands).run([{ keys: "space" }])).rejects.toMatchObject({
       code: "untrusted",
     });
+  });
+
+  it("puts text on the clipboard, also while working behind the user's window", async () => {
+    const { hands, calls } = fakeHands();
+    hands.aim = async (app) => (app === undefined ? undefined : "Mail");
+    const control = createScreenControl(hands);
+    expect(await control.run([{ copy: "Japchae" }])).toBe(
+      'Put 7 characters on the clipboard.\nNow: Mail, window "New Message".',
+    );
+    await control.run([{ copy: "Lychee" }], "Mail");
+    expect(calls).toEqual([
+      ["copy", "Japchae"],
+      ["copy", "Lychee"],
+    ]);
+  });
+
+  it("says so when this computer can't copy", async () => {
+    const { hands } = fakeHands();
+    delete hands.copy;
+    await expect(createScreenControl(hands).run([{ copy: "text" }])).rejects.toThrow(
+      /Copying isn't available on this computer yet/,
+    );
   });
 
   it("says so when this computer can't read the screen", async () => {

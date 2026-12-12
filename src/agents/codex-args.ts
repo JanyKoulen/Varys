@@ -98,7 +98,8 @@ export const codexSandboxNote = [
   "Your commands run in a sandbox. A command that controls another app, such as AppleScript or",
   '`open`, fails in it with errors like "Can\'t get application" even when the app is installed:',
   "run it again asking to leave the sandbox. If that is refused, tell the user the sandbox",
-  "blocked it, never that the app is missing.",
+  "blocked it, never that the app is missing. The clipboard can't be reached from the sandbox",
+  "either: put text on it with a copy step of the varys screen tool.",
 ].join(" ");
 
 // A server's table header in Codex's config.toml, `[mcp_servers.name]` or a table under it,

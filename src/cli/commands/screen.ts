@@ -4,7 +4,7 @@ import { type ScreenStep, screenStepSchema } from "../../sensors/screen-control.
 import { type Command, fail } from "../command.js";
 
 const usage =
-  "Usage: varys screen list | press <words|number> | scroll <up|down|left|right> [pages] | keys <shortcut> [--repeat <n>] | type <text> | app <name> | open <link or file> | wait <seconds> [--behind <app>]";
+  "Usage: varys screen list | press <words|number> | scroll <up|down|left|right> [pages] | keys <shortcut> [--repeat <n>] | type <text> | app <name> | open <link or file> | copy <text> | wait <seconds> [--behind <app>]";
 
 /**
  * One step from the words after `varys screen`, e.g. ["scroll", "down", "2"]; undefined if none
@@ -32,6 +32,7 @@ export function screenStep(words: readonly string[], repeat?: number): ScreenSte
         return { type: text };
       case "app":
       case "open":
+      case "copy":
         return { [action]: text };
       case "wait":
         return rest.length === 1 && first !== undefined ? { wait: number(first) } : undefined;
@@ -49,9 +50,9 @@ export const command: Command = {
   help: [
     {
       name: "screen",
-      args: "<list|press|scroll|keys|type|app|open|wait> [...]",
+      args: "<list|press|scroll|keys|type|app|open|copy|wait> [...]",
       summary:
-        "Act on this computer's screen as agents do: list what is in the front window, press a thing by its words, scroll, press keys, type or switch apps",
+        "Act on this computer's screen as agents do: list what is in the front window, press a thing by its words, scroll, press keys, type, switch apps or copy text to the clipboard",
       details:
         "Agents use the screen tool for what the user asks out loud. This tries the same moves from a terminal, one at a time.",
       options: [

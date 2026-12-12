@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { defined } from "../core/defined.js";
 import { runProgram } from "../core/run.js";
 import { isRecord } from "../core/unknown.js";
+import { copyToClipboard } from "./clipboard.js";
 import { eachLine, stopProcess } from "./helper-process.js";
 import {
   type ElementList,
@@ -244,6 +245,7 @@ export function createMacHands(options: MacHandsOptions): ScreenHands {
         throw error;
       }
     },
+    copy: (text) => copyToClipboard(text, { platform: "darwin" }),
     async open(target, kind, behind) {
       // -g: "Do not bring the application to the foreground."
       const where = behind === true ? ["-g"] : [];

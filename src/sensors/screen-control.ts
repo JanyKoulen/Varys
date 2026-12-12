@@ -63,6 +63,8 @@ export interface ScreenHands {
    * undefined when it isn't running.
    */
   aim?(app?: string): Promise<string | undefined>;
+  /** Puts text on the clipboard, for the user to paste. */
+  copy?(text: string): Promise<void>;
   /**
    * Opens a link, a file or folder, or an app that isn't running, the computer's own way;
    * `behind`, without bringing it forward where the computer can.
@@ -125,6 +127,7 @@ export const screenStepSchema = z
       .regex(notAnOption, "a link or path can't start with a dash; write a path as ./-name")
       .optional()
       .describe("Open a link, file or folder in the app that opens it"),
+    copy: z.string().min(1).max(4000).optional().describe("Copy this text to the clipboard"),
     wait: z
       .number()
       .min(0)
@@ -134,12 +137,12 @@ export const screenStepSchema = z
   })
   .refine((step) => actionsIn(step).length === 1, {
     message:
-      "each step does one thing: list, press, scroll, keys, type, app, open or wait (pages, in and repeat go with one of them)",
+      "each step does one thing: list, press, scroll, keys, type, app, open, copy or wait (pages, in and repeat go with one of them)",
   });
 
 export type ScreenStep = z.infer<typeof screenStepSchema>;
 
-const actions = ["list", "press", "scroll", "keys", "type", "app", "open", "wait"] as const;
+const actions = ["list", "press", "scroll", "keys", "type", "app", "open", "copy", "wait"] as const;
 
 function actionsIn(step: Partial<Record<(typeof actions)[number], unknown>>): string[] {
   return actions.filter((action) => step[action] !== undefined);
@@ -417,6 +420,16 @@ export function createScreenControl(
       listed = false;
       await hands.open(each.open, "other", behind);
       return `Opened ${each.open}${behind ? " behind the user's window" : ""}.`;
+    }
+    if (each.copy !== undefined) {
+      if (hands.copy === undefined) {
+        throw new ScreenError(
+          "unsupported",
+          "Copying isn't available on this computer yet; tell the user the text instead.",
+        );
+      }
+      await hands.copy(each.copy);
+      return `Put ${each.copy.length} characters on the clipboard.`;
     }
     if (each.wait !== undefined) {
       await sleep(each.wait * 1000);
