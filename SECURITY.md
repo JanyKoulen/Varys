@@ -44,10 +44,13 @@ Varys is not the agent. It starts the coding agent you already use, and that age
 
 Varys has no server of its own and sends no telemetry.
 
-- **Your voice provider** (OpenAI or ElevenLabs, if you chose one) gets the audio of a conversation and the text Varys speaks. Local voices keep it all on your computer.
-- **Nearby speech.** Outside a conversation, clear speech close to a device is first turned into text on your computer, by a small local model, to decide whether it may be meant for Varys: its name, a request or a question. Only that speech goes on to OpenAI transcription, if you chose it, to be sure. Everything else stays on your computer. `"conversation": { "attention": false }` in `config.json` turns this off, so only the wake word opens a conversation.
-- **Your agent's model** gets a camera frame when a run looks at a camera.
+- **Your voice provider** (OpenAI or ElevenLabs, if you chose one) gets the text Varys speaks. With OpenAI's live voice, it also gets the microphone's audio for the whole conversation: from the wake word until 3 minutes pass with nothing said and nothing being worked on (`"conversation": { "quietSeconds" }` in `config.json`). After 10 minutes it closes at the next pause, and after 30 minutes in any case, a few minutes later if your agent is still working. That audio is the whole room, not only your voice. The live voice is also told what to call you and a short digest of the last few hours' events, such as who came and went. Local voices keep all of it on your computer. Varys checks an OpenAI key with OpenAI each time it starts.
+- **Nearby speech.** Outside a conversation, clear speech close to a device is first turned into text on your computer, by a small local model, to decide whether it may be meant for Varys: its name or a word that sounds like it, or a sentence shaped like a request or a question. Only that speech goes on to OpenAI transcription, if you chose it, to be sure. Until Varys has learned your voice, that includes anyone's speech close to a device, such as a guest's. Everything else stays on your computer. `"conversation": { "attention": false }` in `config.json` turns this off, so only the wake word opens a conversation.
+- **Your agent's model** gets what you say on each spoken turn, together with the context Varys adds so that "this" and "that" need no explaining: your profile (`memory/profile.md`), a short summary of the room, and what your screen shows as you start talking. That is the app in front, its window title, the text you selected, and text you copied in the last 15 minutes (up to 1,500 characters; a password manager's clipboard is left out). The screen is read only as a conversation starts listening, never in the background, and the trace file leaves the selected and copied text out. It goes to the same provider as everything else your agent works on, such as Anthropic for Claude Code.
+- **Agent notifications.** The starter routine that tells you when an agent finishes (on by default) gives your agent's model the first sentence of that session's last message, its folder name and the recent events, on every finish or notification. Delete `routines/agent-done.md` to stop it.
+- **Camera frames and screenshots** go to your agent's model only when a run asks for one: a look, a watch, a wait that has to see something, or a routine with `attach_frame`.
 - **Models** download from fixed addresses at pinned versions, and each file is checked against its SHA-256 before use.
+- **Updates.** Run from a git clone, each `varys start` runs `git fetch` on the clone's `origin` to say when a newer Varys is out. An install from a package doesn't.
 
 ## What stays on your computer, and for how long
 
@@ -60,6 +63,9 @@ Everything below is readable only by you, in folders only you can open.
 | Your voice and face, as numbers that describe them, never audio or pictures | `~/.varys/your-voice.json`, `~/.varys/your-face.json` | until you delete them |
 | Photos you ask for | `~/Pictures/Varys/` | until you delete them |
 | Keys, settings, paired devices, certificates | `~/.varys/` | until you delete them |
+| The last settings that worked, kept in case `config.json` gets a mistake, so a second copy of any key in it | `~/.varys/config.last-good.json` | until you delete it |
+| Varys's profile of you and what happened lately | `~/Varys General/memory/profile.md`, `~/Varys General/memory/recent.md` | until you delete them |
+| Varys's own common lines, as audio, so they play at once | `~/.varys/cache/speech/` | until you delete them |
 
 Tapes are on for everyone: they let `npm run replay` check how a change to Varys does with real conversations, and they never leave your computer. They include speech Varys heard and didn't answer, such as a TV or a guest. `"conversation": { "tapes": false }` records none. `"conversation": { "onlyYourVoice": false }` and `"vision": { "faces": { "enabled": false } }` turn off learning your voice and face.
 
