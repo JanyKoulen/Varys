@@ -24,7 +24,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Commit messages
-        if: ${{ github.event_name == 'pull_request' }}
+        # Only a maintainer's: anyone else's are squashed into one that a maintainer writes.
+        if: ${{ github.event_name == 'pull_request' && contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) }}
         run: node scripts/check-message.mjs --range "$BASE..$HEAD"
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

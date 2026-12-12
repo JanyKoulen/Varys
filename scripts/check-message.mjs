@@ -57,6 +57,13 @@ function git(args) {
  */
 const bot = "dependabot[bot]";
 
+/**
+ * Those who may push here. Anyone else's pull request is squashed into a commit a maintainer
+ * writes, which the check on main reads, so only its title, which that commit starts from, is
+ * checked: its own commits and description may keep the lines the contributor's tools add.
+ */
+const maintainers = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
 /** Each message to check, with a name for it. */
 function messages(args) {
   if (args[0] === "--range") {
@@ -69,10 +76,9 @@ function messages(args) {
     const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH ?? "", "utf8"));
     const pr = event.pull_request ?? {};
     if (pr.user?.login === bot) return [];
-    return [
-      ["pull request title", pr.title ?? ""],
-      ["pull request description", pr.body ?? ""],
-    ];
+    const title = ["pull request title", pr.title ?? ""];
+    if (!maintainers.has(pr.author_association)) return [title];
+    return [title, ["pull request description", pr.body ?? ""]];
   }
   if (args[0] === undefined) throw new Error("give a commit message file, --range or --pr");
   return [["commit message", readFileSync(args[0], "utf8")]];
