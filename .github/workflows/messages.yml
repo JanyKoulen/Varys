@@ -6,7 +6,7 @@ on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
   # The commit a squash merge makes on main is written at the merge, after the pull request's
-  # own checks ran: this flags one that took a footer or co-author line from the description.
+  # own checks ran: this flags one that took a refused line from the description.
   push:
     branches: [main]
 

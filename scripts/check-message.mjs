@@ -1,6 +1,7 @@
-// Keeps commit messages and pull request text to plain change notes: no AI attribution lines,
-// no maintainer's name, no notes about how the work was organised. Run by lefthook on every
-// commit, and by CI on every pull request's commits, title and description.
+// Keeps commit messages and pull request text to plain change notes: no maintainer's name, no
+// links to private chats, no notes about how the work was organised. Crediting Claude is fine:
+// a `Co-Authored-By: Claude` line, or the Claude Code footer and its session link. Run by
+// lefthook on every commit, and by CI on every pull request's commits, title and description.
 //
 //   node scripts/check-message.mjs <file>           a commit message, as git's commit-msg hook gives it
 //   node scripts/check-message.mjs --range a..b     every commit message in a range
@@ -11,10 +12,8 @@ import { readFileSync } from "node:fs";
 
 /** What may not be in a message, and why, checked line by line, case aside. */
 const rules = [
-  [/co-authored-by:.*(\bclaude\b|anthropic\.com)/i, "a Claude co-author line"],
   [/claude-session:/i, "a Claude session line"],
   [/claude\.ai\/(code|artifact|project|chat)/i, "a claude.ai link"],
-  [/generated (with|by) \[?claude/i, "a Claude Code footer"],
   [/claude-projects-attribution|requested by \*\*|\bproject thread\b/i, "an attribution line"],
   [/\bjany\b|koulen/i, "the maintainer's name"],
   [
@@ -24,13 +23,14 @@ const rules = [
 ];
 
 /**
- * The repository's own address names the maintainer's account, and GitHub adds a co-author line
- * with the maintainer's private noreply address when it squashes a pull request; both are fine.
+ * The repository's own address names the maintainer's account, GitHub adds a co-author line
+ * with the maintainer's private noreply address when it squashes a pull request, and the Claude
+ * Code footer links to claude.ai/code or a session there; all are fine.
  */
 const allowed =
-  /github\.com\/janykoulen\/varys|janykoulen\/tap|^co-authored-by: (?![^<]*claude)[^<]*<[^>]*@users\.noreply\.github\.com>\s*$/gi;
+  /github\.com\/janykoulen\/varys|janykoulen\/tap|^co-authored-by: [^<]*<[^>]*@users\.noreply\.github\.com>\s*$|claude\.ai\/code(\/session_\w+)?(?![\w/?])/gi;
 
-/** Each problem in `text`, as "line 3 has a Claude co-author line". Git's comment lines are skipped. */
+/** Each problem in `text`, as "line 3 has a claude.ai link". Git's comment lines are skipped. */
 function problems(text) {
   const found = [];
   // `git commit --verbose` puts the diff below a scissors line; it isn't part of the message.
