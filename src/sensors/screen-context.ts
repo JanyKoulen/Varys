@@ -186,13 +186,19 @@ export function screenWords(read: ScreenRead): string {
   return lines.join("\n");
 }
 
-/** A quoted line of `screenWords`, the text the user selected or copied. */
-const quotedLine = /^- (Selected there|Clipboard, copied [^"\n]*?): "(?:[^"\\\n]|\\.)*"/gm;
+/**
+ * A quoted line of `screenWords`, the text the user selected or copied, also where the trace
+ * indents it in a block.
+ */
+const quotedLine = /^([ \t]*)- (Selected there|Clipboard, copied [^"\n]*?): "(?:[^"\\\n]|\\.)*"/gm;
 
 /**
  * `text`, such as a whole prompt, with what the user selected or copied left out, for Varys's
  * trace file: it says what was on the screen, never the text itself.
  */
 export function withoutScreenText(text: string): string {
-  return text.replace(quotedLine, (_line, what: string) => `- ${what}: (left out of the trace)`);
+  return text.replace(
+    quotedLine,
+    (_line, indent: string, what: string) => `${indent}- ${what}: (left out of the trace)`,
+  );
 }

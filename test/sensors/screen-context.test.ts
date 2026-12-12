@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { traceBlock } from "../../src/core/trace.js";
 import {
   createScreenContext,
   type ScreenRead,
@@ -203,5 +204,21 @@ describe("the screen in words", () => {
       "- Clipboard, copied between 20:59 and 21:00: (left out of the trace)",
     );
     expect(traced).toContain('The user said: "send that"');
+  });
+
+  it("leaves them out of a prompt the trace indents as a block", () => {
+    const words = screenWords(
+      read(
+        { app: "Code", selection: "secret plan", clipboard: "git checkout -f main" },
+        { copiedAfter: nine - 60_000 },
+      ),
+    );
+    const traced = withoutScreenText(traceBlock("asked codex", `send that\n\n${words}`));
+    expect(traced).not.toContain("secret plan");
+    expect(traced).not.toContain("git checkout");
+    expect(traced).toContain("    - Selected there: (left out of the trace)");
+    expect(traced).toContain(
+      "    - Clipboard, copied between 20:59 and 21:00: (left out of the trace)",
+    );
   });
 });
