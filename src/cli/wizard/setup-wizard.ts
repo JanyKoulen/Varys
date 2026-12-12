@@ -103,8 +103,8 @@ function commandNote(
     return "Open a new terminal for the `varys` command: this one started before it was on the PATH.";
   }
   if (missing !== "clone") return undefined;
-  const add = platform === "win32" ? "" : ", or run ./install.sh there to add the command";
-  return `This terminal has no \`varys\` command: type \`npx varys\` in ${root} wherever this says \`varys\`${add}.`;
+  const add = platform === "win32" ? "npm link" : "./install.sh";
+  return `This terminal has no \`varys\` command: type \`npx varys\` in ${root} wherever this says \`varys\`, or run ${add} there to add the command.`;
 }
 
 export interface WizardResult {

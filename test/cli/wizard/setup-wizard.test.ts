@@ -193,6 +193,18 @@ describe("setup wizard", () => {
     );
   });
 
+  it("says to link the command on Windows, which has no install.sh", async () => {
+    const { prompter, shown } = scripted(["Quick", "Kokoro (local)", "Parakeet (local)", "Sam"]);
+    await runSetupWizard(
+      deps(prompter, {
+        platform: "win32",
+        packageRoot: join(root, "user", "Varys"),
+        varysCommand: async () => "clone",
+      }),
+    );
+    expect(shown.join("\n")).toContain("or run npm link there to add the command.");
+  });
+
   it("says nothing of it when the terminal has the varys command", async () => {
     const { prompter, shown } = scripted(["Quick", "Kokoro (local)", "Parakeet (local)", "Sam"]);
     await runSetupWizard(deps(prompter, { varysCommand: async () => undefined }));
