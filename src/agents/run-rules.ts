@@ -31,12 +31,25 @@ export const backgroundRule = [
 ].join("\n");
 
 /**
+ * A missing connector or plugin, or a step that failed, is not the end of a job: some agents stop
+ * there and say they can't. A command the user wrote down is the surest way, so it comes before
+ * clicking through an app, and a site with no connector still opens in the browser.
+ */
+const otherWaysRule = [
+  "No connector or plugin for an app or site isn't a dead end. Before you say you can't, try",
+  "the other ways you have: a command or script the user's profile or your instructions give",
+  "comes before clicking through an app, and a website still opens in the browser, where you",
+  "can read it. When one way fails, try the next.",
+].join("\n");
+
+/**
  * What a run can't see for itself about the tools it has: which ones aren't loaded yet, and why a
  * page opened from a shell is no use. Which tool fits the job is the agent's call. It names kinds
  * of tools, never a particular app or site.
  */
 export const toolsNote = [
   "Connectors, MCP tools and browser tools may not be loaded yet: ToolSearch finds them.",
+  otherWaysRule,
   backgroundRule,
   "Open websites with your browser tools, since a page opened with a shell command or `open` can't",
   "be read or used.",
@@ -67,5 +80,7 @@ export const tryAgainRule = [
  * Code's own session tools are turned off in these runs for that reason.
  */
 export const computerUseElsewhere =
-  "For moves on this computer's screen, use the varys screen tool. If a job needs computer use " +
-  "and this run has no computer use tools of its own, open a new chat for it with open_chat.";
+  "For moves on this computer's screen, use the varys screen tool. Without browser tools of " +
+  "your own, open a site with its open step and read the page with its list step. If a job " +
+  "needs computer use and this run has no computer use tools of its own, open a new chat for " +
+  "it with open_chat.";

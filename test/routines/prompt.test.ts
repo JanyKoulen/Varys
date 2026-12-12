@@ -238,6 +238,34 @@ describe("run rules", () => {
     );
     expect(conversationPrompt("open X", "")).toContain("use the varys screen tool");
   });
+  it("has a run try the other ways it has before saying it can't", () => {
+    const parts = { event: entered, digest: "" };
+    const withTools = (tools: ToolGrant[]) =>
+      routinePrompt({ ...parts, routine: routine("walk-in", { on: "person_entered" }, { tools }) });
+    const deadEnd = "No connector or plugin for an app or site isn't a dead end";
+    // A command the user wrote down comes before clicking through an app.
+    const command =
+      "a command or script the user's profile or your instructions give\ncomes before";
+    for (const prompt of [
+      conversationPrompt("read my new email", ""),
+      withTools([{ kind: "user" }]),
+      withTools([{ kind: "browser" }]),
+    ]) {
+      expect(prompt).toContain(deadEnd);
+      expect(prompt).toContain(command);
+      expect(prompt).toContain("When one way fails, try the next");
+    }
+    // Without browser tools, a run with the user's tools opens and reads a site on the screen.
+    const onScreen = "Without browser tools of your own, open a site with its open step";
+    expect(conversationPrompt("read my new email", "")).toContain(onScreen);
+    expect(withTools([{ kind: "user" }])).toContain(onScreen);
+    expect(withTools([{ kind: "browser" }])).not.toContain(onScreen);
+    // A follow-up keeps the rule in its reminder.
+    expect(
+      conversationPrompt("and the next one", "", undefined, undefined, { brief: true }),
+    ).toContain("try\nanother way before saying you can't");
+    expect(withTools([{ kind: "read" }])).not.toContain(deadEnd);
+  });
   it("keeps the profile up to date after a conversation, not while the user waits", () => {
     const parts = { event: entered, digest: "" };
     const spoken = conversationPrompt("my sister is Sam", "", "- Lives in Lisbon");
