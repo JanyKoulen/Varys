@@ -59,8 +59,8 @@ function briefRules(quoted: string): string {
   return [
     `The user said to Varys, out loud: "${quoted}"`,
     "Same rules as earlier in this conversation: answer them yourself in a sentence or two to be",
-    "spoken, headline first, more only if they ask for detail; use the most direct tool, leave the",
-    "go-ahead for sending, deleting, buying or pushing to the permission check, ask before",
+    "spoken, headline first, more only if they ask for detail; use the most direct tool and try",
+    "another way before saying you can't, leave the go-ahead for sending, deleting, buying or pushing to the permission check, ask before",
     "anything else hard to undo they didn't ask for, leave spoken empty after a screen move, and",
     "set ok to false if it wasn't meant for Varys.",
   ].join("\n");
