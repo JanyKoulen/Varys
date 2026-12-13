@@ -52,6 +52,11 @@ export interface SightParts {
   trace: (line: string) => void;
 }
 
+/** The person detector, which needs a downloaded model; the real one unless given, for tests. */
+export interface SightDependencies {
+  loadPersonDetector?: typeof loadPersonDetector;
+}
+
 export interface Sight {
   /** Tells the user from others on camera by face, once it has learned theirs. */
   faces(): FacesInView | undefined;
@@ -77,7 +82,10 @@ export interface Sight {
   sees: string[];
 }
 
-export async function startSight(parts: SightParts): Promise<Sight> {
+export async function startSight(
+  parts: SightParts,
+  dependencies: SightDependencies = {},
+): Promise<Sight> {
   const { vision, print, warn } = parts;
   const sees: string[] = [];
   let listener: DeviceListener | undefined;
@@ -117,8 +125,9 @@ export async function startSight(parts: SightParts): Promise<Sight> {
   /** The everyday things in view in a place, e.g. a cat; undefined while cameras aren't checked. */
   let thingsInView: (place: string) => ThingInView[] | undefined = () => undefined;
   try {
+    const loadDetector = dependencies.loadPersonDetector ?? loadPersonDetector;
     const load = (withFaces: boolean) =>
-      loadPersonDetector(vision.detector, {
+      loadDetector(vision.detector, {
         home: parts.home,
         faces: withFaces,
         onFacesOff: (why) => {
