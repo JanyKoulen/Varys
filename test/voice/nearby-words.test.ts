@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
@@ -18,7 +18,9 @@ it("hears float samples with the model on this computer, loaded once", async () 
   const dir = join(modelsDir, nearbySpeechModel.target);
   await mkdir(dir, { recursive: true });
   for (const [name, size] of Object.entries(nearbySpeechModel.files ?? {})) {
-    await writeFile(join(dir, name), Buffer.alloc(size));
+    // Each file its own size, without writing it all out.
+    await writeFile(join(dir, name), "");
+    await truncate(join(dir, name), size);
   }
   const loads: string[] = [];
   const received: Float32Array[] = [];

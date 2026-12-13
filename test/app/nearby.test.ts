@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, truncate, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -25,7 +25,9 @@ it("loads an installed model at start, so the first speech heard doesn't wait fo
   const dir = join(modelsDir, nearbySpeechModel.target);
   await mkdir(dir, { recursive: true });
   for (const [name, size] of Object.entries(nearbySpeechModel.files ?? {})) {
-    await writeFile(join(dir, name), Buffer.alloc(size));
+    // Each file its own size, without writing it all out.
+    await writeFile(join(dir, name), "");
+    await truncate(join(dir, name), size);
   }
   const { words, warmed } = fakeWords("hello");
   const fetch = vi.fn();
