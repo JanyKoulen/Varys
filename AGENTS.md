@@ -11,6 +11,7 @@ npm install        # in a cloud container: ONNXRUNTIME_NODE_INSTALL=skip npm ci
 npm run check      # lint (Biome), typecheck (node and browser code), all tests: run before every PR
 npm run build      # dist/, and the phone and console pages
 npx vitest run test/voice        # one folder's tests
+npm run test:real  # the voice on the real models (~810 MB once, a few minutes): before a voice library or model update
 npm run replay     # plays tapes of real conversations (~/.varys/tapes, only on the user's computer)
 npm run coverage
 ```
