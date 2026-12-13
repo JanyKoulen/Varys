@@ -1,0 +1,41 @@
+name: Real models
+
+# `npm run test:real`: Varys's voice on the real models, which the unit tests fake. Runs when the
+# packages or the voice code change, once a week to catch a model download that moved, and by
+# hand. Skipped while the repository is private, like CI, except a run started by hand.
+on:
+  pull_request:
+    paths:
+      - package-lock.json
+      - src/voice/**
+      - test/real/**
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real:
+    name: real models
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
+      VARYS_TEST_MODELS: ${{ github.workspace }}/.models
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .models
+          key: real-models-${{ hashFiles('src/voice/model-catalog.ts') }}
+      - run: npm ci
+      - run: npm run test:real

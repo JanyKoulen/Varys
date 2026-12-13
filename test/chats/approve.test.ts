@@ -360,6 +360,14 @@ describe("answered on screen", () => {
     stop.abort();
   });
 
+  it("sees a call answered on screen before the next look", async () => {
+    await writeFile(transcript, toolUse("old") + toolResult("old"));
+    const { answered, stop } = await watch();
+    await appendFile(transcript, toolUse("t2") + toolResult("t2"));
+    await vi.waitFor(() => expect(answered()).toBe(true));
+    stop.abort();
+  });
+
   it("keeps no listener per look while it waits", async () => {
     await writeFile(transcript, toolUse("t1"));
     const { stop } = await watch();

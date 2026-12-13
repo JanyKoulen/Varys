@@ -38,6 +38,7 @@ npx varys setup --local --skip-register
 ```sh
 npm run check                  # lint, typecheck and every test: run it before every pull request
 npx vitest run test/voice      # one folder's tests
+npm run test:real              # the voice on the real models (~810 MB once, a few minutes)
 npm run format                 # fix what Biome can fix by itself
 npm run check:secrets          # scan the whole history for secrets
 ```
@@ -45,6 +46,8 @@ npm run check:secrets          # scan the whole history for secrets
 CI runs the same checks on Linux and macOS for every pull request, and a pull request is merged only once they pass.
 
 Tests live in `test/`, which mirrors `src/`. They never use a real microphone, camera, speaker, agent or network service: fakes such as those in `test/fakes.ts` stand in for them, and `test/sim` plays whole scenes with everything outside the process faked. A bug fix comes with a test that fails without it.
+
+Fakes pass whatever a model or its library does, so `test/real` runs Varys's own voice code on the real models: Kokoro speaks sentences in four voices, and the wake word, Parakeet, the speech detector, the sound tagger and the voice check must hear them as they do today. Run `npm run test:real` before a change to a voice library, a model or the voice code lands; CI runs it on such pull requests and once a week.
 
 `test/architecture.test.ts` checks that each folder in `src/` imports only from its own layer and the ones below it. If it fails, the import is in the wrong place; the table in [AGENTS.md](AGENTS.md) says where things go.
 
