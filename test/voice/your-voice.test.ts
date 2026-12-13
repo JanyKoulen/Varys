@@ -118,8 +118,13 @@ describe("your voice", () => {
   it("keeps what it learned in a file, and reads it back next time", async () => {
     const voice = createYourVoice({ file, embedder });
     for (let i = 0; i < 3; i++) voice.learn(said(100, 2000));
-    // Written in the background: wait for the file, however busy the computer is.
-    const stored = await vi.waitFor(async () => JSON.parse(await readFile(file, "utf8")));
+    // Written in the background, once per sample: wait for the last write, however busy the
+    // computer is.
+    const stored = await vi.waitFor(async () => {
+      const text = JSON.parse(await readFile(file, "utf8"));
+      expect(text.samples).toHaveLength(3);
+      return text;
+    });
     expect(stored.model).toBe("voice-recognition");
     expect(JSON.stringify(stored)).not.toContain("audio");
 
