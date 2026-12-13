@@ -59,9 +59,10 @@ export interface AnswerCapture {
 export async function createAnswerCapture(
   config: VoiceConfig,
   parts: AnswerCaptureParts,
+  loadDetectors = loadSpeechDetectors,
 ): Promise<AnswerCapture> {
   const settings = config.settings.commandCapture;
-  const createDetector = await loadSpeechDetectors(config.modelsDir, settings);
+  const createDetector = await loadDetectors(config.modelsDir, settings);
   return createAnswerCaptureWith({ ...parts, settings, createDetector });
 }
 

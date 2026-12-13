@@ -85,6 +85,13 @@ export interface VoiceParts {
   actedSince?: (since: number) => boolean;
 }
 
+/** What needs downloaded models or OpenAI's answer; the real ones unless given, for tests. */
+export interface VoiceDependencies {
+  chooseVoice?: typeof chooseVoice;
+  createWakeWord?: typeof createWakeWord;
+  loadSpeechDetectors?: typeof loadSpeechDetectors;
+}
+
 export interface Voice {
   textToSpeech: TextToSpeech | undefined;
   /** Hears the answer to an agent's spoken question; needs speech-to-text. */
@@ -110,8 +117,14 @@ export function liveVoiceLine(agent: VoiceParts["agent"]): string {
   return `"Hey Varys" opens a conversation: the live voice listens, ${answerer} answers`;
 }
 
-export async function startVoice(parts: VoiceParts): Promise<Voice> {
+export async function startVoice(
+  parts: VoiceParts,
+  dependencies: VoiceDependencies = {},
+): Promise<Voice> {
   const { print, warn, conductor } = parts;
+  const choose = dependencies.chooseVoice ?? chooseVoice;
+  const wakeWordFor = dependencies.createWakeWord ?? createWakeWord;
+  const speechDetectors = dependencies.loadSpeechDetectors ?? loadSpeechDetectors;
   const speaks: string[] = [];
   const hears: string[] = [];
   /** Where a voice line goes: the log once the app is made, printed before. */
@@ -154,7 +167,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
     } else if (keySource !== undefined) {
       print(`  OpenAI key: from ${keySource}`);
     }
-    const voice = await chooseVoice(voiceConfig, {
+    const voice = await choose(voiceConfig, {
       keySource,
       keyIsPlaceholder,
       speechCacheDir: join(parts.paths.home, "cache", "speech"),
@@ -165,7 +178,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
     problem = voice.problem;
     speaks.push(...voice.status);
     try {
-      const wakeWord = await createWakeWord(voiceConfig, {
+      const wakeWord = await wakeWordFor(voiceConfig, {
         ...(parts.verbose
           ? {
               onNearMiss: (near) => {
@@ -187,12 +200,16 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
         }),
       );
       if (voice.speechToText !== undefined) {
-        answers = await createAnswerCapture(voiceConfig, {
-          audioSource: microphones,
-          speechToText: voice.speechToText,
-          speaking: parts.server.speaking,
-          log: say,
-        });
+        answers = await createAnswerCapture(
+          voiceConfig,
+          {
+            audioSource: microphones,
+            speechToText: voice.speechToText,
+            speaking: parts.server.speaking,
+            log: say,
+          },
+          speechDetectors,
+        );
       }
       // The live voice hears the user; without an OpenAI key, speech-to-text does instead.
       // Either way the words are routed the same way and the agent answers itself.
@@ -246,7 +263,7 @@ export async function startVoice(parts: VoiceParts): Promise<Voice> {
       let ears: ((deviceId: string) => Ears) | undefined;
       if (conversation !== undefined && parts.conversation.attention) {
         try {
-          const detectors = await loadSpeechDetectors(
+          const detectors = await speechDetectors(
             voiceConfig.modelsDir,
             voiceConfig.settings.commandCapture,
           );
