@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { ControlClient } from "../../control/control-client.js";
 import type { ViewState } from "../../control/control-protocol.js";
 import type { Prompter } from "./prompts.js";
@@ -31,7 +32,7 @@ export async function waitForState(
       signal.removeEventListener("abort", abort);
     }
     if (found !== undefined) return found;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await sleep(500, undefined, { signal }).catch(() => {});
   }
   throw new Error("stopped waiting");
 }

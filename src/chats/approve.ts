@@ -512,6 +512,7 @@ export async function answeredOnScreen(
   while (!signal.aborted) {
     try {
       const { size } = await stat(transcript);
+      const firstRead = offset === undefined;
       offset ??= Math.max(0, size - transcriptTailBytes);
       if (size > offset) {
         const file = await open(transcript, "r");
@@ -540,8 +541,12 @@ export async function answeredOnScreen(
           }
         }
         if (waiting !== undefined && finished.has(waiting)) return;
-        // An identical call that already had its result is an older one.
-        if (latest !== undefined && !finished.has(latest)) waiting = latest;
+        if (latest !== undefined) {
+          // An identical call that already had its result at the first read is an older one;
+          // one written later with its result is the waiting call, answered within one look.
+          if (!finished.has(latest)) waiting = latest;
+          else if (!firstRead) return;
+        }
       }
     } catch {
       // No transcript (yet); keep asking out loud.
