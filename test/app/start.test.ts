@@ -45,7 +45,11 @@ describe("varys start", () => {
     home = await mkdtemp(join(tmpdir(), "varys-start-"));
     // Varys reads the user's Claude Code history from their home folder; this one has none.
     vi.stubEnv("HOME", home);
-    env = { VARYS_HOME: join(home, ".varys"), HOME: home, PATH: process.env.PATH ?? "" };
+    // Nor any program, whatever the computer that runs the tests has: no agent, git or sound tool.
+    const programs = join(home, "bin");
+    await mkdir(programs);
+    vi.stubEnv("PATH", programs);
+    env = { VARYS_HOME: join(home, ".varys"), HOME: home, PATH: programs };
     await mkdir(join(home, ".varys"), { recursive: true });
     await writeFile(
       join(home, ".varys", "config.json"),
