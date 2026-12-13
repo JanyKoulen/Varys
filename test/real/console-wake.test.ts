@@ -1,30 +1,36 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, inject, it } from "vitest";
 import WebSocket from "ws";
 import { createDownsampler } from "../../src/sensors/pcm.js";
 import { pcm16ToFloat } from "../../src/voice/audio.js";
 import { parseVoiceConfig } from "../../src/voice/config.js";
-import {
-  keywordSpotterModel,
-  kokoroModel,
-  parakeetModel,
-  speechDetectorModel,
-} from "../../src/voice/model-catalog.js";
 import { settingsOf } from "../../src/voice/provider.js";
 import {
   createKokoroTextToSpeech,
   kokoroTextToSpeech,
 } from "../../src/voice/text-to-speech/kokoro.js";
 import { createWakeWord } from "../../src/voice/wake-word.js";
+import { realModels } from "./models.js";
 
-const models = process.env.VARYS_MODELS;
-const enabled = process.env.VARYS_E2E === "1" && models !== undefined && models !== "";
+// The whole way from a microphone to the wake word: the built `varys start`, its console page in
+// a real Chrome given Kokoro saying "Hey Varys" as its microphone. Needs `npm run build` first,
+// which `npm run test:real` does.
 
-describe.skipIf(!enabled)("console microphone reaches the wake word", () => {
+const models = inject("modelsDir");
+const heard = /heard Hey Varys on this computer, listening…/i;
+const chrome = [
+  process.env.VARYS_TEST_CHROME,
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+].find((path) => path !== undefined && path !== "" && existsSync(path));
+
+describe.skipIf(chrome === undefined)("console microphone reaches the wake word", () => {
   const children: ChildProcess[] = [];
 
   afterAll(() => {
@@ -32,20 +38,12 @@ describe.skipIf(!enabled)("console microphone reaches the wake word", () => {
   });
 
   it("hears Kokoro say Hey Varys through the This computer page", async () => {
-    if (models === undefined) throw new Error("VARYS_MODELS is not set");
     const home = await mkdtemp(join(tmpdir(), "varys-e2e-"));
     const modelDir = join(home, "models");
     await mkdir(modelDir, { recursive: true });
-    await symlink(
-      join(models, keywordSpotterModel.target),
-      join(modelDir, keywordSpotterModel.target),
-    );
-    await symlink(join(models, kokoroModel.target), join(modelDir, kokoroModel.target));
-    await symlink(join(models, parakeetModel.target), join(modelDir, parakeetModel.target));
-    await symlink(
-      join(models, speechDetectorModel.target),
-      join(modelDir, speechDetectorModel.target),
-    );
+    for (const spec of realModels) {
+      await symlink(join(models, spec.target), join(modelDir, spec.target));
+    }
     await writeFile(
       join(home, "config.json"),
       `${JSON.stringify({
@@ -74,12 +72,15 @@ describe.skipIf(!enabled)("console microphone reaches the wake word", () => {
     child.stdout?.on("data", (chunk: Buffer) => output.push(chunk.toString()));
     child.stderr?.on("data", (chunk: Buffer) => output.push(chunk.toString()));
     await waitFor(
-      () => output.join("").includes("watching This computer"),
+      () => output.join("").includes("Varys is running."),
       60_000,
       () => output.join(""),
     );
 
-    const page = await openConsole(`https://localhost:${port}/console/`, wav, children);
+    // The console's address carries the key that lets the page in.
+    const consoleUrl = /Console:\s+(\S+)/.exec(output.join(""))?.[1];
+    if (consoleUrl === undefined) throw new Error(`no console address\n${output.join("")}`);
+    const page = await openConsole(consoleUrl, wav, children);
     try {
       await page.click("computer-start");
       await page.waitFor(
@@ -87,14 +88,14 @@ describe.skipIf(!enabled)("console microphone reaches the wake word", () => {
         "the page did not start the microphone",
       );
       await waitFor(
-        () => output.join("").includes("heard Hey Varys on This computer, listening…"),
+        () => heard.test(output.join("")),
         30_000,
         () => `${page.lastState()}\n${output.join("")}`,
       );
     } finally {
       page.close();
     }
-    expect(output.join("")).toContain("heard Hey Varys on This computer, listening…");
+    expect(output.join("")).toMatch(heard);
   }, 180_000);
 });
 
@@ -221,9 +222,10 @@ interface PageState {
 }
 
 async function openConsole(url: string, wav: string, children: ChildProcess[]) {
+  if (chrome === undefined) throw new Error("No Chrome found: set VARYS_TEST_CHROME");
   const userData = await mkdtemp(join(tmpdir(), "varys-chrome-"));
-  const chrome = spawn(
-    "google-chrome",
+  const browser = spawn(
+    chrome,
     [
       "--headless=new",
       "--no-sandbox",
@@ -241,11 +243,11 @@ async function openConsole(url: string, wav: string, children: ChildProcess[]) {
     ],
     { stdio: ["ignore", "pipe", "pipe"] },
   );
-  children.push(chrome);
+  children.push(browser);
   const browserUrl = await new Promise<string>((resolve, reject) => {
     let text = "";
     const timer = setTimeout(() => reject(new Error(`Chrome did not start\n${text}`)), 15_000);
-    chrome.stderr?.on("data", (chunk: Buffer) => {
+    browser.stderr?.on("data", (chunk: Buffer) => {
       text += chunk.toString();
       const match = /DevTools listening on (ws:\/\/\S+)/.exec(text);
       if (match?.[1] !== undefined) {
@@ -253,7 +255,7 @@ async function openConsole(url: string, wav: string, children: ChildProcess[]) {
         resolve(match[1]);
       }
     });
-    chrome.once("exit", (code) => {
+    browser.once("exit", (code) => {
       clearTimeout(timer);
       reject(new Error(`Chrome exited ${code}\n${text}`));
     });
@@ -327,7 +329,7 @@ async function openConsole(url: string, wav: string, children: ChildProcess[]) {
     },
     close() {
       cdp.close();
-      chrome.kill("SIGKILL");
+      browser.kill("SIGKILL");
     },
   };
 }
