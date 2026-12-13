@@ -419,6 +419,13 @@ describe("terminal view keys", () => {
     expect(keyAction({ name: "escape" }, "connected", false)).toEqual({ type: "askQuit" });
     expect(keyAction({ name: "q" }, "connected", false)).toEqual({ type: "askQuit" });
     expect(keyAction({ name: "q" }, "not running", false)).toEqual({ type: "askQuit" });
+    // Esc once, and twice in quick succession, as readline reports them.
+    expect(keyAction({ name: "escape", meta: true, sequence: "\x1b" }, "connected", false)).toEqual(
+      { type: "askQuit" },
+    );
+    expect(
+      keyAction({ name: "escape", meta: true, sequence: "\x1b\x1b" }, "connected", false),
+    ).toEqual({ type: "quit" });
     expect(keyAction({ name: "c", ctrl: true }, "connected", false)).toEqual({ type: "quit" });
     expect(keyAction({ name: "d", ctrl: true }, "connected", false)).toEqual({ type: "quit" });
     expect(keyAction({ name: "escape" }, "connected", true)).toEqual({ type: "unpair" });

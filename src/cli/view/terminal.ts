@@ -104,7 +104,11 @@ export function keyAction(
     }
   }
   // A single Esc or q only asks: a slip, or a script sending keys to the window in front, must not
-  // quit Varys. A second press soon after quits; Ctrl+C quits at once.
+  // quit Varys. A second press soon after quits; Ctrl+C quits at once. Readline joins Esc pressed
+  // twice within half a second into one key, which quits too.
+  if (key.name === "escape" && key.sequence?.startsWith("\x1b\x1b") === true) {
+    return { type: "quit" };
+  }
   if (key.name === "escape" || key.name === "q") return { type: "askQuit" };
   if (key.name === "t") return { type: "theme" };
   if (connection === "not running") {
