@@ -24,7 +24,10 @@ function scene(
     for (let column = 0; column < width; column += 1) {
       const inBlock = column >= x && column < x + 12 && row >= y && row < y + 10;
       const value = Math.max(0, Math.min(255, (inBlock ? 40 : light) + (options.noise?.() ?? 0)));
-      data.set([value, value, value], (row * width + column) * 3);
+      const at = (row * width + column) * 3;
+      data[at] = value;
+      data[at + 1] = value;
+      data[at + 2] = value;
     }
   }
   return { width, height, data };
