@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs Varys for this user, with no admin password, then starts its setup:
 #
-#   curl -fsSL <where this file is served>/install.sh | sh
+#   curl -fsSL https://janykoulen.github.io/Varys/install.sh | sh
 #
 # Run as ./install.sh in a clone of Varys's repository, it builds and installs that clone instead.
 #

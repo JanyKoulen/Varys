@@ -1,7 +1,7 @@
 # Installs Varys for this user on Windows, with no admin rights, then starts its setup. In
 # PowerShell:
 #
-#   irm <where this file is served>/install.ps1 | iex
+#   irm https://janykoulen.github.io/Varys/install.ps1 | iex
 #
 # In a copy of Varys's repository (a clone, or its zip unpacked), double-click install.cmd, or run
 # install.ps1 there: it builds and installs that copy instead.
