@@ -202,7 +202,7 @@ describe("setup wizard", () => {
         varysCommand: async () => "clone",
       }),
     );
-    expect(shown.join("\n")).toContain("or run npm link there to add the command.");
+    expect(shown.join("\n")).toContain("or run install.cmd there to add the command.");
   });
 
   it("says nothing of it when the terminal has the varys command", async () => {

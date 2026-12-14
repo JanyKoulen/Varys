@@ -53,6 +53,7 @@ describe("how this copy of Varys was installed", () => {
         package: root,
         node: join(home, "node"),
         launcher: "/home/ann/.local/bin/varys",
+        launchers: ["/home/ann/.local/bin/varys"],
       },
     });
   });
@@ -122,10 +123,20 @@ describe("how this copy of Varys was installed", () => {
   });
 
   it("puts the command where install.sh does, or where VARYS_BIN_DIR says", () => {
-    expect(installerFolders("/h/.varys", { HOME: "/h" }).launcher).toBe("/h/.local/bin/varys");
-    expect(installerFolders("/h/.varys", { VARYS_BIN_DIR: "/opt/bin" }).launcher).toBe(
+    expect(installerFolders("/h/.varys", { HOME: "/h" }, "linux").launcher).toBe(
+      "/h/.local/bin/varys",
+    );
+    expect(installerFolders("/h/.varys", { VARYS_BIN_DIR: "/opt/bin" }, "linux").launcher).toBe(
       "/opt/bin/varys",
     );
+  });
+
+  it("knows where install.ps1 puts Varys and its command on Windows", () => {
+    const folders = installerFolders(join("h", ".varys"), { HOME: "h" }, "win32");
+    expect(folders.package).toBe(join("h", ".varys", "app", "node_modules", "varys"));
+    expect(folders.launcher).toBe(join("h", ".local", "bin", "varys.cmd"));
+    // Git Bash runs the script beside it.
+    expect(folders.launchers).toEqual([folders.launcher, join("h", ".local", "bin", "varys")]);
   });
 });
 

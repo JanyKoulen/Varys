@@ -35,7 +35,8 @@
     "native",
     "plugin",
     ".claude-plugin",
-    "install.sh"
+    "install.sh",
+    "install.ps1"
   ],
   "engines": {
     "node": ">=22"

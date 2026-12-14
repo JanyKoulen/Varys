@@ -66,7 +66,11 @@ npm install && npm run build
 npx varys
 ```
 
-You need Node.js 22 or newer and Claude Code or Codex, signed in. The first run sets everything up in a few minutes, by asking you a few questions. Then:
+You need Node.js 22 or newer and Claude Code or Codex, signed in. The first run sets everything up in a few minutes, by asking you a few questions.
+
+On Windows, you need no Node.js: download the repository as a zip, unpack it and double-click `install.cmd`. It brings its own Node.js, adds the `varys` command and starts setup.
+
+Then:
 
 ```sh
 varys            # see what Varys hears and sees, and your sessions
