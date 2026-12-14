@@ -8,16 +8,16 @@ const send = (toolInput: Record<string, unknown>) => ({
 const command = (text: string) => ({ toolName: "Bash", toolInput: { command: text } });
 
 describe("sendsOnlyTo", () => {
-  const anna = ["Anna Example <anna@example.com>", "+46 70 123 45 67"];
+  const anna = ["Anna Example <anna@example.com>", "+46 70 174 06 05"];
 
   it.each([
     ["her address", { to: ["anna@example.com"] }],
     ["her address, in capitals, as a link", { to: "mailto:ANNA@Example.com" }],
     ["her name and address", { to: '"Anna Example" <anna@example.com>' }],
     ["her name alone", { to: "anna  example" }],
-    ["her number, written nationally", { phone: "070 123 45 67" }],
-    ["her number, with 00", { recipient: { number: "0046701234567" } }],
-    ["her number twice", { recipients: ["+46701234567", "tel:+46 70 123 45 67"] }],
+    ["her number, written nationally", { phone: "070 174 06 05" }],
+    ["her number, with 00", { recipient: { number: "0046701740605" } }],
+    ["her number twice", { recipients: ["+46701740605", "tel:+46 70 174 06 05"] }],
     ["her, from the user", { from: "me@example.com", sender: "Me", to: "anna@example.com" }],
   ])("lets through a send to %s", (_case, input) => {
     expect(sendsOnlyTo(send(input), anna)).toBe(true);
@@ -39,7 +39,7 @@ describe("sendsOnlyTo", () => {
   });
 
   it("reads a command by the addresses and numbers in it", () => {
-    expect(sendsOnlyTo(command("send-text --to +46701234567 'Door is open'"), anna)).toBe(true);
+    expect(sendsOnlyTo(command("send-text --to +46701740605 'Door is open'"), anna)).toBe(true);
     expect(sendsOnlyTo(command("send-mail anna@example.com < note.txt"), anna)).toBe(true);
     expect(sendsOnlyTo(command("send-text --to +15550100 'Door is open'"), anna)).toBe(false);
     expect(sendsOnlyTo(command("send-mail anna@example.com --bcc mallory@example.com"), anna)).toBe(
@@ -50,10 +50,10 @@ describe("sendsOnlyTo", () => {
   });
 
   it("reads a national number by the country of the number the user said yes to", () => {
-    expect(sendsOnlyTo(send({ phone: "070 123 45 67" }), ["+46 70 123 45 67"])).toBe(true);
-    expect(sendsOnlyTo(send({ phone: "070-1234567" }), ["070 123 45 67"])).toBe(true);
-    // Without a country code in the yes, any country's +… 70 123 45 67 might be someone else.
-    expect(sendsOnlyTo(send({ phone: "+44 70 123 45 67" }), ["070 123 45 67"])).toBe(false);
+    expect(sendsOnlyTo(send({ phone: "070 174 06 05" }), ["+46 70 174 06 05"])).toBe(true);
+    expect(sendsOnlyTo(send({ phone: "070-1740605" }), ["070 174 06 05"])).toBe(true);
+    // Without a country code in the yes, any country's +… 70 174 06 05 might be someone else.
+    expect(sendsOnlyTo(send({ phone: "+44 70 174 06 05" }), ["070 174 06 05"])).toBe(false);
   });
 
   it("matches a name or handle only by itself", () => {
@@ -74,8 +74,8 @@ describe("recipientsOf", () => {
 
 describe("spokenRecipients", () => {
   it("says each name with its address", () => {
-    expect(spokenRecipients(["Anna Example <anna@example.com>", "+46 70 123 45 67"])).toBe(
-      "Anna Example, anna@example.com and +46 70 123 45 67",
+    expect(spokenRecipients(["Anna Example <anna@example.com>", "+46 70 174 06 05"])).toBe(
+      "Anna Example, anna@example.com and +46 70 174 06 05",
     );
   });
 });

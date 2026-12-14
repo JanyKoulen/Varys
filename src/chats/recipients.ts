@@ -9,7 +9,7 @@ import { isShellTool } from "./approve.js";
 interface Recipient {
   /** Lowercased, without a leading @ or #, spaces collapsed. */
   name?: string;
-  /** `email:anna@example.com` or `phone:+46701234567` / `phone:0701234567`. */
+  /** `email:anna@example.com` or `phone:+46701740605` / `phone:0701740605`. */
   address?: string;
 }
 
@@ -45,7 +45,7 @@ function angled(text: string): [string, string | undefined] {
   return [(match[1] ?? "").replace(/^"|"$/g, "").trim(), (match[2] ?? "").trim()];
 }
 
-/** "Anna Example <anna@example.com>", "anna@example.com", "+46 70 123 45 67" or "Anna". */
+/** "Anna Example <anna@example.com>", "anna@example.com", "+46 70 174 06 05" or "Anna". */
 function parse(text: string): Recipient {
   const [label, inside] = angled(text);
   const address = addressOf(inside ?? label);
@@ -139,7 +139,7 @@ export function recipientsOf(
 
 /**
  * Whether a send goes only to people the user said yes to, e.g. "Anna Example
- * <anna@example.com>" or "+46 70 123 45 67". A send whose recipients can't be read isn't.
+ * <anna@example.com>" or "+46 70 174 06 05". A send whose recipients can't be read isn't.
  */
 export function sendsOnlyTo(
   { toolName, toolInput }: { toolName: string; toolInput: Record<string, unknown> },

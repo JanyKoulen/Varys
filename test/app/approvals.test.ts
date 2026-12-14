@@ -180,7 +180,7 @@ describe("approvals", () => {
     const signal = new AbortController().signal;
     const forAnna = {
       about: "the wait for anna_arrived",
-      to: ["Anna", "Anna Example <anna@example.com>", "+46 70 123 45 67"],
+      to: ["Anna", "Anna Example <anna@example.com>", "+46 70 174 06 05"],
     };
 
     it("sends that one without asking, then asks about a second", async () => {
@@ -238,7 +238,7 @@ describe("approvals", () => {
 
     it.each([
       ["her email, in any case", { to: ["ANNA@example.com"], subject: "Door" }],
-      ["her number, written another way", { phone_number: "070-123 45 67", text: "Door" }],
+      ["her number, written another way", { phone_number: "070-174 06 05", text: "Door" }],
       ["her name and address", { recipient: "Anna Example <anna@example.com>" }],
       ["her, from the user's own address", { from: "me@example.com", to: "Anna" }],
     ])("sends to %s without asking", async (_case, toolInput) => {
@@ -269,7 +269,7 @@ describe("approvals", () => {
       const send = {
         toolName: "Bash",
         toolInput: {
-          command: `osascript -e 'tell application "Messages" to send "The door is open." to buddy "+46701234567"'`,
+          command: `osascript -e 'tell application "Messages" to send "The door is open." to buddy "+46701740605"'`,
         },
         sessionId: "s9",
         run: "run-9",

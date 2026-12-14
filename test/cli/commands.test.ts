@@ -1834,7 +1834,7 @@ describe("varys commands", () => {
     it("asks Varys to ask the user now whether the action's message may go out then", async () => {
       const { client, calls } = fakeClient();
       const act = ["when", "anna_arrived", "--action", "Text Anna that the door is open."];
-      const to = ["--send-to", "Anna Example <anna@example.com>", "--send-to", "+46 70 123 45 67"];
+      const to = ["--send-to", "Anna Example <anna@example.com>", "--send-to", "+46 70 174 06 05"];
       const result = await exec([...act, "--send-ok", ...to], { client });
       expect(result.code).toBe(0);
       // The fake Varys gave no yes.
@@ -1846,7 +1846,7 @@ describe("varys commands", () => {
             event: "anna_arrived",
             action: "Text Anna that the door is open.",
             sendOk: true,
-            sendTo: ["Anna Example <anna@example.com>", "+46 70 123 45 67"],
+            sendTo: ["Anna Example <anna@example.com>", "+46 70 174 06 05"],
             by: "a script",
           },
         ],
