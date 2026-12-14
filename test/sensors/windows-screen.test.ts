@@ -3,13 +3,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createScreen, type RunBytes, type RunCommand } from "../../src/sensors/screen.js";
+import { ScreenError } from "../../src/sensors/screen-control.js";
+import { computerScreenHands } from "../../src/sensors/screen-hands.js";
 import { buildWindowsHelper, windowsHelperPath } from "../../src/sensors/windows-helper.js";
 import {
+  createWindowsHands,
   parseFrontApp,
   parseIdle,
   parseWindows,
+  windowsModifiers,
   windowsScreenHelper,
 } from "../../src/sensors/windows-screen.js";
+import { fakeHelper } from "./fake-screen-helper.js";
 
 // A Windows computer with Windows Terminal (500) and Chrome (600) open. Claude Code (900) runs
 // in Windows Terminal under PowerShell; another (990) runs as a service, outside every app.
@@ -195,5 +200,105 @@ describe("building a Windows helper", () => {
     } finally {
       await rm(binDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("Windows' hands", () => {
+  it("asks the helper and reads its answers", async () => {
+    const helper = fakeHelper((request) => {
+      if (request.do === "elements") {
+        return {
+          ok: true,
+          app: "Google Chrome",
+          window: "Inbox",
+          elements: [
+            { role: "Button", name: "Send" },
+            { role: "Edit", name: "To", focused: true },
+          ],
+          more: true,
+        };
+      }
+      if (request.do === "press") return { ok: true, how: "focused" };
+      return { ok: true };
+    });
+    const hands = createWindowsHands({ binDir: "/nowhere", start: helper.start });
+    expect(await hands.elements?.(120)).toEqual({
+      app: "Google Chrome",
+      window: "Inbox",
+      elements: [
+        { role: "Button", name: "Send" },
+        { role: "Edit", name: "To", focused: true },
+      ],
+      more: true,
+    });
+    expect(await hands.press?.(2)).toBe("focused");
+    await hands.scroll(0, -1);
+    await hands.type("Café");
+    expect(helper.requests.map(({ id: _, ...request }) => request)).toEqual([
+      { do: "elements", max: 120 },
+      { do: "press", index: 2 },
+      { do: "scroll", dx: 0, dy: -1 },
+      { do: "type", text: "Café" },
+    ]);
+  });
+
+  it("presses a Mac's shortcut key as ctrl, and says there is no fn key", async () => {
+    expect(windowsModifiers(["cmd", "shift"])).toEqual(["ctrl", "shift"]);
+    expect(windowsModifiers(["cmd", "ctrl", "super"])).toEqual(["ctrl", "win"]);
+    expect(() => windowsModifiers(["fn"])).toThrow("There is no fn key here");
+    const helper = fakeHelper(() => ({ ok: true }));
+    const hands = createWindowsHands({ binDir: "/nowhere", start: helper.start });
+    await hands.keys("l", ["cmd"], 2);
+    expect(helper.requests[0]).toMatchObject({ do: "keys", key: "l", mods: ["ctrl"], repeat: 2 });
+  });
+
+  it("switches to a running app, and starts one from the Start menu when it isn't", async () => {
+    const helper = fakeHelper((request) => {
+      if (request.do === "activate") {
+        return request.app === "chrome"
+          ? { ok: true, app: "Google Chrome" }
+          : { ok: false, error: "not running" };
+      }
+      if (request.do === "launch") {
+        return request.app === "spotify"
+          ? { ok: true, app: "Spotify" }
+          : { ok: false, error: `there is no app called ${request.app}` };
+      }
+      return { ok: false };
+    });
+    const hands = createWindowsHands({ binDir: "/nowhere", start: helper.start });
+    expect(await hands.activate("chrome")).toBe("Google Chrome");
+    expect(await hands.activate("spotify")).toBeUndefined();
+    await hands.open("spotify", "app");
+    await expect(hands.open("nothing", "app")).rejects.toThrow("There is no app called nothing.");
+    await expect(hands.open("C:\\missing.txt", "other")).rejects.toThrow(
+      "Couldn't open C:\\missing.txt.",
+    );
+    expect(helper.requests.at(-1)).toMatchObject({ do: "open", target: "C:\\missing.txt" });
+  });
+
+  it("passes the helper's own failure on as a sentence", async () => {
+    const helper = fakeHelper(() => ({ ok: false, error: "no such element" }));
+    const hands = createWindowsHands({ binDir: "/nowhere", start: helper.start });
+    await expect(hands.press?.(9)).rejects.toThrow("No such element.");
+  });
+
+  it("says why when the helper can't be built", async () => {
+    const hands = createWindowsHands({
+      binDir: "/nowhere",
+      start: async () => {
+        throw new ScreenError("unsupported", "The Windows screen helper: the compiler is missing");
+      },
+    });
+    await expect(hands.keys("a", [], 1)).rejects.toMatchObject({ code: "unsupported" });
+    await expect(hands.open("spotify", "app")).rejects.toMatchObject({ code: "unsupported" });
+  });
+
+  it("are the hands Windows gets", () => {
+    const hands = computerScreenHands({ binDir: "/nowhere", platform: "win32" });
+    expect(hands.elements).toBeDefined();
+    expect(hands.press).toBeDefined();
+    expect(hands.copy).toBeDefined();
+    hands.close();
   });
 });
