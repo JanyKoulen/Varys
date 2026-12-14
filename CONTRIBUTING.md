@@ -6,7 +6,7 @@ Thanks for helping. Varys gives a coding agent eyes, ears and a voice: it hears 
 
 - **Found a bug?** [Open an issue](https://github.com/JanyKoulen/Varys/issues/new/choose) with the output of `varys doctor`. It asks for what we need.
 - **Found a security problem?** Don't open an issue. [SECURITY.md](SECURITY.md) says how to report it privately.
-- **A fix or an idea?** Pull requests from outside aren't taken for now. Open an issue that says what's wrong or what you'd like, and a fix of your own is welcome in it as a diff or a link to your fork.
+- **A fix or an idea?** For now, Varys is maintained by Jany Koulen alone, so pull requests aren't merged yet. That changes soon, and help will be very welcome then. Until then, an issue is the best way to help: say what's wrong or what you'd like, and if you've already fixed it, a diff or a link to your fork in the issue is great.
 
 The core stays small: listen, watch, speak. What Varys is used for (a morning briefing, a doorbell, a workout) belongs in a routine or a skill, not in the code. A pull request that adds a rule for one particular app, site or spoken command won't be merged, but the same idea as an example routine is welcome.
 
