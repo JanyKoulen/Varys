@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { varysHome } from "../core/paths.js";
 import { lineage, processTable } from "../core/processes.js";
 import type { JpegBytes } from "../core/providers.js";
 import { runProgram, runProgramBytes } from "../core/run.js";
@@ -13,6 +14,12 @@ import {
   parseFocus,
   type ScreenFocus,
 } from "./screen-focus.js";
+import {
+  parseFrontApp,
+  parseIdle,
+  parseWindows,
+  windowsScreenHelperPath,
+} from "./windows-screen.js";
 import { clipboardHidden, frontWindow, linuxDisplay } from "./x11.js";
 
 // What this computer's screen shows the user: whether the app in front holds a given process,
@@ -23,7 +30,8 @@ import { clipboardHidden, frontWindow, linuxDisplay } from "./x11.js";
 // selected text and the clipboard (`screen-focus.ts`). It names no app: the app in front is
 // matched by process, up the chat's own process tree. macOS answers everything. Linux takes a
 // picture (grim on Wayland, ImageMagick on X) and names the app in front on X, and reads its
-// window, selection and clipboard there. Elsewhere every answer is "can't tell".
+// window, selection and clipboard there. Windows answers everything through a small helper
+// Varys builds once (native/windows-screen.cs). Elsewhere every answer is "can't tell".
 
 /** Runs a command and resolves with what it printed; rejects when it fails. */
 export type RunCommand = (command: string, args: readonly string[]) => Promise<string>;
@@ -40,6 +48,14 @@ export interface ScreenOptions {
   /** The environment, which says whether a Wayland or X display is there to take a picture of. */
   env?: Readonly<Record<string, string | undefined>>;
   now?: () => number;
+  /**
+   * On Windows, the screen helper's path, built the first time it is asked for; undefined where
+   * it can't be built. By default it is built in `binDir`.
+   */
+  windowsHelper?: () => Promise<string | undefined>;
+  /** Where helpers Varys builds are kept: ~/.varys/bin unless said. */
+  binDir?: string;
+  log?: (line: string) => void;
 }
 
 export interface Screen {
@@ -137,6 +153,15 @@ export function createScreen(
   } = options;
   const mac = platform === "darwin";
   const linux = platform === "linux";
+  const windows = platform === "win32";
+  const windowsHelper =
+    options.windowsHelper ??
+    windowsScreenHelperPath(options.binDir ?? join(varysHome(), "bin"), options.log);
+  /** What the Windows helper answers to `args`; undefined where it can't. */
+  const askWindows = async (...args: string[]) => {
+    const helper = await windowsHelper();
+    return helper === undefined ? undefined : tryRun(helper, args);
+  };
   /** Undefined where the command fails: a question Varys can't answer is "can't tell". */
   const tryRun = (command: string, args: readonly string[]) =>
     run(command, args).catch(() => undefined);
@@ -155,6 +180,11 @@ export function createScreen(
    */
   let lastInput: { at: number; used: Promise<number | undefined> } | undefined;
   const lookAtInput = async (): Promise<number | undefined> => {
+    if (windows) {
+      const out = await askWindows("idle");
+      const ms = out === undefined ? undefined : parseIdle(out);
+      return ms === undefined ? undefined : now() - ms;
+    }
     const out = await tryRun("ioreg", ["-c", "IOHIDSystem", "-d", "4"]);
     const ns = out === undefined ? undefined : parseIdleNs(out);
     return ns === undefined ? undefined : now() - Math.round(ns / 1_000_000);
@@ -220,8 +250,21 @@ export function createScreen(
       : focus;
   };
 
+  /** On Windows: the main screen, shrunk by the helper itself. */
+  const captureWindows = async (): Promise<JpegBytes | undefined> => {
+    const helper = await windowsHelper();
+    if (helper === undefined) return undefined;
+    return step(helper, ["capture", String(longSide), String(quality)]);
+  };
+
   return {
     async inFront(pid) {
+      if (windows) {
+        const out = await askWindows("windows");
+        const table = out === undefined ? undefined : parseWindows(out);
+        if (table?.front === undefined) return undefined;
+        return runsIn(pid, table.front, table.apps, table.parents);
+      }
       if (!mac) return undefined;
       const asn = await frontAsn();
       if (asn === undefined) return undefined;
@@ -235,7 +278,7 @@ export function createScreen(
       return runsIn(pid, front, parseAppPids(list), table);
     },
     async idleMs() {
-      if (!mac) return undefined;
+      if (!mac && !windows) return undefined;
       if (lastInput === undefined || now() - lastInput.at >= inputLookMs) {
         lastInput = { at: now(), used: lookAtInput() };
       }
@@ -244,6 +287,10 @@ export function createScreen(
     },
     async focus() {
       if (linux) return focusLinux();
+      if (windows) {
+        const printed = await askWindows("focus", String(maxText));
+        return printed === undefined ? undefined : parseFocus(printed);
+      }
       if (!mac) return undefined;
       const printed = await tryRun("osascript", [
         "-l",
@@ -256,7 +303,13 @@ export function createScreen(
       return printed === undefined ? undefined : parseFocus(printed);
     },
     async capture() {
-      const picture = mac ? await captureMac() : linux ? await captureLinux() : undefined;
+      const picture = mac
+        ? await captureMac()
+        : linux
+          ? await captureLinux()
+          : windows
+            ? await captureWindows()
+            : undefined;
       if (picture?.length === 0) throw new Error("The screen picture came out empty.");
       return picture;
     },
@@ -266,6 +319,10 @@ export function createScreen(
         const info =
           asn === undefined ? undefined : await tryRun("lsappinfo", ["info", "-only", "name", asn]);
         return info === undefined ? undefined : parseAppName(info);
+      }
+      if (windows) {
+        const out = await askWindows("front");
+        return out === undefined ? undefined : parseFrontApp(out);
       }
       if (!linux || linuxDisplay(env) !== "x11") return undefined;
       return (await frontWindow(tryRun))?.app;

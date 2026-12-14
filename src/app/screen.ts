@@ -22,7 +22,7 @@ import { watchComputerUse } from "./at-computer.js";
 // sees a chat's answer there, and pictures of it for the `watch` tool.
 
 export interface ComputerScreenParts {
-  /** Where the Mac's screen helper is built. */
+  /** Where the Mac's and Windows' screen helpers are built. */
   binDir: string;
   env: NodeJS.ProcessEnv;
   places: Pick<Places, "list" | "userAt">;
@@ -47,7 +47,10 @@ export interface ComputerScreen {
 
 export function startComputerScreen(parts: ComputerScreenParts): ComputerScreen {
   const { env, places } = parts;
-  const screen = createScreen();
+  const screen = createScreen(undefined, undefined, {
+    binDir: parts.binDir,
+    log: (line) => parts.log(line),
+  });
   const context = createScreenContext({
     focus: () => screen.focus(),
     idleMs: () => screen.idleMs(),
