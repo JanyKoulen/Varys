@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { copiers, copyToClipboard, type RunCopier } from "../../src/sensors/clipboard.js";
+import {
+  copiers,
+  copyToClipboard,
+  type RunCopier,
+  windowsCopyScript,
+} from "../../src/sensors/clipboard.js";
 
 function missing(): Error {
   return Object.assign(new Error("spawn xclip ENOENT"), { code: "ENOENT" });
@@ -51,8 +56,24 @@ describe("copyToClipboard", () => {
     });
   });
 
+  it("copies with Windows PowerShell, which reads the text as UTF-8 bytes", async () => {
+    const ran: [string, string[], string][] = [];
+    const run: RunCopier = async (copier, text) => {
+      ran.push([copier.program, copier.args, text]);
+    };
+    await copyToClipboard("Café", { platform: "win32", env: {}, run });
+    expect(ran).toEqual([
+      [
+        "powershell.exe",
+        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", windowsCopyScript],
+        "Café",
+      ],
+    ]);
+    expect(windowsCopyScript).toContain("[Text.Encoding]::UTF8.GetString");
+  });
+
   it("says so where there is no way to copy yet", async () => {
-    await expect(copyToClipboard("text", { platform: "win32" })).rejects.toMatchObject({
+    await expect(copyToClipboard("text", { platform: "freebsd" })).rejects.toMatchObject({
       code: "unsupported",
     });
   });
