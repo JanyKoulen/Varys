@@ -1,6 +1,6 @@
 import type { ChildProcess } from "node:child_process";
 import { errorMessage } from "../core/unknown.js";
-import type { AudioBackend, ComputerAudioSettings } from "./audio-backend.js";
+import { type AudioBackend, type ComputerAudioSettings, EXIT_NO_DEVICE } from "./audio-backend.js";
 import type { AudioPeer, CallAudio } from "./call-audio.js";
 import {
   createPcm16Reader,
@@ -23,9 +23,6 @@ export const COMPUTER_AUDIO_NAME = "Computer speakers and mic";
 
 /** How often the sound system's default microphone and speaker are looked at again. */
 const DEFAULTS_MS = 2000;
-
-/** The Windows helper's exit code when it can't open the microphone or speaker. */
-const EXIT_NO_DEVICE = 2;
 
 /** How often audio that keeps stopping is tried again, once quick tries didn't help. */
 const SLOW_RESTART_MS = 60_000;
@@ -222,7 +219,9 @@ export function createComputerAudioPeer(options: ComputerAudioOptions): Computer
   };
 
   return {
-    echoCancelling: backend.echoCancelling,
+    get echoCancelling() {
+      return backend.echoCancelling;
+    },
     start(callAudio) {
       audio = callAudio;
       launch();

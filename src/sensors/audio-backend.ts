@@ -21,8 +21,11 @@ export interface ComputerAudioSettings {
 export interface AudioBackend {
   /** How the log names it, e.g. "PulseAudio with echo cancelling". */
   label: string;
-  /** Whether the microphone hears Varys's own voice; false makes Varys deaf while it talks. */
-  echoCancelling: boolean;
+  /**
+   * Whether the microphone hears Varys's own voice; false makes Varys deaf while it talks. It may
+   * change once recording starts, as when an echo canceller can't start.
+   */
+  readonly echoCancelling: boolean;
   /**
    * Starts recording (48 kHz mono PCM16 on its stdout) and playing (the same on its stdin).
    * One process may do both.
@@ -44,6 +47,9 @@ export interface AudioBackend {
    */
   followDefaults?(): Promise<boolean>;
 }
+
+/** A helper's exit code when it can't open the microphone or speaker: starting again won't help. */
+export const EXIT_NO_DEVICE = 2;
 
 export type Run = (command: string, args: string[]) => Promise<{ stdout: string }>;
 type Spawn = (command: string, args: string[]) => ChildProcess;

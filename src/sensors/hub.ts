@@ -471,17 +471,18 @@ export function createSensorHub(options: SensorHubOptions = {}): SensorHub {
           });
           // A device that hears its own speaker would hand Varys's voice back as the user's,
           // so while Varys talks there, through the call or a player of its own, it hears
-          // silence instead.
+          // silence instead. A device may find out only once it runs whether it cancels echo.
           let deafUntil = 0;
-          const heard =
-            peer.echoCancelling !== false
-              ? hear
-              : (samples: Int16Array) => {
-                  const at = now();
-                  const playing = session.player !== undefined && activePlayback.has(deviceId);
-                  if (session.mixer.speaking() || playing) deafUntil = at + ECHO_TAIL_MS;
-                  hear(at < deafUntil ? new Int16Array(samples.length) : samples);
-                };
+          const heard = (samples: Int16Array) => {
+            if (peer.echoCancelling !== false) {
+              hear(samples);
+              return;
+            }
+            const at = now();
+            const playing = session.player !== undefined && activePlayback.has(deviceId);
+            if (session.mixer.speaking() || playing) deafUntil = at + ECHO_TAIL_MS;
+            hear(at < deafUntil ? new Int16Array(samples.length) : samples);
+          };
           peer.onClose(() => {
             if (session.peer !== peer) return;
             delete session.peer;
