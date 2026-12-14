@@ -35,10 +35,11 @@ Use this page rather than Varys's source.
   the model knows, `<thing>_appeared` is free. The wait is named `seen_` and its words, such
   as `seen_package_by_front_door`, and like any wait it can take `say` and `action`.
 - **The computer's screen.** When the user talks to Varys, it reads what the screen shows them,
-  through Accessibility on a Mac and X's own tools on a Linux desktop with X11 (`xprop`,
-  `xclip`; not Wayland): the app in front, its window and page, the selected text and what
-  they just copied. Each spoken turn gets it, and `now` gives it too. Password managers'
-  copies and password fields are never read, and nothing is kept: the next read replaces it.
+  through Accessibility on a Mac, UI Automation on Windows and X's own tools on a Linux
+  desktop with X11 (`xprop`, `xclip`; not Wayland): the app in front, its window (on a Mac
+  also its page), the selected text and what they just copied. Each spoken turn gets it, and
+  `now` gives it too. Password managers' copies and password fields are never read, and
+  nothing is kept: the next read replaces it.
 
 ## "This" and "that"
 
