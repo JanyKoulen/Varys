@@ -12,7 +12,8 @@
 // Varys builds it once with the C# compiler that comes with Windows (.NET Framework 4). It is
 // written for that compiler's C# 5.
 //
-// Exits when stdin closes, and with code 2 when the microphone or speaker can't be opened.
+// Exits when stdin closes, and with code 2 when the microphone or speaker can't be opened, after
+// saying why on stderr.
 
 using System;
 using System.IO;
@@ -32,6 +33,8 @@ static class VarysAudio {
   const uint CallbackNull = 0;
   const uint CallbackEvent = 0x00050000;
   const uint WhdrDone = 0x00000001;
+  /** How long a microphone may send nothing but zeros before it is said: 3 s. */
+  const long SilenceBytes = Rate * 2 * 3;
 
   [StructLayout(LayoutKind.Sequential)]
   struct WaveFormat {
@@ -141,33 +144,41 @@ static class VarysAudio {
     IntPtr recorder;
     int status = waveInOpen(out recorder, input, ref format, recorded.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, CallbackEvent);
     if (status != 0) {
-      Say("could not open the microphone (error " + status + "); check Settings > Privacy > Microphone");
+      Say("could not open the microphone: " + Why(status) + ". Check Settings > Privacy & security > Microphone, and that one is plugged in and turned on");
       return 2;
     }
     IntPtr player;
     status = waveOutOpen(out player, output, ref format, IntPtr.Zero, IntPtr.Zero, CallbackNull);
     if (status != 0) {
-      Say("could not open the speaker (error " + status + ")");
+      Say("could not open the speaker: " + Why(status));
       return 2;
     }
 
     IntPtr[] recordHeaders = new IntPtr[RecordChunks];
     for (int i = 0; i < RecordChunks; i++) {
       recordHeaders[i] = NewHeader();
-      waveInPrepareHeader(recorder, recordHeaders[i], HeaderSize);
-      waveInAddBuffer(recorder, recordHeaders[i], HeaderSize);
+      status = waveInPrepareHeader(recorder, recordHeaders[i], HeaderSize);
+      if (status == 0) status = waveInAddBuffer(recorder, recordHeaders[i], HeaderSize);
+      if (status != 0) {
+        Say("could not record from the microphone: " + Why(status));
+        return 2;
+      }
     }
     IntPtr[] playHeaders = new IntPtr[PlayChunks];
     for (int i = 0; i < PlayChunks; i++) {
       playHeaders[i] = NewHeader();
-      waveOutPrepareHeader(player, playHeaders[i], HeaderSize);
+      status = waveOutPrepareHeader(player, playHeaders[i], HeaderSize);
+      if (status != 0) {
+        Say("could not play on the speaker: " + Why(status));
+        return 2;
+      }
       // Free to use until it is written.
       Marshal.WriteInt32(playHeaders[i], FlagsOffset, Marshal.ReadInt32(playHeaders[i], FlagsOffset) | (int)WhdrDone);
     }
 
     status = waveInStart(recorder);
     if (status != 0) {
-      Say("could not start the microphone (error " + status + ")");
+      Say("could not start the microphone: " + Why(status));
       return 2;
     }
 
@@ -178,6 +189,19 @@ static class VarysAudio {
 
     Play(player, playHeaders);
     return 0;
+  }
+
+  /** What a waveIn or waveOut error code means, in words. */
+  static string Why(int status) {
+    switch (status) {
+      case 2: return "Windows has no such device (error 2)";
+      case 3: return "its driver is turned off (error 3)";
+      case 4: return "another app is using it (error 4)";
+      case 6: return "it has no driver (error 6)";
+      case 7: return "Windows is out of memory (error 7)";
+      case 32: return "it can't take 48 kHz 16-bit sound (error 32)";
+      default: return "error " + status;
+    }
   }
 
   static IntPtr NewHeader() {
@@ -202,6 +226,10 @@ static class VarysAudio {
     Stream stdout = Console.OpenStandardOutput();
     byte[] bytes = new byte[ChunkBytes];
     int next = 0;
+    // A microphone that sends only zeros is muted, or kept from desktop apps by Windows: a real
+    // one always hears some noise.
+    long silent = 0;
+    bool silenceChecked = false;
     try {
       while (true) {
         recorded.WaitOne(200);
@@ -211,8 +239,18 @@ static class VarysAudio {
           if (length > 0) {
             Marshal.Copy(DataOf(header), bytes, 0, length);
             stdout.Write(bytes, 0, length);
+            if (!silenceChecked) {
+              silent += length;
+              if (HasSound(bytes, length)) {
+                silenceChecked = true;
+              } else if (silent >= SilenceBytes) {
+                silenceChecked = true;
+                Say("the microphone sends only silence: it may be muted, or Windows keeps desktop apps from it (Settings > Privacy & security > Microphone)");
+              }
+            }
           }
           Marshal.WriteInt32(header, RecordedOffset, 0);
+          Marshal.WriteInt32(header, FlagsOffset, Marshal.ReadInt32(header, FlagsOffset) & ~(int)WhdrDone);
           waveInAddBuffer(recorder, header, HeaderSize);
           next = (next + 1) % headers.Length;
         }
@@ -222,6 +260,13 @@ static class VarysAudio {
       // Varys has gone.
       Environment.Exit(0);
     }
+  }
+
+  static bool HasSound(byte[] bytes, int length) {
+    for (int i = 0; i < length; i++) {
+      if (bytes[i] != 0) return true;
+    }
+    return false;
   }
 
   /** Plays what comes in on stdin, 20 ms at a time, until stdin closes. */

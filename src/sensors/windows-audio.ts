@@ -10,6 +10,15 @@ import { buildWindowsHelper } from "./windows-helper.js";
 // compiler built into Windows makes once (windows-helper.ts), as the Mac's helper is made with
 // Swift.
 
+/** Builds the Windows audio helper, the first time and whenever its source changes. */
+export function buildWindowsAudio(binDir: string, log: (line: string) => void) {
+  return buildWindowsHelper(
+    { file: "windows-audio.cs", name: "varys-audio", what: "the Windows audio helper" },
+    binDir,
+    log,
+  );
+}
+
 /** Windows, through its helper. It has no echo cancelling of its own yet. */
 export async function windowsBackend(
   settings: ComputerAudioSettings,
@@ -17,11 +26,7 @@ export async function windowsBackend(
   log: (line: string) => void,
   deps: BackendDeps = {},
 ): Promise<AudioBackend | { reason: string }> {
-  const built = await buildWindowsHelper(
-    { file: "windows-audio.cs", name: "varys-audio", what: "the Windows audio helper" },
-    binDir,
-    log,
-  );
+  const built = await buildWindowsAudio(binDir, log);
   if (!built.ok) return { reason: built.reason };
   const start = deps.spawn ?? defaultSpawn;
   // The ones config.json names, else Windows' default ones, which it follows as they change.

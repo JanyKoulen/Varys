@@ -144,6 +144,7 @@ describe("setup", () => {
       packageRoot: "/opt/varys",
       platform: "darwin",
       buildMacAudio: async (binDir) => ({ ok: true, path: join(binDir, "varys-audio") }),
+      buildWindowsAudio: async (binDir) => ({ ok: true, path: join(binDir, "varys-audio.exe") }),
       ...overrides,
     };
   }
@@ -372,6 +373,53 @@ describe("setup", () => {
     expect(lines).toContain(
       `Mac audio: not built (${missing}). Until it is, Varys hears and speaks through the console page in Chrome; the next \`varys start\` tries again.`,
     );
+  });
+
+  it("builds the Windows audio helper during setup, so the first start doesn't wait for it", async () => {
+    const built: string[] = [];
+    await setup(
+      { ...options, installModels: false, register: false },
+      deps({
+        platform: "win32",
+        buildWindowsAudio: async (binDir) => {
+          built.push(binDir);
+          return { ok: true, path: join(binDir, "varys-audio.exe") };
+        },
+      }),
+    );
+    expect(built).toEqual([join(root, "varys", "bin")]);
+    expect(lines).toContain(
+      "Computer audio: ready. Varys hears and speaks through this computer's own microphone and speakers.",
+    );
+
+    lines = [];
+    const reason = "the C# compiler that comes with .NET Framework 4 is missing";
+    await setup(
+      { ...options, installModels: false, register: false },
+      deps({ platform: "win32", buildWindowsAudio: async () => ({ ok: false, reason }) }),
+    );
+    expect(lines).toContain(
+      `Computer audio: not built (${reason}). Until it is, Varys hears and speaks through the console page in Chrome; the next \`varys start\` tries again.`,
+    );
+  });
+
+  it("builds nothing on Windows when the computer's own audio is turned off", async () => {
+    let builds = 0;
+    const paths = varysPaths({ VARYS_HOME: join(root, "varys") });
+    await mkdir(paths.home, { recursive: true });
+    await writeFile(paths.config, JSON.stringify({ computerAudio: false }));
+    await setup(
+      { ...options, installModels: false, register: false },
+      deps({
+        platform: "win32",
+        buildWindowsAudio: async (binDir) => {
+          builds += 1;
+          return { ok: true, path: join(binDir, "varys-audio.exe") };
+        },
+      }),
+    );
+    expect(builds).toBe(0);
+    expect(lines.some((line) => line.startsWith("Computer audio:"))).toBe(false);
   });
 
   it("builds nothing when it isn't a Mac or the Mac's audio is turned off", async () => {

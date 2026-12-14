@@ -127,6 +127,7 @@ describe("setup wizard", () => {
       varysCommand: async () => undefined,
       findSpeakers: async () => [],
       platform: "linux",
+      buildWindowsAudio: async (binDir) => ({ ok: true, path: join(binDir, "varys-audio.exe") }),
       macSwitches: {
         check: async () => true,
         ask: async () => true,
@@ -539,6 +540,24 @@ describe("setup wizard", () => {
     expect(built).toEqual([join(root, "varys", "bin")]);
     expect(shown).toContain(
       "✓ Varys hears and speaks through this Mac's own microphone and speakers",
+    );
+  });
+
+  it("builds the Windows audio helper while it asks, before Varys first starts", async () => {
+    const { prompter, shown } = scripted(["Custom", skipped, "OpenAI", "sk-good", "OpenAI", "Sam"]);
+    const built: string[] = [];
+    await runSetupWizard(
+      deps(prompter, {
+        platform: "win32",
+        buildWindowsAudio: async (binDir) => {
+          built.push(binDir);
+          return { ok: true, path: join(binDir, "varys-audio.exe") };
+        },
+      }),
+    );
+    expect(built).toEqual([join(root, "varys", "bin")]);
+    expect(shown).toContain(
+      "✓ Varys hears and speaks through this computer's own microphone and speakers",
     );
   });
 

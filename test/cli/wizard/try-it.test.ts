@@ -204,6 +204,40 @@ describe("trying Varys out at the end of setup", () => {
     expect(shown).toContain('✓ Varys heard you: "Yes."');
   });
 
+  it("says why the computer's own microphone and speaker didn't come on", async () => {
+    const varys = fakeVarys({ answers: ["Yes."] });
+    varys.update({ places: [{ id: "home", name: "Home", devices: {} }] });
+    const { prompter, shown } = scripted([false, false]);
+    await tryIt(
+      prompter,
+      {
+        startVarys: () => {
+          const child = varys.start();
+          const say = (line: string) => child.stdout?.emit("data", Buffer.from(`${line}\n`));
+          // Once the wizard listens, as Varys prints while it starts.
+          setTimeout(() => {
+            say("  Computer audio: Windows audio, without echo cancelling");
+            say(
+              "  Computer audio: could not open the microphone: another app is using it (error 4)",
+            );
+            say("  Computer audio is off: the microphone or speaker could not be opened");
+          }, 1);
+          return child;
+        },
+        client: varys.client,
+        openUrl: async () => {},
+        platform: "win32",
+        soundWaitMs: 20,
+      },
+      { steps },
+    );
+    const problem = shown.indexOf("! No microphone or speaker is on, so Varys can't hear you yet.");
+    expect(shown.slice(problem + 1, problem + 3)).toEqual([
+      "Computer audio: could not open the microphone: another app is using it (error 4)",
+      "Computer audio is off: the microphone or speaker could not be opened",
+    ]);
+  });
+
   it("only says hi, without a microphone to answer with", async () => {
     const varys = fakeVarys({ running: true });
     varys.update({
