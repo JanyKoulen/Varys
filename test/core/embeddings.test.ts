@@ -75,7 +75,7 @@ describe("embeddings", () => {
     const file = join(dir, "deeper", "samples.json");
     await saveSamplesFile(file, samplesText("m1", [{ embedding: [1, 0] }, { embedding: [1] }]));
     expect(await loadSamples(file, "m1", sample)).toEqual([{ embedding: [1, 0] }]);
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
   });
 
   it("reads nothing from another model, a broken file or no file", async () => {

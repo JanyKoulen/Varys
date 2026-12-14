@@ -56,6 +56,9 @@ function fakeClient(sessions: Record<string, { directory: string; parentID?: str
   return { client, prompts, replies };
 }
 
+/** Node listens on a socket file only on macOS and Linux: Windows has named pipes instead. */
+const namedPipesOnly = "Windows has named pipes, not socket files";
+
 describe("Varys's OpenCode bridge", () => {
   let folder: string;
   let reports: { report: Report; inbox: string | undefined }[];
@@ -89,7 +92,8 @@ describe("Varys's OpenCode bridge", () => {
     return bridge;
   };
 
-  it("reports a session's start, prompt, finished turn and end in Claude Code's words", async () => {
+  it("reports a session's start, prompt, finished turn and end in Claude Code's words", async (context) => {
+    context.skip(process.platform === "win32", namedPipesOnly);
     const { client } = fakeClient();
     const bridge = start(client);
     await bridge.event({
@@ -134,7 +138,8 @@ describe("Varys's OpenCode bridge", () => {
     await expect(stat(inbox)).rejects.toThrow();
   });
 
-  it("passes words from the inbox to the session, with the agent and model it last used", async () => {
+  it("passes words from the inbox to the session, with the agent and model it last used", async (context) => {
+    context.skip(process.platform === "win32", namedPipesOnly);
     const { client, prompts } = fakeClient();
     const bridge = start(client);
     await bridge.event({

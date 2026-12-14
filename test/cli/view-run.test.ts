@@ -358,8 +358,10 @@ describe("launchScript", () => {
     const second = await launchScript("echo two");
     try {
       expect(dirname(first)).not.toBe(dirname(second));
-      expect((await stat(dirname(first))).mode & 0o777).toBe(0o700);
-      expect((await stat(first)).mode & 0o777).toBe(0o700);
+      if (process.platform !== "win32") {
+        expect((await stat(dirname(first))).mode & 0o777).toBe(0o700);
+        expect((await stat(first)).mode & 0o777).toBe(0o700);
+      }
       expect(await readFile(first, "utf8")).toBe(
         `#!/bin/sh\nrm -rf '${dirname(first)}'\necho one\n`,
       );

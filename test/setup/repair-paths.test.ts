@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   lastingPath,
@@ -12,8 +13,11 @@ let root: string;
 /** The Node and the copy of Varys that run now, and ones an update took away. */
 let node: string;
 let main: string;
-const oldNode = "/Users/ann/.nvm/versions/node/v22.14.0/bin/node";
-const oldMain = "/Users/ann/Varys-old/dist/cli/main.js";
+// Full paths on this computer: on Windows, on its drive and with backslashes.
+const oldNode = resolve("/Users/ann/.nvm/versions/node/v22.14.0/bin/node");
+const oldMain = resolve("/Users/ann/Varys-old/dist/cli/main.js");
+/** A path as JSON and TOML write it, in quotes and with its backslashes doubled. */
+const quoted = (path: string) => JSON.stringify(path);
 
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "varys-repair-"));
@@ -46,8 +50,8 @@ describe("repairing the paths agents run Varys with", () => {
     const before = [
       'model = "gpt-5"',
       `notify = [`,
-      `  "${oldNode}",`,
-      `  "${oldMain}",`,
+      `  ${quoted(oldNode)},`,
+      `  ${quoted(oldMain)},`,
       `  "notify", "--source", "codex",`,
       `]`,
       "",
@@ -56,17 +60,19 @@ describe("repairing the paths agents run Varys with", () => {
       `args = ["/gone/server.js"]`,
       "",
       "[mcp_servers.varys]",
-      `command = "${oldNode}"`,
-      `args = ["${oldMain}", "mcp", "--tool-timeout", "660"]`,
+      `command = ${quoted(oldNode)}`,
+      `args = [${quoted(oldMain)}, "mcp", "--tool-timeout", "660"]`,
       "tool_timeout_sec = 660",
       "",
     ].join("\n");
     const { changed, log, text } = await repair(file, before, 0o644);
     expect(changed).toEqual([file]);
-    expect(text).toBe(before.replaceAll(oldNode, node).replaceAll(oldMain, main));
+    expect(text).toBe(
+      before.replaceAll(quoted(oldNode), quoted(node)).replaceAll(quoted(oldMain), quoted(main)),
+    );
     // Another server's Node, gone or not, is not Varys's to mend.
     expect(text).toContain('command = "/gone/bin/node"');
-    expect((await stat(file)).mode & 0o777).toBe(0o644);
+    if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o644);
     expect(log).toEqual([
       `${file} ran Varys with a Node that's gone (${oldNode}) and a copy of Varys that's gone (${oldMain}); it runs the one Varys runs on now`,
     ]);
@@ -91,10 +97,13 @@ describe("repairing the paths agents run Varys with", () => {
     const plugin = (path: string) =>
       [
         "// Added by `varys setup`: Varys's plugin for OpenCode, from this copy of Varys.",
-        `export { VarysPlugin } from ${JSON.stringify(`file://${path}`)};`,
+        `export { VarysPlugin } from ${JSON.stringify(pathToFileURL(path).href)};`,
         "",
       ].join("\n");
-    const { text } = await repair(file, plugin("/Users/ann/Varys-old/dist/opencode/plugin.js"));
+    const { text } = await repair(
+      file,
+      plugin(resolve("/Users/ann/Varys-old/dist/opencode/plugin.js")),
+    );
     expect(text).toBe(plugin(join(root, "Varys", "dist", "opencode", "plugin.js")));
   });
 

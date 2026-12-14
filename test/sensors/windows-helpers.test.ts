@@ -7,7 +7,7 @@ import { buildWindowsHelper } from "../../src/sensors/windows-helper.js";
 import { createWindowsHands, windowsScreenHelper } from "../../src/sensors/windows-screen.js";
 
 // The C# helpers built and run for real, with the compiler that comes with Windows: only on
-// Windows, where CI runs this file on its own.
+// Windows, which CI runs the whole suite on too.
 
 describe.runIf(process.platform === "win32")("the Windows helpers on Windows", () => {
   let binDir = "";

@@ -190,7 +190,7 @@ describe("setup wizard", () => {
     );
     const end = shown.slice(shown.indexOf("# Varys is ready, Sam"));
     expect(end[1]).toBe(
-      "- This terminal has no `varys` command: type `npx varys` in ~/Varys wherever this says `varys`, or run ./install.sh there to add the command.",
+      `- This terminal has no \`varys\` command: type \`npx varys\` in ${join("~", "Varys")} wherever this says \`varys\`, or run ./install.sh there to add the command.`,
     );
   });
 

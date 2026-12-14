@@ -1,6 +1,5 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WebSocketServer } from "ws";
@@ -53,12 +52,15 @@ describe("a Codex thread as an open session", () => {
 
   it("finds the shared service's socket under CODEX_HOME", () => {
     expect(codexServiceSocket({ CODEX_HOME: "/x/codex" })).toBe(
-      "/x/codex/app-server-control/app-server-control.sock",
+      join("/x/codex", "app-server-control", "app-server-control.sock"),
     );
   });
 });
 
-describe("Codex's open sessions from its shared service", () => {
+// Node listens on a socket file only on macOS and Linux: Windows has named pipes instead.
+const onSockets = describe.skipIf(process.platform === "win32");
+
+onSockets("Codex's open sessions from its shared service", () => {
   let home: string;
   let server: Server | undefined;
   let methods: string[];
@@ -66,7 +68,7 @@ describe("Codex's open sessions from its shared service", () => {
   beforeEach(async () => {
     // A socket's path holds at most 103 bytes on macOS, and its temporary folder takes about
     // half of them: the service's socket under it wouldn't fit, so CODEX_HOME is under /tmp.
-    home = await mkdtemp(join(process.platform === "win32" ? tmpdir() : "/tmp", "codex-home-"));
+    home = await mkdtemp(join("/tmp", "codex-home-"));
     methods = [];
   });
 

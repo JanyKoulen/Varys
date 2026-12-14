@@ -64,7 +64,7 @@ describe("waits", () => {
     const before = waitsFor();
     await before.when({ event: "doorbell", say: "Someone's at the door.", by: "Claude" });
     await before.saved();
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
 
     const said: string[] = [];
     const lines: string[] = [];

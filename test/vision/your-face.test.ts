@@ -140,7 +140,7 @@ describe("your-face.json", () => {
     const face = createYourFace({ file });
     face.learn(faceOf(3));
     await expect.poll(() => loadFaceSamples(file)).toHaveLength(1);
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
     expect(JSON.parse(await readFile(file, "utf8")).model).toBe("face-embedder-sface");
   });
 

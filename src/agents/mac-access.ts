@@ -1,6 +1,6 @@
 import { open } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { posix } from "node:path";
 import { ProgramError, runProgram } from "../core/run.js";
 import { errorCode, errorMessage } from "../core/unknown.js";
 
@@ -234,7 +234,7 @@ export async function checkPermission(
       case "files": {
         const home = options.home ?? homedir();
         for (const file of fullDiskFiles) {
-          const path = file.startsWith("~/") ? join(home, file.slice(2)) : file;
+          const path = file.startsWith("~/") ? posix.join(home, file.slice(2)) : file;
           const read = await (options.probe ?? probeFile)(path);
           if (read !== "missing") return read === "read";
         }

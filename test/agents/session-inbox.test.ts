@@ -27,6 +27,9 @@ function fakeInbox(path: string): Promise<{ server: Server; lines: string[] }> {
   return new Promise((resolve) => server.listen(path, () => resolve({ server, lines })));
 }
 
+/** Node listens on a socket file only on macOS and Linux: Windows has named pipes instead. */
+const namedPipesOnly = "Windows has named pipes, not socket files";
+
 describe("session inbox", () => {
   let folder: string;
   let server: Server | undefined;
@@ -41,7 +44,8 @@ describe("session inbox", () => {
     await rm(folder, { recursive: true, force: true });
   });
 
-  it("writes one user message line, the format Claude Code takes on its inbox", async () => {
+  it("writes one user message line, the format Claude Code takes on its inbox", async (context) => {
+    context.skip(process.platform === "win32", namedPipesOnly);
     const socket = join(folder, "1.sock");
     const inbox = await fakeInbox(socket);
     server = inbox.server;
@@ -59,7 +63,8 @@ describe("session inbox", () => {
     expect(line.slice(0, -1)).not.toContain("\n");
   });
 
-  it("checks that an inbox answers without sending it anything", async () => {
+  it("checks that an inbox answers without sending it anything", async (context) => {
+    context.skip(process.platform === "win32", namedPipesOnly);
     const socket = join(folder, "2.sock");
     const inbox = await fakeInbox(socket);
     server = inbox.server;
@@ -76,7 +81,8 @@ describe("session inbox", () => {
     });
   });
 
-  it("gives up on an inbox that never closes the connection", async () => {
+  it("gives up on an inbox that never closes the connection", async (context) => {
+    context.skip(process.platform === "win32", namedPipesOnly);
     const socket = join(folder, "2.sock");
     server = createServer(() => {});
     await new Promise<void>((resolve) => server?.listen(socket, resolve));

@@ -52,13 +52,20 @@ describe("autoAllowed", () => {
     expect(await bash(`rm "${join(scratch, "a`reboot`")}"`)).toBeUndefined();
   });
 
-  it("allows removing Claude's scratch files in the temp folder", async () => {
-    expect(await bash(`rm ${join(scratch, "shot.png")}`)).toBeDefined();
-    expect(await bash(`rm -rf ${scratch}`)).toBeDefined();
-    expect(await bash(`rm -f ${join(scratch, "gone-already.txt")}`)).toBeDefined();
-    expect(await bash(`rm ${join(scratch, "*.png")}`)).toBeDefined();
-    expect(await bash("rm shot.png", scratch)).toBeDefined();
-    expect(await bash(`mkdir -p ${join(scratch, "new")}`)).toBeDefined();
+  // A shell reads the backslashes of a Windows path as escapes, so Varys asks for those.
+  it.skipIf(process.platform === "win32")(
+    "allows removing Claude's scratch files in the temp folder",
+    async () => {
+      expect(await bash(`rm ${join(scratch, "shot.png")}`)).toBeDefined();
+      expect(await bash(`rm -rf ${scratch}`)).toBeDefined();
+      expect(await bash(`rm -f ${join(scratch, "gone-already.txt")}`)).toBeDefined();
+      expect(await bash(`rm ${join(scratch, "*.png")}`)).toBeDefined();
+      expect(await bash("rm shot.png", scratch)).toBeDefined();
+      expect(await bash(`mkdir -p ${join(scratch, "new")}`)).toBeDefined();
+    },
+  );
+
+  it("allows writing a new file in the temp folder", async () => {
     expect(
       await autoAllowed("Write", { file_path: join(scratch, "n.txt") }, project, roots),
     ).toBeDefined();
@@ -131,7 +138,7 @@ describe("autoAllowed", () => {
       expect(await autoAllowed("Edit", { file_path: linked }, project, roots)).toBeUndefined();
       expect(await autoAllowed("Write", { file_path: linked }, project, roots)).toBeUndefined();
       // Removing it takes away only that name.
-      expect(await bash(`rm ${linked}`)).toBeDefined();
+      if (process.platform !== "win32") expect(await bash(`rm ${linked}`)).toBeDefined();
     } finally {
       await rm(outside, { recursive: true, force: true });
     }

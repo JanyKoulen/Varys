@@ -51,7 +51,7 @@ describe("takePhoto", () => {
       preview,
     });
     expect(new Uint8Array(await readFile(saved.path))).toEqual(photo);
-    expect((await stat(saved.path)).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect((await stat(saved.path)).mode & 0o777).toBe(0o600);
   });
 
   it("keeps two photos taken in the same second", async () => {
