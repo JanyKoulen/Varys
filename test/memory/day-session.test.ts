@@ -43,7 +43,7 @@ describe("day book", () => {
       sessionId: "s-1",
       briefTurns: 2,
     });
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600);
     expect(JSON.parse(await readFile(file, "utf8"))).toMatchObject({ sessionId: "s-1" });
   });
 

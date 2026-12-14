@@ -549,9 +549,7 @@ describe("opening from the view", () => {
     );
     expect(routine.command).toContain("/Users/alex/.varys/routines");
     expect(routine.command).toContain("routine-format.md");
-    expect(setupCommand("behaviour", paths)?.command).toContain(
-      "/Users/alex/.varys/agent/AGENTS.md",
-    );
+    expect(setupCommand("behaviour", paths)?.command).toContain(join(paths.agent, "AGENTS.md"));
   });
 
   it("opens Codex instead when it is the user's agent", () => {

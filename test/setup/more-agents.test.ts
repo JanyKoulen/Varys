@@ -1,6 +1,7 @@
 import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { agentLabel, agentShortLabel, findSessionAgent } from "../../src/agents/kinds.js";
 import { mcpToolTimeout } from "../../src/cli/commands/mcp.js";
@@ -192,10 +193,9 @@ describe("connecting OpenCode", () => {
     expect(openCodeMcpArgs(cli).at(-1)).toBe("--tool-timeout=60");
     expect(mcpToolTimeout(["--tool-timeout=60"])).toBe(60);
     const plugin = await readFile(moreAgentFiles(home).openCodePlugin, "utf8");
-    expect(plugin).toBe(openCodePluginFile("/opt/varys/dist/opencode/plugin.js"));
-    expect(plugin).toContain(
-      'export { VarysPlugin } from "file:///opt/varys/dist/opencode/plugin.js";',
-    );
+    const entry = join("/opt/varys", "dist", "opencode", "plugin.js");
+    expect(plugin).toBe(openCodePluginFile(entry));
+    expect(plugin).toContain(`export { VarysPlugin } from "${pathToFileURL(entry).href}";`);
     expect(lines.at(-1)).toContain("Restart OpenCode");
   });
 

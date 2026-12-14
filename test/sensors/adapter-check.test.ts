@@ -83,7 +83,7 @@ describe("checking an adapter", () => {
     expect(report.events).toEqual(["doorbell_pressed", "motion"]);
     expect(report.picture).toBe(picturePath);
     expect([...(await readFile(picturePath))]).toEqual([0xff, 0xd8, 0xff, 0xd9]);
-    expect((await stat(picturePath)).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect((await stat(picturePath)).mode & 0o777).toBe(0o600);
     const ok = texts(report.lines, "ok");
     expect(ok[0]).toMatch(/^Said hello in \d+\.\d s, speaking protocol 1\.$/);
     expect(ok).toContain(

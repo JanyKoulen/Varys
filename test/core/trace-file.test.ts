@@ -23,7 +23,7 @@ describe("trace file", () => {
     trace.write("first");
     trace.write("second");
     expect(await readFile(join(dir, "varys-2026-10-22.log"), "utf8")).toBe("first\nsecond\n");
-    expect((await stat(trace.path)).mode & 0o777).toBe(0o600);
+    if (process.platform !== "win32") expect((await stat(trace.path)).mode & 0o777).toBe(0o600);
 
     await writeFile(join(dir, "varys-2026-10-01.log"), "old\n");
     await writeFile(join(dir, "varys-2026-10-23.log"), "");

@@ -136,7 +136,8 @@ describe("createProjects", () => {
   });
 });
 
-describe("folders whose name ends in a space", () => {
+// Windows takes the space off the end of a folder's name.
+describe.skipIf(process.platform === "win32")("folders whose name ends in a space", () => {
   let home: string;
   let history: string;
   let file: string;

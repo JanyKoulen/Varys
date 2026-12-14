@@ -1,6 +1,6 @@
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type Capture,
@@ -44,17 +44,13 @@ describe("how this copy of Varys was installed", () => {
 
   it("knows the copy install.sh made in ~/.varys/app", async () => {
     const home = join(dir, ".varys");
-    const root = await copyAt(".varys", "app", "lib", "node_modules", "varys");
+    // Where this computer's installer puts it: install.sh's folders, or install.ps1's on Windows.
+    const folders = installerFolders(home, env);
+    const root = await copyAt(relative(dir, folders.package));
     expect(await findInstallation(home, { root, env })).toEqual({
       kind: "installer",
       root,
-      folders: {
-        app: join(home, "app"),
-        package: root,
-        node: join(home, "node"),
-        launcher: "/home/ann/.local/bin/varys",
-        launchers: ["/home/ann/.local/bin/varys"],
-      },
+      folders,
     });
   });
 
@@ -78,7 +74,9 @@ describe("how this copy of Varys was installed", () => {
     await mkdir(npx, { recursive: true });
     await writeFile(join(npx, "varys"), "#!/bin/sh\n");
     await chmod(join(npx, "varys"), 0o755);
-    expect(await missingVarysCommand(clone, { PATH: `${npx}:${bin}` }, "linux")).toBe("clone");
+    expect(await missingVarysCommand(clone, { PATH: `${npx}${delimiter}${bin}` }, "linux")).toBe(
+      "clone",
+    );
     const home = join(dir, ".varys");
     const folders = installerFolders(home, { HOME: dir });
     const installed = { kind: "installer", root: folders.package, folders } as const;
@@ -124,10 +122,10 @@ describe("how this copy of Varys was installed", () => {
 
   it("puts the command where install.sh does, or where VARYS_BIN_DIR says", () => {
     expect(installerFolders("/h/.varys", { HOME: "/h" }, "linux").launcher).toBe(
-      "/h/.local/bin/varys",
+      join("/h", ".local", "bin", "varys"),
     );
     expect(installerFolders("/h/.varys", { VARYS_BIN_DIR: "/opt/bin" }, "linux").launcher).toBe(
-      "/opt/bin/varys",
+      join("/opt/bin", "varys"),
     );
   });
 

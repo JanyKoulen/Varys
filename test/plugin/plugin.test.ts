@@ -62,7 +62,9 @@ describe("the Varys plugin for Claude Code", () => {
     try {
       await mkdir(join(home, ".claude"));
       const cli = ["node", "/varys/main.js"];
-      await updateHooks({ locations: hookLocations({}, home), cli, say: () => {} });
+      // The plugin is for macOS and Linux: on Windows, setup adds Varys piece by piece.
+      const platform = "linux";
+      await updateHooks({ locations: hookLocations({}, home), cli, say: () => {}, platform });
       const settings = await readJson(join(home, ".claude", "settings.json"));
       const manifest = await readJson(join(root, "plugin", ".claude-plugin", "plugin.json"));
       const viaSettings = settings.hooks as Record<string, { matcher?: string; hooks: Json[] }[]>;
@@ -88,7 +90,7 @@ describe("the Varys plugin for Claude Code", () => {
                 ? group.matcher === undefined
                   ? `${cli.join(" ")} allowed`
                   : `${cli.join(" ")} allowed --varys-tools`
-                : claudeHookCommand(cli).command;
+                : claudeHookCommand(cli, platform).command;
           expect([...cli, ...args].join(" ")).toBe(command);
         });
       }

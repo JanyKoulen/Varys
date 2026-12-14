@@ -69,7 +69,9 @@ describe("createTapeRecorder", () => {
 
     const [name] = await readdir(dir);
     expect(name).toBe("tape-2026-11-11-134005.jsonl");
-    expect(((await stat(join(dir, name ?? ""))).mode & 0o777).toString(8)).toBe("600");
+    if (process.platform !== "win32") {
+      expect(((await stat(join(dir, name ?? ""))).mode & 0o777).toString(8)).toBe("600");
+    }
     const tape = parseTape(await readFile(join(dir, name ?? ""), "utf8"));
     expect(tape.start).toMatchObject({ user: "Alex", voice: "learning", v: 1 });
     expect(tape.entries).toEqual([{ t: 1500, kind: "wake", device: "mac" }]);

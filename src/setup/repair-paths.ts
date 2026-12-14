@@ -2,7 +2,7 @@ import { existsSync, realpathSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { errorMessage } from "../core/unknown.js";
 import { hookLocations } from "./hooks.js";
 import { moreAgentFiles } from "./more-agents.js";
@@ -93,7 +93,7 @@ const NEAR_LINES = 3;
 function asPath(path: string): string {
   if (!path.startsWith("file://")) return path;
   try {
-    return decodeURIComponent(new URL(path).pathname);
+    return fileURLToPath(path);
   } catch {
     return path;
   }

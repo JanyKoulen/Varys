@@ -84,12 +84,17 @@ describe("agent hooks", () => {
     });
   });
 
-  it("keeps a folder name with $ or a backtick as it is when the shell runs the hook", () => {
-    const folder = "/Users/me/My $tuff/`echo hi`/it's";
-    const { command } = claudeHookCommand(["/bin/echo", `${folder}/main.js`]);
-    const ran = execFileSync("/bin/sh", ["-c", command], { encoding: "utf8" });
-    expect(ran.trim()).toBe(`${folder}/main.js notify --source claude-code`);
-    // Windows keeps double quotes, which its shell reads.
+  it.skipIf(process.platform === "win32")(
+    "keeps a folder name with $ or a backtick as it is when the shell runs the hook",
+    () => {
+      const folder = "/Users/me/My $tuff/`echo hi`/it's";
+      const { command } = claudeHookCommand(["/bin/echo", `${folder}/main.js`]);
+      const ran = execFileSync("/bin/sh", ["-c", command], { encoding: "utf8" });
+      expect(ran.trim()).toBe(`${folder}/main.js notify --source claude-code`);
+    },
+  );
+
+  it("keeps double quotes on Windows, which its shell reads", () => {
     expect(hookQuote("C:\\Program Files\\node.exe", "win32")).toBe('"C:\\Program Files\\node.exe"');
   });
 
