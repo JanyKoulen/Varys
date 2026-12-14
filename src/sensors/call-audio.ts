@@ -55,7 +55,7 @@ export interface AudioPeer {
   /**
    * False when the device's microphone hears its own speaker, as a plain microphone next to a
    * loudspeaker does: Varys then doesn't listen there while it talks. Unset means it cancels
-   * echo, as browsers and the Mac do.
+   * echo, as browsers and the Mac do. Read as each piece of sound comes in, so it may change.
    */
   readonly echoCancelling?: boolean;
   /**

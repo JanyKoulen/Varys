@@ -326,6 +326,29 @@ describe("microphone audio", () => {
     expect(levels).toEqual([500, 0, 0, 500]);
   });
 
+  it("stops listening while Varys talks once a device finds it can't cancel echo", async () => {
+    vi.useFakeTimers();
+    const hub = createSensorHub({ now: () => 0 });
+    const levels: number[] = [];
+    hub.audioSource.onAudio("box", (samples) => levels.push(Math.max(...samples)));
+    const sensor = hub.attach("box", fakeConnection().connection);
+    // As the Windows helper is, until its echo canceller has started or failed.
+    const peer = Object.assign(createFakePeer(), { echoCancelling: true });
+    sensor.call(peer);
+    const hearTone = () => peer.hear(new Int16Array(4800).fill(500));
+
+    const playing = hub.audioSink.play("box", audioStreamOf([tone(1000, 2400)]));
+    await vi.advanceTimersByTimeAsync(0);
+    peer.pull(5);
+    hearTone();
+    peer.echoCancelling = false;
+    hearTone();
+    peer.pull(1);
+    await vi.advanceTimersByTimeAsync(PLAYOUT_MS);
+    await playing;
+    expect(levels).toEqual([500, 0]);
+  });
+
   it("keeps a subscription across reconnects", () => {
     const hub = createSensorHub();
     const heard: number[] = [];
