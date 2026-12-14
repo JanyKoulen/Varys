@@ -152,7 +152,9 @@ describe("the Windows screen", () => {
   });
 });
 
-describe("building a Windows helper", () => {
+// A stand-in compiler written as a shell script, and the real one found where it is missing:
+// on Windows, windows-helpers.test.ts builds with the real one instead.
+describe.skipIf(process.platform === "win32")("building a Windows helper", () => {
   it("compiles its source once, with the libraries it uses from the .NET Framework folder", async () => {
     const dir = await mkdtemp(join(tmpdir(), "varys-csc-"));
     try {
