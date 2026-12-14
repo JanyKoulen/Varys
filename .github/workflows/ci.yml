@@ -49,6 +49,26 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # The C# helpers Windows builds for itself (audio, screen), built and run there. The rest of the
+  # tests aren't run on Windows yet.
+  windows-helpers:
+    name: windows helpers
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      ONNXRUNTIME_NODE_INSTALL: skip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx vitest run test/sensors/windows-helpers.test.ts
+
   secrets:
     name: gitleaks
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
