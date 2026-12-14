@@ -101,7 +101,7 @@ describe("how Varys speaks and listens", () => {
       labels: ["OpenAI", "Parakeet (local)"],
       details: [
         "Handles accents and noise well. Paid, needs an OpenAI API key.",
-        "Accurate in English, works offline. Free, 487 MB download.",
+        "Accurate in English, works offline. Free, 488 MB download.",
       ],
     });
     expect([ears.hearing.name, ears.speaking.name]).toEqual(["parakeet", "kokoro"]);
