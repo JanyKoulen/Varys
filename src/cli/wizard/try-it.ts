@@ -61,6 +61,8 @@ export async function tryIt(
   const { client } = deps;
   p.heading("Starting Varys", options.steps.start);
   let child: ChildProcess | undefined;
+  /** What the Varys started here said about the computer's own audio failing, newest last. */
+  const audioProblems: string[] = [];
   const running = await client.sensors().then(
     () => true,
     () => false,
@@ -79,8 +81,11 @@ export async function tryIt(
     child = deps.startVarys();
     const output: string[] = [];
     const keep = (chunk: Buffer) => {
-      output.push(...chunk.toString("utf8").split(/\r?\n/).filter(Boolean));
+      const lines = chunk.toString("utf8").split(/\r?\n/).filter(Boolean);
+      output.push(...lines);
       output.splice(0, Math.max(0, output.length - 12));
+      audioProblems.push(...lines.map((line) => line.trim()).filter(isAudioProblem));
+      audioProblems.splice(0, Math.max(0, audioProblems.length - 2));
     };
     child.stdout?.on("data", keep);
     child.stderr?.on("data", keep);
@@ -136,6 +141,8 @@ export async function tryIt(
     p.problem(
       `No ${missing.join(" or ")} is on, so Varys can't ${microphoneOn(sound) ? "answer" : "hear"} you yet.`,
     );
+    // Why the computer's own microphone and speaker didn't come on, as Varys said it.
+    for (const line of audioProblems) p.say(line, "quiet");
     if (await p.enter("Press Enter to turn them on in the console page, or Esc to skip.")) {
       const page = `${consoleUrl}#setup`;
       await deps.openUrl(page).catch(() => undefined);
@@ -215,4 +222,9 @@ async function showToday(p: Prompter, deps: TryItDependencies): Promise<void> {
     const why = moved.reason === "failed" ? ` (${moved.detail ?? "it didn't say why"})` : "";
     p.note(`Couldn't open it in the Claude app yet${why}. \`varys today\` opens it any time.`);
   }
+}
+
+/** A line `varys start` prints when the computer's own microphone and speaker fail. */
+function isAudioProblem(line: string): boolean {
+  return /^(Computer|Mac) audio\b/.test(line) && /\b(is off|could not|keeps stopping)\b/.test(line);
 }

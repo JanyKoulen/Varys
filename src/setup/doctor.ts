@@ -977,6 +977,10 @@ async function checkAudio(deps: DoctorDependencies, { pass, note, problem }: Rep
         "page or another device, which needs its browser tab kept open.",
     );
   }
+  const computerAudioSilent = sinceStart.find((line) => line.includes("sends only silence"));
+  if (computerAudioSilent !== undefined) {
+    note(`${computerAudioSilent.trim().slice(0, 240)}.`);
+  }
   const computerAudioStopping = sinceStart.findLast(
     (line) =>
       line.includes("Computer audio keeps stopping") || line.includes("Computer audio is back"),

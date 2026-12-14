@@ -691,6 +691,21 @@ describe("doctor", () => {
     expect(lines.join("\n")).toContain("install pulseaudio-utils or alsa-utils");
   });
 
+  it("notes a microphone that sends only silence", async () => {
+    await healthy();
+    const { logs } = paths();
+    await mkdir(logs, { recursive: true });
+    const silent =
+      "  Computer audio: the microphone sends only silence: it may be muted, or Windows keeps " +
+      "desktop apps from it (Settings > Privacy & security > Microphone)";
+    await writeFile(
+      join(logs, "varys-2026-10-23.log"),
+      ["==== Varys started Fri", silent, "Varys is running."].join("\n"),
+    );
+    await doctor(deps());
+    expect(lines.join("\n")).toContain("Windows keeps desktop apps from it");
+  });
+
   it("notes the computer's own audio that keeps stopping, until it is back", async () => {
     await healthy();
     const { logs } = paths();

@@ -25,9 +25,10 @@ import { type Exec, packageRoot } from "../../setup/plugin.js";
 import {
   addStarterRoutines,
   type BuildMacAudio,
+  type BuildWindowsAudio,
   defaultExec,
+  prepareAudioHelper,
   prepareHome,
-  prepareMacAudio,
 } from "../../setup/setup.js";
 import { faceFileName, faceProgress } from "../../vision/your-face.js";
 import type { ProviderKey } from "../../voice/provider.js";
@@ -67,6 +68,8 @@ export interface WizardDependencies {
   platform?: NodeJS.Platform;
   /** Builds the Mac's audio helper; by default, with the Mac's Swift compiler. */
   buildMacAudio?: BuildMacAudio;
+  /** Builds the Windows audio helper; by default, with the C# compiler that comes with Windows. */
+  buildWindowsAudio?: BuildWindowsAudio;
   /** Finds the speakers and TVs on the network; tests pass their own. */
   findSpeakers?: () => Promise<CastDevice[]>;
   /** Reads and asks for the Mac's permission switches; macOS's own by default. */
@@ -310,14 +313,16 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   p.heading("Found on this computer", step("found"));
   const download = downloads(p, signal);
   download.add(first);
-  // On a Mac, the helper for its own microphone and speakers builds meanwhile.
-  let macAudioBuilt = false;
-  const macAudio = prepareMacAudio(paths, config, {
+  // On a Mac or Windows, the helper for the computer's own microphone and speakers builds
+  // meanwhile, so the first start doesn't wait for it.
+  let audioHelperBuilt = false;
+  const audioHelper = prepareAudioHelper(paths, config, {
     log: quiet,
     platform: deps.platform ?? process.platform,
-    build: deps.buildMacAudio,
+    buildMac: deps.buildMacAudio,
+    buildWindows: deps.buildWindowsAudio,
   }).finally(() => {
-    macAudioBuilt = true;
+    audioHelperBuilt = true;
   });
 
   // The speakers and TVs on the Wi-Fi are looked for meanwhile.
@@ -366,13 +371,16 @@ async function runSteps(deps: WizardDependencies, signal: AbortSignal): Promise<
   const failures = await finishDownloads(p, download);
   const hearing = hearingModels(config);
   const hears = !failures.some(({ installer }) => hearing.includes(modelName(installer)));
-  if (!macAudioBuilt) p.say("Building the Mac audio helper (about half a minute)…", "quiet");
-  const helper = await macAudio;
+  const [helperName, computer, buildTime] = mac
+    ? ["Mac audio helper", "this Mac", "about half a minute"]
+    : ["Windows audio helper", "this computer", "a few seconds"];
+  if (!audioHelperBuilt) p.say(`Building the ${helperName} (${buildTime})…`, "quiet");
+  const helper = await audioHelper;
   if (helper?.ok === true) {
-    p.done("Varys hears and speaks through this Mac's own microphone and speakers");
+    p.done(`Varys hears and speaks through ${computer}'s own microphone and speakers`);
   } else if (helper !== undefined) {
     p.note(
-      `Varys uses the console page in Chrome for sound until the Mac audio helper builds (${helper.reason}).`,
+      `Varys uses the console page in Chrome for sound until the ${helperName} builds (${helper.reason}).`,
     );
   }
   // On a Mac, what macOS lets Varys and its chats use.

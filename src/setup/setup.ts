@@ -11,6 +11,7 @@ import type { VarysPaths } from "../core/paths.js";
 import { errorMessage, recordOrEmpty } from "../core/unknown.js";
 import { ensureAgentWorkspace } from "../memory/workspace.js";
 import { buildMacAudio } from "../sensors/mac-audio.js";
+import { buildWindowsAudio } from "../sensors/windows-audio.js";
 import { pickedKeys } from "../voice/config.js";
 import { type AgentCheck, type ConnectableAgent, connectAgents, findAgents } from "./agents.js";
 import { type CodexTurn, codexTurnNews, settleCodexModel } from "./codex-model.js";
@@ -65,6 +66,8 @@ export interface SetupDependencies {
   platform?: NodeJS.Platform;
   /** Builds the Mac's audio helper; by default, with the Mac's Swift compiler. */
   buildMacAudio?: BuildMacAudio;
+  /** Builds the Windows audio helper; by default, with the C# compiler that comes with Windows. */
+  buildWindowsAudio?: BuildWindowsAudio;
   /**
    * Tries one short Codex turn on the model Varys runs it on, and picks another the account
    * offers when it refuses that one; by default, with the real Codex.
@@ -126,10 +129,12 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
 
   const config = await prepareHome(paths, options, say);
   // Built while the models download, so the first start doesn't wait for it.
-  const macAudio = prepareMacAudio(paths, config, {
+  const platform = deps.platform ?? process.platform;
+  const audioHelper = prepareAudioHelper(paths, config, {
     log: (line) => say(`  ${line}`),
-    platform: deps.platform ?? process.platform,
-    build: deps.buildMacAudio,
+    platform,
+    buildMac: deps.buildMacAudio,
+    buildWindows: deps.buildWindowsAudio,
   });
 
   if (options.installModels) {
@@ -217,8 +222,8 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
     if (news !== undefined) say(`  ${news}`);
   }
 
-  const helper = await macAudio;
-  if (helper !== undefined) say(macAudioLine(helper));
+  const helper = await audioHelper;
+  if (helper !== undefined) say(audioHelperLine(helper, platform));
 
   say("");
   say("Checking everything…");
@@ -257,35 +262,52 @@ export async function setup(options: SetupOptions, deps: SetupDependencies): Pro
 }
 
 export type BuildMacAudio = typeof buildMacAudio;
+export type BuildWindowsAudio = typeof buildWindowsAudio;
 
-/** How setup left the Mac's audio helper: built, or why not. */
-export type MacAudioResult = { ok: true; path: string } | { ok: false; reason: string };
+/** How setup left the computer's audio helper: built, or why not. */
+export type AudioHelperResult = { ok: true; path: string } | { ok: false; reason: string };
 
 /**
- * Builds the small program through which Varys hears and speaks with the Mac's own microphone
- * and speakers, so that `varys start` doesn't stop for it. It is compiled here, with the Mac's
- * Swift compiler, and needs no download and no signing. Resolves with undefined when there is
- * nothing to build: not a Mac, or `"macAudio": false` in config.json.
+ * Builds the small program through which Varys hears and speaks with the computer's own
+ * microphone and speakers, so that `varys start` doesn't stop for it: on a Mac with its Swift
+ * compiler, on Windows with the C# compiler that comes with it. Neither needs a download or
+ * signing. Resolves with undefined when there is nothing to build: Linux, which needs no helper,
+ * or the computer's own audio turned off in config.json.
  */
-export async function prepareMacAudio(
+export async function prepareAudioHelper(
   paths: VarysPaths,
   config: unknown,
-  options: { log: (line: string) => void; platform: NodeJS.Platform; build?: BuildMacAudio },
-): Promise<MacAudioResult | undefined> {
-  if (options.platform !== "darwin") return undefined;
-  if (recordOrEmpty(config).macAudio === false) return undefined;
+  options: {
+    log: (line: string) => void;
+    platform: NodeJS.Platform;
+    buildMac?: BuildMacAudio | undefined;
+    buildWindows?: BuildWindowsAudio | undefined;
+  },
+): Promise<AudioHelperResult | undefined> {
+  const settings = recordOrEmpty(config);
+  const build =
+    options.platform === "darwin" && settings.macAudio !== false
+      ? (options.buildMac ?? buildMacAudio)
+      : options.platform === "win32" && settings.computerAudio !== false
+        ? (options.buildWindows ?? buildWindowsAudio)
+        : undefined;
+  if (build === undefined) return undefined;
   try {
-    const built = await (options.build ?? buildMacAudio)(join(paths.home, "bin"), options.log);
+    const built = await build(join(paths.home, "bin"), options.log);
     return built.ok ? { ok: true, path: built.path } : { ok: false, reason: built.reason };
   } catch (error) {
     return { ok: false, reason: errorMessage(error) };
   }
 }
 
-function macAudioLine(result: MacAudioResult): string {
+function audioHelperLine(result: AudioHelperResult, platform: NodeJS.Platform): string {
+  const [name, own] =
+    platform === "darwin"
+      ? ["Mac audio", "the Mac's own"]
+      : ["Computer audio", "this computer's own"];
   return result.ok
-    ? "Mac audio: ready. Varys hears and speaks through the Mac's own microphone and speakers."
-    : `Mac audio: not built (${result.reason}). Until it is, Varys hears and speaks through ` +
+    ? `${name}: ready. Varys hears and speaks through ${own} microphone and speakers.`
+    : `${name}: not built (${result.reason}). Until it is, Varys hears and speaks through ` +
         "the console page in Chrome; the next `varys start` tries again.";
 }
 

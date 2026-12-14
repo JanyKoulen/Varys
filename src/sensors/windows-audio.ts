@@ -34,7 +34,7 @@ function findWindowsCompiler(env: NodeJS.ProcessEnv = process.env): string | und
  * whenever its source changes. Nothing is downloaded and nothing needs signing. Returns its
  * path, or why it can't.
  */
-async function buildWindowsAudio(
+export async function buildWindowsAudio(
   binDir: string,
   log: (line: string) => void,
   compiler = findWindowsCompiler(),
