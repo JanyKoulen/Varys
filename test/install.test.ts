@@ -353,7 +353,19 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
       script: downloaded,
     });
     expect(run.code).toBe(1);
-    expect(run.out).toContain("Varys isn't on npm yet");
+    expect(run.out).toContain(
+      "npm's package called varys isn't Varys from github.com/JanyKoulen/Varys",
+    );
+    expect(run.out).toContain("git clone https://github.com/JanyKoulen/Varys.git");
+    expect(existsSync(join(run.home, ".varys", "app"))).toBe(false);
+  });
+
+  it("says so when npm can't find Varys, such as with no internet connection", async () => {
+    const downloaded = join(dir, "downloaded-install.sh");
+    await copyFile(script, downloaded);
+    const run = await install([], { npmView: "", script: downloaded });
+    expect(run.code).toBe(1);
+    expect(run.out).toContain("couldn't find Varys on npm. Check the internet connection");
     expect(existsSync(join(run.home, ".varys", "app"))).toBe(false);
   });
 

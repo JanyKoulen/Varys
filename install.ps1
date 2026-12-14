@@ -208,17 +208,21 @@ try {
     $folder
   }
 
-  # Stops unless the npm package `varys` says it comes from this project's repository: until Varys
-  # is published there, the name could belong to someone else. A package says that of itself, so
-  # this keeps out a package that is plainly another project's, not one that pretends.
+  # Stops unless the npm package `varys` says it comes from this project's repository, so a package
+  # of that name from somewhere else, such as another registry, is never installed. A package says
+  # that of itself, so this keeps out a package that is plainly another project's, not one that
+  # pretends.
   function Assert-Published {
     $program, $first = $found.Npm
     $view = @($first | Where-Object { $_ }) + @('view', 'varys', 'repository.url')
-    if (-not (Quietly $program $view).Text.Contains($repository)) {
-      throw ("Varys isn't on npm yet. Install it from a copy instead: download " +
-        "https://$repository as a zip (Code, then Download ZIP), unpack it, and double-click " +
-        'install.cmd in the Varys folder it makes.')
+    $where = (Quietly $program $view).Text
+    if ($where.Contains($repository)) { return }
+    $fromCopy = "install it from a copy: download https://$repository as a zip (Code, then " +
+      'Download ZIP), unpack it, and double-click install.cmd in the Varys folder it makes.'
+    if (-not $where) {
+      throw "couldn't find Varys on npm. Check the internet connection and run this again, or $fromCopy"
     }
+    throw "npm's package called varys isn't Varys from $repository, so nothing was installed. Instead, $fromCopy"
   }
 
   # Whether the folder $folder is a copy of Varys's repository: its source, not a built package.

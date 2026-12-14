@@ -182,14 +182,17 @@ download_node() {
   ticked "Node $("$node" -v | cut -c 2-), only for Varys, in $(short "$private_node")"
 }
 
-# Stops unless the npm package `varys` says it comes from this project's repository: until Varys
-# is published there, the name could belong to someone else. A package says that of itself, so
-# this keeps out a package that is plainly another project's, not one that pretends.
+# Stops unless the npm package `varys` says it comes from this project's repository, so a package
+# of that name from somewhere else, such as another registry, is never installed. A package says
+# that of itself, so this keeps out a package that is plainly another project's, not one that
+# pretends.
 check_published() {
   where=$(npm view varys repository.url 2>/dev/null || true)
+  from_clone="install it from a clone: \`git clone https://$repository.git\`, then run ./install.sh in the Varys folder it makes"
   case $where in
     *"$repository"*) ;;
-    *) fail "Varys isn't on npm yet. Install it from a clone instead: \`git clone https://$repository.git\`, then run ./install.sh in the Varys folder it makes" ;;
+    "") fail "couldn't find Varys on npm. Check the internet connection and run this again, or $from_clone" ;;
+    *) fail "npm's package called varys isn't Varys from $repository, so nothing was installed. Instead, $from_clone" ;;
   esac
 }
 

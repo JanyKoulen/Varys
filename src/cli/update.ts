@@ -62,7 +62,7 @@ export async function updateVarys(context: CommandContext, options: UpdateOption
         if ("problem" in newest) {
           output.err(
             newest.problem === "not published"
-              ? "Varys isn't on npm yet, so there is nothing newer to get. `varys update --from <file>` installs a copy made with `npm pack`."
+              ? "npm has no Varys from github.com/JanyKoulen/Varys, so there is nothing newer to get. `varys update --from <file>` installs a copy made with `npm pack`."
               : "Couldn't ask npm for the newest Varys. Check the internet connection and try again.",
           );
           return 1;

@@ -291,8 +291,27 @@ describe.runIf(runnable)("install.ps1", () => {
       ],
       { cwd: dir, encoding: "utf8", env: environment(home, [], { VARYS_NO_MODIFY_PATH: "1" }) },
     );
-    expect(result.stdout).toContain("Varys isn't on npm yet");
+    expect(result.stdout).toContain(
+      "npm's package called varys isn't Varys from github.com/JanyKoulen/Varys",
+    );
     expect(result.stdout).toContain("PowerShell is still open");
+    expect(existsSync(join(home, ".varys", "app"))).toBe(false);
+  }, 60_000);
+
+  it("says so when npm can't find Varys, such as with no internet connection", async () => {
+    const home = await mkdtemp(join(dir, "home-"));
+    // A Node for Varys whose npm finds nothing.
+    await makeNode(join(home, ".varys", "node"), "");
+    const result = spawnSync(
+      powershell,
+      [
+        "-NoProfile",
+        "-Command",
+        `Get-Content -Raw -LiteralPath '${script}' | Invoke-Expression; 'PowerShell is still open'`,
+      ],
+      { cwd: dir, encoding: "utf8", env: environment(home, [], { VARYS_NO_MODIFY_PATH: "1" }) },
+    );
+    expect(result.stdout).toContain("couldn't find Varys on npm. Check the internet connection");
     expect(existsSync(join(home, ".varys", "app"))).toBe(false);
   }, 60_000);
 

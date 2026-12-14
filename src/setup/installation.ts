@@ -185,8 +185,8 @@ const capture: Capture = async (command, args, env) => {
 };
 
 /**
- * Asks npm for the newest Varys. A package called `varys` that comes from another repository
- * doesn't count: until Varys is published, the name could be someone else's.
+ * Asks npm for the newest Varys. A package called `varys` that comes from another repository,
+ * such as one on another registry, doesn't count.
  */
 export async function newestPublished(
   env: NodeJS.ProcessEnv,

@@ -116,13 +116,13 @@ describe("varys update", () => {
     expect(result).toMatchObject({ code: 0, out: "Varys 1.0.0 is the newest.", ran: [] });
   });
 
-  it("says plainly when Varys isn't on npm yet", async () => {
+  it("says plainly when npm has no Varys of this project's", async () => {
     const result = await update({
       installation: installer(),
       newest: async () => ({ problem: "not published" }),
     });
     expect(result.code).toBe(1);
-    expect(result.err).toContain("Varys isn't on npm yet");
+    expect(result.err).toContain("npm has no Varys from github.com/JanyKoulen/Varys");
     expect(result.ran).toEqual([]);
   });
 
