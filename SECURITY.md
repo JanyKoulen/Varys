@@ -49,7 +49,7 @@ Varys has no server of its own and sends no telemetry.
 - **Nearby speech.** Outside a conversation, clear speech close to a device is first turned into text on your computer, by a small local model, to decide whether it may be meant for Varys: its name or a word that sounds like it, or a sentence shaped like a request or a question. Only that speech goes on to OpenAI transcription, if you chose it, to be sure. Until Varys has learned your voice, that includes anyone's speech close to a device, such as a guest's. Everything else stays on your computer. `"conversation": { "attention": false }` in `config.json` turns this off, so only the wake word opens a conversation.
 - **Your agent's model** gets what you say on each spoken turn, together with the context Varys adds so that "this" and "that" need no explaining: your profile (`memory/profile.md`), a short summary of the room, and what your screen shows as you start talking. That is the app in front, its window title, the text you selected, and text you copied in the last 15 minutes (up to 1,500 characters). The screen is read only as a conversation starts listening, never in the background, and the trace file leaves the selected and copied text out. It goes to the same provider as everything else your agent works on, such as Anthropic for Claude Code.
 - **Passwords and keys on your screen** are left out of what your agent's model gets:
-  - anything a password manager copied, which it marks as concealed or transient (on a Mac the [nspasteboard.org](https://nspasteboard.org) types that password managers such as 1Password set and clipboard managers such as Maccy honour, on Linux KDE's password hint);
+  - anything a password manager copied, which it marks as concealed or transient (on a Mac the [nspasteboard.org](https://nspasteboard.org) types that password managers such as 1Password set and clipboard managers such as Maccy honour, on Windows the formats that keep a copy out of clipboard history, on Linux KDE's password hint);
   - text in password fields, as a selection or in the `screen` tool's list of what a window shows;
   - text that looks like a key, a token, a private key or a password, replaced by `[secret hidden]`: a service's key prefix (the shapes gitleaks and GitHub secret scanning know), a password in an address, a header or `curl -u`, the value of a setting named like `password` or `api_key`, and, in text you selected or copied, a long random string on its own or a password copied by itself.
 
@@ -80,7 +80,7 @@ Tapes are on for everyone: they let `npm run replay` check how a change to Varys
 
 `install.sh` does all its work from one function called on its last line, so a download cut short runs nothing. It needs no admin password. If Node 22 or newer isn't there, it downloads Node and checks it against the SHA-256 list nodejs.org publishes. It writes to `~/.varys` and `~/.local/bin`, and adds one line to your shell's startup file for the `PATH` unless you pass `--no-modify-path`. `varys uninstall` takes it out again.
 
-The Mac and Windows audio helpers are compiled on your computer from the source in `native/`, with the compiler that comes with the system. Varys ships no prebuilt programs of its own.
+The Mac and Windows helpers for audio, the camera and the screen are compiled on your computer from the source in `native/`, with the compiler that comes with the system. Varys ships no prebuilt programs of its own.
 
 ## How the code is kept safe
 
