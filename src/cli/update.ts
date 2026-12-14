@@ -22,12 +22,14 @@ export interface UpdateOptions {
   installation?: Installation;
   newest?: (env: NodeJS.ProcessEnv) => Promise<Newest>;
   run?: RunVisibly;
+  /** The system to update on; this one unless given, for tests. */
+  platform?: NodeJS.Platform;
 }
 
 /**
- * Updates this copy of Varys the way it was installed: install.sh's copy by running its
- * install.sh again, an npm one with npm, Homebrew's with Homebrew. A git checkout is the user's
- * own folder, so it only says the commands. Resolves with the exit code.
+ * Updates this copy of Varys the way it was installed: the installer's copy by running its
+ * install.sh or install.ps1 again, an npm one with npm, Homebrew's with Homebrew. A git checkout
+ * is the user's own folder, so it only says the commands. Resolves with the exit code.
  */
 export async function updateVarys(context: CommandContext, options: UpdateOptions = {}) {
   const { output, env, paths } = context;
@@ -73,11 +75,22 @@ export async function updateVarys(context: CommandContext, options: UpdateOption
       }
       const words =
         installation.kind === "installer"
-          ? ["sh", join(root, "install.sh"), "--no-setup", "--no-modify-path", "--from", spec]
+          ? installerRun(root, spec, options.platform ?? process.platform)
           : ["npm", "install", "--global", "--prefix", installation.prefix, "--no-fund", spec];
       return install(context, options, installation, words);
     }
   }
+}
+
+/** The installer that made this copy, run again to install `spec` over it. */
+function installerRun(root: string, spec: string, platform: NodeJS.Platform): string[] {
+  if (platform !== "win32") {
+    return ["sh", join(root, "install.sh"), "--no-setup", "--no-modify-path", "--from", spec];
+  }
+  // Bypass: PowerShell's script policy refuses any .ps1 file on many computers.
+  const script = join(root, "install.ps1");
+  const flags = ["-NoSetup", "-NoModifyPath", "-From", spec];
+  return ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, ...flags];
 }
 
 async function updateCheckout(context: CommandContext, root: string): Promise<number> {

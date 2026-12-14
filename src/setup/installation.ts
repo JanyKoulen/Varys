@@ -16,7 +16,7 @@ import { packageRoot } from "./plugin.js";
 export type Installation =
   /** A git checkout, such as a clone of the repository: updated with git, never deleted. */
   | { kind: "checkout"; root: string }
-  /** By install.sh, in ~/.varys/app, with the `varys` command in ~/.local/bin. */
+  /** By install.sh or install.ps1, in ~/.varys/app, with the `varys` command in ~/.local/bin. */
   | { kind: "installer"; root: string; folders: InstallerFolders }
   /** By `npm install -g`, under that prefix. */
   | { kind: "npm"; root: string; prefix: string }
@@ -26,7 +26,7 @@ export type Installation =
   /** Anywhere else, e.g. as a package inside another project. */
   | { kind: "elsewhere"; root: string };
 
-/** Where install.sh puts things; see install.sh, which says the same. */
+/** Where the installers put things; see install.sh and install.ps1, which say the same. */
 export interface InstallerFolders {
   /** The npm prefix Varys is installed under. */
   app: string;
@@ -34,25 +34,41 @@ export interface InstallerFolders {
   package: string;
   /** The Node.js downloaded for Varys alone, when the computer had none. */
   node: string;
-  /** The `varys` command. */
+  /** The `varys` command a terminal runs. */
   launcher: string;
+  /** Every file of the `varys` command: on Windows, varys.cmd and a script for Git Bash. */
+  launchers: string[];
 }
 
 export function installerFolders(
   varysHome: string,
   env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
 ): InstallerFolders {
   const app = join(varysHome, "app");
   const binDir = env.VARYS_BIN_DIR || join(env.HOME || homedir(), ".local", "bin");
+  const script = join(binDir, "varys");
+  if (platform === "win32") {
+    const cmd = join(binDir, "varys.cmd");
+    return {
+      app,
+      // npm puts a global package in <prefix>\node_modules on Windows.
+      package: join(app, "node_modules", "varys"),
+      node: join(varysHome, "node"),
+      launcher: cmd,
+      launchers: [cmd, script],
+    };
+  }
   return {
     app,
     package: join(app, "lib", "node_modules", "varys"),
     node: join(varysHome, "node"),
-    launcher: join(binDir, "varys"),
+    launcher: script,
+    launchers: [script],
   };
 }
 
-/** What install.sh writes into files that aren't its own, so they can be found again. */
+/** What the installers write into files that aren't their own, so they can be found again. */
 export const installerMarker = "Varys installer";
 
 async function real(path: string): Promise<string> {
@@ -147,9 +163,11 @@ export type Newest = { version: string } | { problem: "not published" | "unreach
  * it would download on Linux, which Varys never uses.
  */
 export function npmEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  // Windows spells it Path; a second PATH beside it would leave which one wins to chance.
+  const key = pathKey(env);
   return {
     ...env,
-    PATH: [dirname(process.execPath), env.PATH].filter(Boolean).join(delimiter),
+    [key]: [dirname(process.execPath), env[key]].filter(Boolean).join(delimiter),
     ONNXRUNTIME_NODE_INSTALL: "skip",
   };
 }

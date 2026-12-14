@@ -33,7 +33,7 @@ describe("the lines install.sh added", () => {
   });
 });
 
-describe("removing what install.sh made", () => {
+describe("removing what the installer made", () => {
   it("removes Varys, its Node, its command and its PATH lines, and keeps the settings", async () => {
     const varysHome = join(home, ".varys");
     const env = { HOME: home };
@@ -70,6 +70,17 @@ describe("removing what install.sh made", () => {
     expect(existsSync(join(varysHome, "config.json"))).toBe(true);
     expect(existsSync(join(varysHome, "models"))).toBe(true);
     expect(said.join("\n")).toContain("Removed Varys itself");
+  });
+
+  it("removes both files of the varys command install.ps1 made on Windows", async () => {
+    const varysHome = join(home, ".varys");
+    const folders = installerFolders(varysHome, { HOME: home }, "win32");
+    await mkdir(join(home, ".local", "bin"), { recursive: true });
+    for (const launcher of folders.launchers) {
+      await writeFile(launcher, "rem Made by the Varys installer: runs Varys\r\n");
+    }
+    await removeInstallerFiles({ folders, varysHome, userHome: home, env: {}, say: () => {} });
+    expect(folders.launchers.filter((launcher) => existsSync(launcher))).toEqual([]);
   });
 
   it("leaves a varys command it didn't make", async () => {

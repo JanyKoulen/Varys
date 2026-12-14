@@ -104,7 +104,7 @@ fi
 case $(uname -s) in
   Darwin) os=darwin ;;
   Linux) os=linux ;;
-  *) fail "Varys installs this way on macOS and Linux. On Windows: npm install -g varys" ;;
+  *) fail "Varys installs this way on macOS and Linux. On Windows, run install.ps1 in PowerShell" ;;
 esac
 case $(uname -m) in
   x86_64 | amd64) arch=x64 ;;

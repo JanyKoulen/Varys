@@ -59,7 +59,7 @@ async function update(options: UpdateOptions, overrides: Partial<CommandContext>
 const installer = (): Installation => ({
   kind: "installer",
   root,
-  folders: { app: join(dir, "app"), package: root, node: "", launcher: "" },
+  folders: { app: join(dir, "app"), package: root, node: "", launcher: "", launchers: [] },
 });
 
 describe("varys update", () => {
@@ -67,12 +67,35 @@ describe("varys update", () => {
     const result = await update({
       installation: installer(),
       newest: async () => ({ version: "1.1.0" }),
+      platform: "darwin",
     });
     expect(result.ran).toEqual([
       ["sh", join(root, "install.sh"), "--no-setup", "--no-modify-path", "--from", "varys@1.1.0"],
     ]);
     expect(result.out).toContain("Updated Varys from 1.0.0 to 1.1.0.");
     expect(result.code).toBe(0);
+  });
+
+  it("runs install.ps1 again on Windows, past PowerShell's script policy", async () => {
+    const result = await update({
+      installation: installer(),
+      newest: async () => ({ version: "1.1.0" }),
+      platform: "win32",
+    });
+    expect(result.ran).toEqual([
+      [
+        "powershell",
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        join(root, "install.ps1"),
+        "-NoSetup",
+        "-NoModifyPath",
+        "-From",
+        "varys@1.1.0",
+      ],
+    ]);
   });
 
   it("updates an npm copy under its own prefix", async () => {

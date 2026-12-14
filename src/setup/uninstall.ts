@@ -95,9 +95,10 @@ export interface InstallerRemoval {
 }
 
 /**
- * Removes what install.sh made: the copy of Varys, the Node it downloaded, the `varys` command
- * and the PATH line in the shell's startup files. A `varys` command or a line it didn't write
- * stays. Resolves with the number of problems.
+ * Removes what install.sh or install.ps1 made: the copy of Varys, the Node it downloaded, the
+ * `varys` command and the PATH line in the shell's startup files. A `varys` command or a line it
+ * didn't write stays, and so does ~\.local\bin on a Windows user's PATH, where Claude Code keeps
+ * its own command too. Resolves with the number of problems.
  */
 export async function removeInstallerFiles({
   folders,
@@ -107,10 +108,12 @@ export async function removeInstallerFiles({
   say,
 }: InstallerRemoval): Promise<number> {
   let problems = 0;
-  const launcher = await readFile(folders.launcher, "utf8").catch(() => undefined);
-  if (launcher?.includes(installerMarker) === true) {
-    await rm(folders.launcher, { force: true });
-    say(`Removed the varys command, ${folders.launcher}.`);
+  for (const file of folders.launchers) {
+    const launcher = await readFile(file, "utf8").catch(() => undefined);
+    if (launcher?.includes(installerMarker) === true) {
+      await rm(file, { force: true });
+      say(`Removed the varys command, ${file}.`);
+    }
   }
   for (const profile of shellProfiles(userHome, env)) {
     const text = await readFile(profile, "utf8").catch(() => undefined);
