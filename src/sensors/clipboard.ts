@@ -6,6 +6,14 @@ import { ScreenError } from "./screen-control.js";
 // agent's own commands may run in a sandbox that can't reach the clipboard, as Codex's does on
 // a Mac, where `pbcopy` fails.
 
+/**
+ * Windows PowerShell's script that copies the text on its input. It reads the bytes as UTF-8
+ * itself: the console would read them in its own code page and turn "Café" into something else.
+ */
+export const windowsCopyScript =
+  "$text = New-Object IO.MemoryStream; [Console]::OpenStandardInput().CopyTo($text); " +
+  "Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString($text.ToArray()))";
+
 /** A program that takes the text on its input and puts it on the clipboard. */
 interface Copier {
   program: string;
@@ -18,6 +26,10 @@ export function copiers(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = proc
   if (platform === "darwin") {
     // pbcopy reads its input in the locale's encoding: UTF-8 keeps "Café" as it is.
     return [{ program: "pbcopy", args: [], env: { ...env, LANG: "en_US.UTF-8" } }];
+  }
+  if (platform === "win32") {
+    const args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", windowsCopyScript];
+    return [{ program: "powershell.exe", args }];
   }
   if (platform !== "linux") return [];
   const x11 = [
@@ -37,12 +49,14 @@ const runCopier: RunCopier = (copier, text) =>
   new Promise((resolve, reject) => {
     const child = spawn(copier.program, copier.args, {
       stdio: ["pipe", "ignore", "ignore"],
+      windowsHide: true,
       ...(copier.env === undefined ? {} : { env: copier.env }),
     });
+    // Windows PowerShell can take a few seconds to start on a slow computer.
     const timer = setTimeout(() => {
       child.kill();
       reject(new Error(`${copier.program} took too long`));
-    }, 5000);
+    }, 15_000);
     child.once("error", (error) => {
       clearTimeout(timer);
       reject(error);
