@@ -6,8 +6,7 @@ Thanks for helping. Varys gives a coding agent eyes, ears and a voice: it hears 
 
 - **Found a bug?** [Open an issue](https://github.com/JanyKoulen/Varys/issues/new/choose) with the output of `varys doctor`. It asks for what we need.
 - **Found a security problem?** Don't open an issue. [SECURITY.md](SECURITY.md) says how to report it privately.
-- **Small fix?** Send a pull request.
-- **Bigger change?** A new kind of device, agent or voice, or a change to how a conversation works: open an issue first and say what you'd like to do, so nobody builds something that can't be merged.
+- **A fix or an idea?** Pull requests from outside aren't taken for now. Open an issue that says what's wrong or what you'd like, and a fix of your own is welcome in it as a diff or a link to your fork.
 
 The core stays small: listen, watch, speak. What Varys is used for (a morning briefing, a doorbell, a workout) belongs in a routine or a skill, not in the code. A pull request that adds a rule for one particular app, site or spoken command won't be merged, but the same idea as an example routine is welcome.
 
@@ -43,7 +42,7 @@ npm run format                 # fix what Biome can fix by itself
 npm run check:secrets          # scan the whole history for secrets
 ```
 
-CI runs the same checks on Linux and macOS for every pull request, and a pull request is merged only once they pass.
+CI runs the same checks on Linux, macOS and Windows for every pull request, and a pull request is merged only once they pass.
 
 Tests live in `test/`, which mirrors `src/`. They never use a real microphone, camera, speaker, agent or network service: fakes such as those in `test/fakes.ts` stand in for them, and `test/sim` plays whole scenes with everything outside the process faked. A bug fix comes with a test that fails without it.
 
