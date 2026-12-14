@@ -1,50 +1,7 @@
-import type { ChildProcess } from "node:child_process";
-import { EventEmitter } from "node:events";
-import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vitest";
-import { createMacHands, parseElements } from "../../src/sensors/mac-screen.js";
-
-/** A stand-in for the Swift helper: answers each request line with `reply`. */
-function fakeHelper(
-  reply: (request: Record<string, unknown>) => Record<string, unknown> | undefined,
-) {
-  const requests: Record<string, unknown>[] = [];
-  let starts = 0;
-  let current: (EventEmitter & { stdin: PassThrough; stdout: PassThrough }) | undefined;
-  const start = async (): Promise<ChildProcess> => {
-    starts += 1;
-    const stdin = new PassThrough();
-    const stdout = new PassThrough();
-    const child = Object.assign(new EventEmitter(), {
-      stdin,
-      stdout,
-      exitCode: null,
-      signalCode: null,
-      kill: () => true,
-    });
-    stdin.on("data", (chunk: Buffer) => {
-      for (const line of chunk
-        .toString()
-        .split("\n")
-        .filter((each) => each !== "")) {
-        const request = JSON.parse(line) as Record<string, unknown>;
-        requests.push(request);
-        const answer = reply(request);
-        if (answer !== undefined)
-          stdout.write(`${JSON.stringify({ id: request.id, ...answer })}\n`);
-      }
-    });
-    current = child;
-    return child as unknown as ChildProcess;
-  };
-  return {
-    start,
-    requests,
-    starts: () => starts,
-    exit: () => current?.emit("exit", 1),
-    stdinError: (error: Error) => current?.stdin.emit("error", error),
-  };
-}
+import { parseElements } from "../../src/sensors/helper-requests.js";
+import { createMacHands } from "../../src/sensors/mac-screen.js";
+import { fakeHelper } from "./fake-screen-helper.js";
 
 describe("parseElements", () => {
   it("keeps what the helper said in the expected shape and skips the rest", () => {

@@ -6,11 +6,12 @@ import { errorMessage } from "../core/unknown.js";
 // press by the words on it, and reads what is on screen as a short numbered list rather than a
 // picture: the way Voice Control ("Click Done", "Show numbers") and agent tools that read the
 // accessibility tree work, so a move takes one call and no screenshot. Each computer's own way
-// of acting (a Swift helper on a Mac, xdotool on Linux) sits behind `ScreenHands`.
+// of acting (a Swift helper on a Mac, a C# helper on Windows, xdotool on Linux) sits behind
+// `ScreenHands`.
 
 /** One thing on screen a user can press, type in or pick. */
 export interface ScreenElement {
-  /** As the computer names it, e.g. "AXButton", "AXLink", "AXTextField". */
+  /** As the computer names it, e.g. "AXButton" or "AXTextField" on a Mac, "Edit" on Windows. */
   role: string;
   name?: string;
   /** What a field holds, or whether a box is ticked. */
@@ -151,7 +152,7 @@ function actionsIn(step: Partial<Record<(typeof actions)[number], unknown>>): st
 /** How many things a list names at most: enough for a page, few enough to read quickly. */
 const listMax = 120;
 
-/** Roles in words, e.g. "AXTextField" as "text field". */
+/** Roles in words, e.g. "AXTextField" on a Mac and "Edit" on Windows as "text field". */
 const roleWords: Record<string, string> = {
   AXButton: "button",
   AXLink: "link",
@@ -170,6 +171,18 @@ const roleWords: Record<string, string> = {
   AXRow: "row",
   AXCell: "cell",
   AXIncrementor: "stepper",
+  Edit: "text field",
+  Hyperlink: "link",
+  CheckBox: "checkbox",
+  RadioButton: "option",
+  ComboBox: "combo box",
+  MenuItem: "menu item",
+  TabItem: "tab",
+  ListItem: "list item",
+  TreeItem: "tree item",
+  DataItem: "row",
+  SplitButton: "split button",
+  Spinner: "stepper",
 };
 
 function roleWord(role: string): string {

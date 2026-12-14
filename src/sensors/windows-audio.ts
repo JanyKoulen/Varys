@@ -1,10 +1,3 @@
-import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { ProgramError, runProgram } from "../core/run.js";
-import { errorMessage } from "../core/unknown.js";
 import {
   type AudioBackend,
   type BackendDeps,
@@ -13,58 +6,19 @@ import {
   EXIT_NO_DEVICE,
 } from "./audio-backend.js";
 import { eachLine } from "./helper-process.js";
+import { buildWindowsHelper } from "./windows-helper.js";
 
 // The computer's own microphone and speaker on Windows, through a small helper that the C#
-// compiler built into Windows makes once, as the Mac's helper is made with Swift.
+// compiler built into Windows makes once (windows-helper.ts), as the Mac's helper is made with
+// Swift.
 
-function windowsSourcePath(): string {
-  return fileURLToPath(new URL("../../native/windows-audio.cs", import.meta.url));
-}
-
-/** The C# compiler that ships with Windows, as part of .NET Framework 4. */
-function findWindowsCompiler(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  const windows = env.SystemRoot ?? env.windir ?? env.WINDIR ?? "C:\\Windows";
-  for (const folder of ["Framework64", "Framework"]) {
-    const path = join(windows, "Microsoft.NET", folder, "v4.0.30319", "csc.exe");
-    if (existsSync(path)) return path;
-  }
-  return undefined;
-}
-
-/**
- * Builds the Windows helper with the C# compiler built into Windows the first time, and again
- * whenever its source changes. Nothing is downloaded and nothing needs signing. Returns its
- * path, or why it can't.
- */
-export async function buildWindowsAudio(
-  binDir: string,
-  log: (line: string) => void,
-  compiler = findWindowsCompiler(),
-): Promise<{ ok: true; path: string } | { ok: false; reason: string }> {
-  const source = await readFile(windowsSourcePath());
-  const hash = createHash("sha256").update(source).digest("hex").slice(0, 12);
-  const path = join(binDir, `varys-audio-${hash}.exe`);
-  if (existsSync(path)) return { ok: true, path };
-  if (compiler === undefined) {
-    return { ok: false, reason: "the C# compiler that comes with .NET Framework 4 is missing" };
-  }
-  log("building the Windows audio helper (once, a few seconds)…");
-  await mkdir(binDir, { recursive: true });
-  const building = join(binDir, `varys-audio-${hash}.building.exe`);
-  try {
-    await runProgram(
-      compiler,
-      ["/nologo", "/optimize+", "/target:exe", `/out:${building}`, windowsSourcePath()],
-      { timeout: 120_000, windowsHide: true },
-    );
-    await rename(building, path);
-    return { ok: true, path };
-  } catch (error) {
-    await rm(building, { force: true });
-    const said = error instanceof ProgramError ? error.stdout.trim() || error.stderr.trim() : "";
-    const detail = said || errorMessage(error);
-    return { ok: false, reason: `building it failed: ${detail.split("\n").slice(0, 5).join(" ")}` };
-  }
+/** Builds the Windows audio helper, the first time and whenever its source changes. */
+export function buildWindowsAudio(binDir: string, log: (line: string) => void) {
+  return buildWindowsHelper(
+    { file: "windows-audio.cs", name: "varys-audio", what: "the Windows audio helper" },
+    binDir,
+    log,
+  );
 }
 
 /** The helper's exit code when Windows' echo canceller stopped working. */
