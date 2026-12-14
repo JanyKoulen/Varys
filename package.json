@@ -1,7 +1,6 @@
 {
   "name": "varys",
-  "version": "0.0.0",
-  "private": true,
+  "version": "0.1.0",
   "description": "Gives your coding agent eyes, ears and a voice.",
   "license": "MIT",
   "author": "Jany Koulen",
@@ -36,7 +35,8 @@
     "plugin",
     ".claude-plugin",
     "install.sh",
-    "install.ps1"
+    "install.ps1",
+    "npm-shrinkwrap.json"
   ],
   "engines": {
     "node": ">=22"
@@ -44,6 +44,8 @@
   "scripts": {
     "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && tsc -p tsconfig.build.json && node scripts/build-pages.mjs && node scripts/stamp-build.mjs && node -e \"fs.chmodSync('dist/cli/main.js', 0o755)\"",
     "prepare": "node scripts/is-built.mjs || npm run build",
+    "prepack": "node -e \"fs.copyFileSync('package-lock.json', 'npm-shrinkwrap.json')\"",
+    "postpack": "node -e \"fs.rmSync('npm-shrinkwrap.json', { force: true })\"",
     "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.pages.json && tsc -p adapters/tsconfig.json",
     "lint": "biome check .",
     "format": "biome check --write .",

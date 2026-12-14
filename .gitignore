@@ -34,3 +34,7 @@ plans/
 
 # Tapes of real conversations (`varys start` records them in ~/.varys/tapes) stay local.
 tape-*.jsonl
+
+# Made from package-lock.json for the packed package alone (package.json's prepack), so installs
+# with npm 10 and 11 get the tested versions of every dependency; npm 12 reads only package-lock.json.
+npm-shrinkwrap.json
