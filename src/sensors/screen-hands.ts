@@ -3,6 +3,7 @@ import { copyToClipboard } from "./clipboard.js";
 import { createLinuxHands } from "./linux-screen.js";
 import { createMacHands } from "./mac-screen.js";
 import { ScreenError, type ScreenHands } from "./screen-control.js";
+import { createWindowsHands } from "./windows-screen.js";
 
 // Which hands this computer has for screen-control.ts.
 
@@ -40,6 +41,8 @@ export function computerScreenHands(options: ScreenHandsOptions): ScreenHands {
       return createMacHands({ binDir: options.binDir, ...defined({ log: options.log }) });
     case "linux":
       return createLinuxHands();
+    case "win32":
+      return createWindowsHands({ binDir: options.binDir, ...defined({ log: options.log }) });
     default:
       return noHands(
         "Acting on the screen isn't available on this computer yet; tell the user, or do it another way.",

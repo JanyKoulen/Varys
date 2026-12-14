@@ -2,25 +2,22 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { defined } from "../core/defined.js";
 import { runProgram } from "../core/run.js";
-import { hideSecrets } from "../core/secrets.js";
-import { isRecord } from "../core/unknown.js";
 import { copyToClipboard } from "./clipboard.js";
-import { eachLine, stopProcess } from "./helper-process.js";
 import {
-  type ElementList,
-  type FrontWindow,
-  type ScreenElement,
-  ScreenError,
-  type ScreenHands,
-} from "./screen-control.js";
+  type Answer,
+  createHelperRequests,
+  helperError,
+  parseElements,
+  parseFront,
+} from "./helper-requests.js";
+import { type ElementList, ScreenError, type ScreenHands } from "./screen-control.js";
 import { compileSwift, swiftCompilerMissing, swiftHelperPath } from "./swift-helper.js";
 
 // The Mac's hands for screen-control.ts: a small Swift program (native/mac-screen.swift) that
 // reads the front window through the accessibility interface and presses, scrolls and types in
-// it. It stays running, so a move costs a few milliseconds rather than a program's start, and
-// it is built on the Mac the first time, as the audio and camera helpers are.
+// it. It stays running (helper-requests.ts), and it is built on the Mac the first time, as the
+// audio and camera helpers are.
 
 const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -65,42 +62,6 @@ export interface MacHandsOptions {
   open?: OpenCommand;
 }
 
-/** How long one request may take: listing a large page is the slowest. */
-const requestMs = 8000;
-
-type Answer = Record<string, unknown>;
-
-const text = (value: unknown) => (typeof value === "string" ? value : undefined);
-/** Text the screen shows, with any key or password in it hidden before an agent reads it. */
-const shown = (value: unknown) => (typeof value === "string" ? hideSecrets(value) : undefined);
-
-function front(answer: Answer): FrontWindow {
-  return defined({
-    app: text(answer.app),
-    window: shown(answer.window),
-    focused: shown(answer.focused),
-  });
-}
-
-/** The elements in the helper's answer, skipping any it wrote in a shape it shouldn't. */
-export function parseElements(value: unknown): ScreenElement[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item): ScreenElement[] => {
-    if (!isRecord(item) || typeof item.role !== "string") return [];
-    return [
-      {
-        role: item.role,
-        ...defined({
-          name: shown(item.name),
-          value: shown(item.value),
-          focused: item.focused === true ? true : undefined,
-          disabled: item.disabled === true ? true : undefined,
-        }),
-      },
-    ];
-  });
-}
-
 /** How the helper's "not running" reads once passed on. */
 const notRunning = "Not running.";
 
@@ -115,95 +76,27 @@ export function createMacHands(options: MacHandsOptions): ScreenHands {
       return spawn(built.path, [], { stdio: ["pipe", "pipe", "ignore"] });
     });
 
-  let helper: Promise<ChildProcess> | undefined;
+  const helper = createHelperRequests(startHelper);
   /** The app the moves act in behind the user's window, by its process, sent with each one. */
   let aimed: number | undefined;
-  let nextId = 1;
-  const waiting = new Map<
-    number,
-    { resolve: (answer: Answer) => void; reject: (error: Error) => void }
-  >();
-
-  const failAll = (error: Error) => {
-    for (const each of waiting.values()) each.reject(error);
-    waiting.clear();
-  };
-
-  const running = (): Promise<ChildProcess> => {
-    if (helper !== undefined) return helper;
-    const starting = startHelper().then((child) => {
-      eachLine(child.stdout, (line) => {
-        let answer: unknown;
-        try {
-          answer = JSON.parse(line);
-        } catch {
-          return;
-        }
-        if (!isRecord(answer) || typeof answer.id !== "number") return;
-        const entry = waiting.get(answer.id);
-        if (entry === undefined) return;
-        waiting.delete(answer.id);
-        entry.resolve(answer);
-      });
-      const gone = () => {
-        // The next move starts it again.
-        if (helper === starting) helper = undefined;
-        failAll(new ScreenError("failed", "The screen helper stopped; try again."));
-      };
-      child.once("exit", gone);
-      child.once("error", gone);
-      // A helper that stopped makes the next write fail with EPIPE; `gone` already answers that.
-      child.stdin?.on("error", () => {});
-      return child;
-    });
-    // A helper that can't be built or started is tried again on the next move.
-    starting.catch(() => {
-      if (helper === starting) helper = undefined;
-    });
-    helper = starting;
-    return starting;
-  };
 
   const ask = async (request: Record<string, unknown>): Promise<Answer> => {
-    const child = await running();
-    const id = nextId++;
-    const answer = await new Promise<Answer>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        waiting.delete(id);
-        reject(new ScreenError("failed", "The app in front didn't answer in time."));
-      }, requestMs);
-      waiting.set(id, {
-        resolve: (value) => {
-          clearTimeout(timer);
-          resolve(value);
-        },
-        reject: (error) => {
-          clearTimeout(timer);
-          reject(error);
-        },
-      });
-      child.stdin?.write(`${JSON.stringify({ ...request, id })}\n`);
-    });
+    const answer = await helper.ask(request);
     if (answer.ok === true) return answer;
     if (answer.error === "untrusted") {
       throw new ScreenError("untrusted", "macOS hasn't allowed Accessibility for Varys.");
     }
-    throw new ScreenError(
-      "failed",
-      typeof answer.error === "string"
-        ? capitalized(answer.error)
-        : "That didn't work; tell the user, or do it another way.",
-    );
+    throw helperError(answer);
   };
 
   return {
     async front() {
-      return front(await ask({ do: "front" }));
+      return parseFront(await ask({ do: "front" }));
     },
     async elements(max): Promise<ElementList> {
       const answer = await ask({ do: "elements", max, pid: aimed });
       return {
-        ...front(answer),
+        ...parseFront(answer),
         elements: parseElements(answer.elements),
         more: answer.more === true,
       };
@@ -262,18 +155,7 @@ export function createMacHands(options: MacHandsOptions): ScreenHands {
         );
       }
     },
-    async prepare() {
-      await running().catch(() => {});
-    },
-    close() {
-      const current = helper;
-      helper = undefined;
-      failAll(new ScreenError("failed", "Varys is stopping."));
-      void current?.then(stopProcess, () => {});
-    },
+    prepare: () => helper.prepare(),
+    close: () => helper.close(),
   };
-}
-
-function capitalized(text: string): string {
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
 }

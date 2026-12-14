@@ -52,6 +52,11 @@ export interface WindowsHelper {
   references?: readonly string[];
 }
 
+type Built = { ok: true; path: string } | { ok: false; reason: string };
+
+/** Builds under way in this process, by the helper's path: the screen and the hands share one. */
+const underWay = new Map<string, Promise<Built>>();
+
 /**
  * Builds a helper the first time, and again whenever its source changes. Nothing is downloaded
  * and nothing needs signing. Returns its path, or why it can't.
@@ -61,9 +66,25 @@ export async function buildWindowsHelper(
   binDir: string,
   log: (line: string) => void,
   compiler = findWindowsCompiler(),
-): Promise<{ ok: true; path: string } | { ok: false; reason: string }> {
+): Promise<Built> {
   const path = await windowsHelperPath(binDir, helper.file, helper.name);
   if (existsSync(path)) return { ok: true, path };
+  const building = underWay.get(path) ?? compile(helper, path, binDir, log, compiler);
+  underWay.set(path, building);
+  try {
+    return await building;
+  } finally {
+    underWay.delete(path);
+  }
+}
+
+async function compile(
+  helper: WindowsHelper,
+  path: string,
+  binDir: string,
+  log: (line: string) => void,
+  compiler: string | undefined,
+): Promise<Built> {
   if (compiler === undefined) {
     return { ok: false, reason: "the C# compiler that comes with .NET Framework 4 is missing" };
   }
