@@ -246,11 +246,15 @@ describe("screen", () => {
     await expect(screen.capture()).rejects.toThrow("import failed: unable to open X server");
   });
 
-  it("can't take a picture or name the app on Windows", async () => {
+  it("can't take a picture or name the app on Windows without its helper", async () => {
     const never = async (): Promise<never> => {
       throw new Error("never asked");
     };
-    const windows = createScreen(never, "win32", { runBytes: never, env: { DISPLAY: ":0" } });
+    const windows = createScreen(never, "win32", {
+      runBytes: never,
+      env: { DISPLAY: ":0" },
+      windowsHelper: async () => undefined,
+    });
     expect(await windows.capture()).toBeUndefined();
     expect(await windows.frontApp()).toBeUndefined();
   });

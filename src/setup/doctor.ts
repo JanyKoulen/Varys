@@ -104,6 +104,8 @@ export interface DoctorDependencies {
   learned?: () => Promise<Record<"voice" | "face", Learned>>;
   /** This copy of Varys, whose plugin Claude Code should have; by default, the one running. */
   packageRoot?: string;
+  /** The system whose agents are checked: OpenCode has Varys's plugin everywhere but Windows. */
+  platform?: NodeJS.Platform;
   /** Each local model and whether it is installed; by default, read from the models folder. */
   models?: (
     config: unknown,
@@ -586,6 +588,7 @@ async function checkMoreAgents(
     cli,
     cursorRunsClaudeHooks,
     packageRoot: deps.packageRoot ?? packageRoot(),
+    ...defined({ platform: deps.platform }),
   });
   for (const { agent, state, file } of statuses) {
     const name = moreAgentNames[agent];

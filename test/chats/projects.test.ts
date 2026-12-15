@@ -56,7 +56,8 @@ describe("createProjects", () => {
 
   /** A Claude Code history folder whose transcript ran in `folder`. */
   const ran = async (folder: string, at: number) => {
-    const dir = join(history, folder.replaceAll("/", "-"));
+    // Claude Code names the folder after the path, with each character but a letter or digit as "-".
+    const dir = join(history, folder.replace(/[^A-Za-z0-9]/g, "-"));
     await mkdir(dir, { recursive: true });
     await mkdir(folder, { recursive: true });
     const transcript = join(dir, "s.jsonl");

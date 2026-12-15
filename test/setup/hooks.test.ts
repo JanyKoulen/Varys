@@ -45,16 +45,27 @@ describe("agent hooks", () => {
     return trust;
   };
   const install = () =>
-    updateHooks({ locations: locations(), cli, say: (line) => lines.push(line), trustCodex });
+    // A Mac's or Linux's hooks; Windows's are checked on their own below.
+    updateHooks({
+      locations: locations(),
+      cli,
+      say: (line) => lines.push(line),
+      trustCodex,
+      platform: "linux",
+    });
   const remove = () => updateHooks({ locations: locations(), say: (line) => lines.push(line) });
   const claudeSettings = async () =>
     JSON.parse(await readFile(join(home, ".claude", "settings.json"), "utf8"));
 
   it("builds hook commands that survive spaces in paths", () => {
-    expect(claudeHookCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toEqual({
+    expect(
+      claudeHookCommand(["/Applications/My Tools/node", "/srv/varys/main.js"], "darwin"),
+    ).toEqual({
       command: "'/Applications/My Tools/node' /srv/varys/main.js notify --source claude-code",
     });
-    expect(claudeApproveCommand(["/Applications/My Tools/node", "/srv/varys/main.js"])).toEqual({
+    expect(
+      claudeApproveCommand(["/Applications/My Tools/node", "/srv/varys/main.js"], "darwin"),
+    ).toEqual({
       command: "'/Applications/My Tools/node' /srv/varys/main.js approve",
     });
     // It runs before every tool call: the shell answers alone while no spoken yes waits.
@@ -175,7 +186,7 @@ describe("agent hooks", () => {
       codex: false,
       codexHooks: false,
     });
-    expect(await hookStatus(locations(), cli)).toMatchObject({ claudeCurrent: true });
+    expect(await hookStatus(locations(), cli, "linux")).toMatchObject({ claudeCurrent: true });
   });
 
   it("on Windows, installs Claude Code hooks as a program and its arguments, and knows them", async () => {
@@ -288,15 +299,15 @@ describe("agent hooks", () => {
   it("tells hooks of this copy in a folder with a space from another copy's", async () => {
     const spaced = ["/usr/bin/node", "/home/sam/My Apps/varys/dist/cli/main.js"];
     await mkdir(join(home, ".claude"));
-    await updateHooks({ locations: locations(), cli: spaced, say: () => {} });
+    await updateHooks({ locations: locations(), cli: spaced, say: () => {}, platform: "linux" });
     // Set up by this copy before it had the PreToolUse hook.
     const settings = await claudeSettings();
     delete settings.hooks.PreToolUse;
     await writeFile(join(home, ".claude", "settings.json"), JSON.stringify(settings));
-    const state = await hookStatus(locations(), spaced);
+    const state = await hookStatus(locations(), spaced, "linux");
     expect(state).toMatchObject({ claudeCurrent: false, claudeMissing: ["PreToolUse"] });
     expect(state.claudeRuns).toBeUndefined();
-    expect(await hookStatus(locations(), cli)).toMatchObject({
+    expect(await hookStatus(locations(), cli, "linux")).toMatchObject({
       claudeRuns: "/home/sam/My Apps/varys/dist/cli/main.js",
     });
   });
@@ -332,7 +343,7 @@ describe("agent hooks", () => {
     await writeFile(join(home, ".codex", "config.toml"), config);
     await install();
     expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(config);
-    expect(await hookStatus(locations(), cli)).toMatchObject({
+    expect(await hookStatus(locations(), cli, "linux")).toMatchObject({
       codex: false,
       codexTaken: "terminal-notifier -title Codex",
     });
@@ -346,7 +357,7 @@ describe("agent hooks", () => {
       join(home, ".codex", "config.toml"),
       `notify = [\n${lines}]\nmodel = "gpt-6"\n`,
     );
-    expect(await hookStatus(locations(), cli)).toMatchObject({
+    expect(await hookStatus(locations(), cli, "linux")).toMatchObject({
       codex: true,
       codexCurrent: false,
       codexRuns: "/old/varys/dist/cli/main.js",
@@ -355,7 +366,10 @@ describe("agent hooks", () => {
     expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe(
       `${codexNotifyLine(cli)}\nmodel = "gpt-6"\n`,
     );
-    expect(await hookStatus(locations(), cli)).toMatchObject({ codex: true, codexCurrent: true });
+    expect(await hookStatus(locations(), cli, "linux")).toMatchObject({
+      codex: true,
+      codexCurrent: true,
+    });
     await remove();
     expect(await readFile(join(home, ".codex", "config.toml"), "utf8")).toBe('model = "gpt-6"\n');
   });
@@ -401,7 +415,7 @@ describe("agent hooks", () => {
     // A turn's end still comes from the notify line, so it isn't reported twice.
     expect((await codexHooks()).hooks.Stop).toBeUndefined();
     expect(lines.join("\n")).toContain("type /hooks in Codex");
-    expect(await hookStatus(locations(), cli)).toMatchObject({
+    expect(await hookStatus(locations(), cli, "linux")).toMatchObject({
       codex: true,
       codexHooks: true,
       codexHooksCurrent: true,
@@ -463,7 +477,7 @@ describe("agent hooks", () => {
       event: "Stop",
       command: codexHookCommand(cli),
     });
-    expect(await hookStatus(locations(), cli)).toMatchObject({ codexHooksCurrent: true });
+    expect(await hookStatus(locations(), cli, "linux")).toMatchObject({ codexHooksCurrent: true });
     // The user's own program goes: the notify line becomes Varys's, and the Stop hook goes.
     await writeFile(join(home, ".codex", "config.toml"), "");
     await install();
