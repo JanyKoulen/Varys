@@ -81,7 +81,11 @@ async function real(path: string): Promise<string> {
 /** How the copy of Varys at `root` (by default, this one) was installed. */
 export async function findInstallation(
   varysHome: string,
-  { root = packageRoot(), env = process.env }: { root?: string; env?: NodeJS.ProcessEnv } = {},
+  {
+    root = packageRoot(),
+    env = process.env,
+    platform = process.platform,
+  }: { root?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {},
 ): Promise<Installation> {
   if (await exists(join(root, ".git"))) return { kind: "checkout", root };
   const folders = installerFolders(varysHome, env);
@@ -96,7 +100,11 @@ export async function findInstallation(
   if (basename(modules) === "node_modules") {
     const lib = dirname(modules);
     if (basename(lib) === "lib") return { kind: "npm", root, prefix: dirname(lib) };
-    if (process.platform === "win32") return { kind: "npm", root, prefix: lib };
+    // A project's own node_modules looks the same on Windows; only a global install puts the
+    // command beside it, where a project's goes in node_modules/.bin.
+    if (platform === "win32" && (await exists(join(lib, "varys.cmd")))) {
+      return { kind: "npm", root, prefix: lib };
+    }
   }
   return { kind: "elsewhere", root };
 }

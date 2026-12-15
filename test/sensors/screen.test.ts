@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseProcessTable } from "../../src/core/processes.js";
 import {
   createScreen,
@@ -246,12 +246,44 @@ describe("screen", () => {
     await expect(screen.capture()).rejects.toThrow("import failed: unable to open X server");
   });
 
-  it("can't take a picture or name the app on Windows", async () => {
+  it("can't take a picture or name the app on Windows without its helper", async () => {
     const never = async (): Promise<never> => {
       throw new Error("never asked");
     };
-    const windows = createScreen(never, "win32", { runBytes: never, env: { DISPLAY: ":0" } });
+    const windows = createScreen(never, "win32", {
+      runBytes: never,
+      env: { DISPLAY: ":0" },
+      windowsHelper: async () => undefined,
+    });
     expect(await windows.capture()).toBeUndefined();
     expect(await windows.frontApp()).toBeUndefined();
+  });
+
+  it("waits on close for the commands still running, and starts none after", async () => {
+    let finish = () => {};
+    const asked: string[] = [];
+    const screen = createScreen(
+      (command) => {
+        asked.push(command);
+        return new Promise((resolve) => {
+          finish = () => resolve("");
+        });
+      },
+      "win32",
+      { windowsHelper: async () => "varys-screen.exe" },
+    );
+    const answer = screen.frontApp();
+    await vi.waitFor(() => expect(asked).toEqual(["varys-screen.exe"]));
+    let closed = false;
+    const closing = screen.close().then(() => {
+      closed = true;
+    });
+    await Promise.resolve();
+    expect(closed).toBe(false);
+    finish();
+    await closing;
+    await answer;
+    expect(await screen.frontApp()).toBeUndefined();
+    expect(asked).toHaveLength(1);
   });
 });

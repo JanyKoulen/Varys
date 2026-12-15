@@ -113,6 +113,19 @@ try {
   # npm for the Node $node: the npm beside it, run by that Node itself, so neither npm.ps1, which
   # PowerShell's script policy may refuse, nor another Node is ever in the way. Otherwise the npm
   # on the PATH.
+  # Not Get-FileHash: Windows PowerShell started from PowerShell 7 (as install.cmd is from a
+  # PowerShell 7 terminal) inherits its module path and can't load that command.
+  function Get-Sha256([string]$path) {
+    $stream = [IO.File]::OpenRead($path)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+      return [BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', ''
+    } finally {
+      $sha.Dispose()
+      $stream.Dispose()
+    }
+  }
+
   function Find-Npm([string]$node) {
     $cli = [IO.Path]::Combine((Split-Path $node), 'node_modules', 'npm', 'bin', 'npm-cli.js')
     if (Test-Path -LiteralPath $cli -PathType Leaf) { return @($node, $cli) }
@@ -177,7 +190,7 @@ try {
       } catch {
         throw "couldn't download $folder/${file}: $($_.Exception.Message)"
       }
-      if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sum) {
+      if ((Get-Sha256 $zip) -ne $sum) {
         throw "the Node download doesn't match its published checksum, so it wasn't used"
       }
       $unpacked = Join-Path $work 'unpacked'

@@ -11,7 +11,7 @@ import {
 } from "./helper-process.js";
 import { alsaBackend, pulseBackend } from "./linux-audio.js";
 import { startSpeechPacer } from "./speech-pacer.js";
-import { windowsBackend } from "./windows-audio.js";
+import { type buildWindowsAudio, windowsBackend } from "./windows-audio.js";
 
 // The computer's own microphone and speaker on Linux and Windows, without a browser tab, so a
 // box with no screen can run Varys: one of the ways to record and play (linux-audio.ts,
@@ -242,6 +242,8 @@ export interface StartComputerAudioOptions {
   settings: ComputerAudioSettings;
   log: (line: string) => void;
   platform?: NodeJS.Platform;
+  /** Builds the Windows audio helper; by default with the C# compiler that comes with Windows. */
+  buildWindowsAudio?: typeof buildWindowsAudio;
 }
 
 /**
@@ -258,7 +260,13 @@ export async function startComputerAudio(
   try {
     let backend: AudioBackend | undefined;
     if (platform === "win32") {
-      const found = await windowsBackend(settings, options.binDir, log);
+      const found = await windowsBackend(
+        settings,
+        options.binDir,
+        log,
+        {},
+        options.buildWindowsAudio,
+      );
       if ("reason" in found) {
         off(found.reason);
         return undefined;
