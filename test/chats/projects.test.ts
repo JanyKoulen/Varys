@@ -78,7 +78,7 @@ describe("createProjects", () => {
     expect(list.list()[1]?.words).toEqual(["personal website"]);
     const text = await readFile(file, "utf8");
     expect(text).toContain("# Projects");
-    expect(text).toContain("folder: ~/code/personal-website");
+    expect(text).toContain(`folder: ${join("~", "code", "personal-website")}`);
   });
 
   it("never changes what the user wrote, and learns new folders", async () => {
@@ -236,6 +236,8 @@ describe("Windows folders", () => {
     expect(tilde("c:\\Users\\Ann Lee\\code", home)).toBe("~\\code");
     expect(tilde("D:\\work\\site", home)).toBe("D:\\work\\site");
     expect(untilde("~\\code\\site", home)).toBe("C:\\Users\\Ann Lee\\code\\site");
+    // Written with forward slashes, it is still the folder Claude Code names with backslashes.
+    expect(untilde("~/code/site", home)).toBe("C:\\Users\\Ann Lee\\code\\site");
   });
 
   it("offers project folders, not hidden, temporary or Varys's own ones", () => {
@@ -248,5 +250,8 @@ describe("Windows folders", () => {
     expect(offered("C:\\Users\\Ann Lee\\.config\\tool")).toBe(false);
     expect(offered("C:\\Users\\Ann Lee\\AppData\\Local\\Temp\\run-1")).toBe(false);
     expect(offered("C:\\Users\\Ann Lee\\Varys General\\notes")).toBe(false);
+    // A folder written in projects.md with forward slashes is the same folder.
+    expect(offered("C:/Users/Ann Lee/Varys General/notes")).toBe(false);
+    expect(offered(untilde("~/AppData/Local/Temp/run-1", home))).toBe(false);
   });
 });
