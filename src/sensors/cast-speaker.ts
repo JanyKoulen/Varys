@@ -140,7 +140,9 @@ export function createCastSpeaker(options: {
     const socket = connect({
       host: where.address,
       port: where.port,
-      // A Cast device's certificate is its own; Google's apps don't check it either.
+      // A Cast device's certificate is self-signed and no CA vouches for it. Google's senders
+      // check who the device is through Cast's own device authentication instead, which Varys
+      // doesn't do, so someone on the network could pose as the speaker (SECURITY.md).
       rejectUnauthorized: false,
       timeout: connectMs,
     });
