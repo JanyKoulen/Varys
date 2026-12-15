@@ -10,7 +10,10 @@ export const command: Command = {
       summary: "Take Varys out of your agents and off this computer",
       details: "Your settings in ~/.varys stay, unless you add --all.",
       options: [
-        ["--all", "Also delete ~/.varys: settings, keys, downloaded models and logs"],
+        [
+          "--all",
+          "Also delete ~/.varys (settings, keys, models, logs) and stop trusting its certificate",
+        ],
         ["--yes", "Don't ask first"],
       ],
     },
