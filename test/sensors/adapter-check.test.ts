@@ -7,7 +7,9 @@ import { findAdapter, readAdapter, shippedAdaptersFolder } from "../../src/senso
 
 /** A small adapter that behaves as its first argument says. */
 const program = `
+import { writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
+writeFileSync("pid", String(process.pid));
 const write = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
 const mode = process.argv[2] ?? "good";
 if (mode === "silent") setInterval(() => {}, 1000);
@@ -106,6 +108,9 @@ describe("checking an adapter", () => {
     });
     expect(report.ok).toBe(false);
     expect(texts(report.lines, "fail")).toEqual(["It didn't say hello within 0.1 seconds."]);
+    // Stopped and gone by the time it reports, not left running in its folder.
+    const pid = Number(await readFile(join(dir, "doorbell", "pid"), "utf8"));
+    expect(() => process.kill(pid, 0)).toThrow();
   });
 
   it("fails one that prints its secret, and hides it in what it reports", async () => {

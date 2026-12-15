@@ -197,9 +197,13 @@ export async function checkAdapter(adapter: Adapter, options: CheckOptions): Pro
   // Varys's own wait for hello ends this one, by stopping it.
   await waitFor(() => seen.hello !== undefined || stopped !== undefined || exit !== undefined);
   const lastWords = () => (said.length > 0 ? `: ${said.at(-1)}` : "");
-  const finish = () => {
+  const finish = async () => {
     talk.end();
-    if (exit === undefined) child.kill("SIGKILL");
+    if (exit === undefined) {
+      child.kill("SIGKILL");
+      // Reported once it has gone, so none of it is left running or holding its folder.
+      await waitFor(() => exit !== undefined, 5000);
+    }
     for (const line of said) say("ok", `It said: ${line}`);
     return report();
   };
@@ -209,7 +213,7 @@ export async function checkAdapter(adapter: Adapter, options: CheckOptions): Pro
     if (stopped !== undefined) say("fail", sentence(stopped));
     else say("fail", `It stopped before saying hello (${exit?.how})${lastWords()}.`);
     lines.push(...unreadLines(seen));
-    return finish();
+    return await finish();
   }
   say("ok", `Said hello in ${secondsOf(hello.ms)}, speaking protocol ${hello.protocol}.`);
 
@@ -230,7 +234,7 @@ export async function checkAdapter(adapter: Adapter, options: CheckOptions): Pro
       say("warn", "It kept running after its input closed; it should stop then.");
     else say("ok", "Stopped when its input closed.");
   }
-  return finish();
+  return await finish();
 }
 
 /** What it wrote that Varys can't read, if anything. */
