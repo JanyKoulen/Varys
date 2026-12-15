@@ -2,6 +2,16 @@
 
 Varys listens to a microphone, watches cameras and hands what you say to a coding agent that can act on your computer. This page says what it trusts, what it keeps, what leaves your computer, and how to report a problem.
 
+## At a glance
+
+- **No account, no cloud service, no telemetry.** Varys runs on your computer and has no server of its own.
+- **Waiting is local.** The wake word, your voice, faces, people, things and sounds are picked out by small models on your computer. Nothing goes out until speech seems meant for Varys or one of your routines runs.
+- **It never records audio or video.** It keeps a week of text transcripts, readable only by you.
+- **What leaves goes to providers you chose:** your agent's model (such as Anthropic for Claude Code) and, if you picked one, your voice provider (OpenAI or ElevenLabs). [What leaves your computer](#what-leaves-your-computer) has every case.
+- **Risky steps are asked first.** In Varys's own runs, sending, deleting, pushing and paying wait for your yes. Your other sessions keep their own permission settings.
+- **Only you get in.** The console opens only on this computer, with a key. Phones and boards pair with a one-time code. Varys's certificate can't vouch for any site on the internet.
+- **No admin rights.** It installs for you alone, and `varys uninstall` takes it out.
+
 ## Reporting a vulnerability
 
 Please report it privately through GitHub: the **Security** tab of this repository, then **Report a vulnerability**. Don't open a public issue for it.
@@ -57,7 +67,7 @@ Varys has no server of its own and sends no telemetry.
 - **Agent notifications.** The starter routine that tells you when an agent finishes (on by default) gives your agent's model the first sentence of that session's last message, its folder name and the recent events, on every finish or notification. Delete `routines/agent-done.md` to stop it.
 - **Camera frames and screenshots** go to your agent's model only when a run asks for one: a look, a watch, a wait that has to see something, or a routine with `attach_frame`.
 - **Models** download from fixed addresses at pinned versions, and each file is checked against its SHA-256 before use.
-- **Updates.** Run from a git clone, each `varys start` runs `git fetch` on the clone's `origin` to say when a newer Varys is out. An install from a package doesn't.
+- **Updates.** Run from a git clone, each `varys start` runs `git fetch` on the clone's `origin` to say when a newer Varys is out. An installed Varys asks the npm registry for the newest version only when you run `varys update`.
 
 ## What stays on your computer, and for how long
 
@@ -68,6 +78,8 @@ Everything below is readable only by you, in folders only you can open.
 | Trace: what Varys heard, asked your agent, and what the agent did | `~/.varys/logs/` | 7 days |
 | Tapes: when speech was heard, the words made of it, what the voice provider sent, where your words went (never audio) | `~/.varys/tapes/` | 7 days |
 | Your voice and face, as numbers that describe them, never audio or pictures | `~/.varys/your-voice.json`, `~/.varys/your-face.json` | until you delete them |
+| Faces of people you asked Varys to remember, as numbers | `~/.varys/people.json` | until you say "forget" them or delete it |
+| Pictures `varys look` and `varys watch` save for an agent | `~/Varys General/.frames/` | about an hour |
 | Photos you ask for | `~/Pictures/Varys/` | until you delete them |
 | Keys, settings, paired devices, certificates | `~/.varys/` | until you delete them |
 | The last settings that worked, kept in case `config.json` gets a mistake, so a second copy of any key in it | `~/.varys/config.last-good.json` | until you delete it |
@@ -78,14 +90,18 @@ Tapes are on for everyone: they let `npm run replay` check how a change to Varys
 
 ## Installing
 
-`install.sh` does all its work from one function called on its last line, so a download cut short runs nothing. It needs no admin password. If Node 22 or newer isn't there, it downloads Node and checks it against the SHA-256 list nodejs.org publishes. It writes to `~/.varys` and `~/.local/bin`, and adds one line to your shell's startup file for the `PATH` unless you pass `--no-modify-path`. `varys uninstall` takes it out again.
-
-The Mac and Windows helpers for audio, the camera and the screen are compiled on your computer from the source in `native/`, with the compiler that comes with the system. Varys ships no prebuilt programs of its own.
+- **The one-line installers** are `install.sh` and `install.ps1` from this repository, served on GitHub Pages by a workflow each time they change on `main`. Read them before you run them: they're short and commented.
+- **What they install.** The `varys` package from the npm registry, after checking that the package says it comes from this repository. It ships with `npm-shrinkwrap.json`, which pins its dependencies to the versions tested here (npm 12 and later ignore that file). Run from a clone, the installer builds that clone instead, with its locked dependencies (`npm ci`).
+- **A cut-off download runs nothing.** `install.sh` does all its work from one function called on its last line, and `install.ps1` is one block, so a script cut short stops before doing anything.
+- **No admin rights.** Everything goes in your own folders: `~/.varys` (Varys and, if needed, Node) and the `varys` command in `~/.local/bin`. `install.sh` adds one line to your shell's startup file for the `PATH` unless you pass `--no-modify-path`; `install.ps1` adds the folder to your own `PATH` unless you pass `-NoModifyPath`.
+- **Node.js.** If Node 22 or newer isn't there, the installer downloads Node from nodejs.org and checks it against the SHA-256 list nodejs.org publishes before using it.
+- **Native helpers.** The Mac and Windows helpers for audio, the camera and the screen are compiled on your computer from the source in `native/`, with the compiler that comes with the system. Varys ships no prebuilt programs of its own.
+- **Taking it out.** `varys uninstall` takes Varys out of your agents and off the computer. Your settings in `~/.varys` stay unless you add `--all`, and your routines and profile in `~/Varys General` stay.
 
 ## How the code is kept safe
 
 - Runtime dependencies are few, all from the npm registry, and `npm audit` is clean.
-- CI's actions are pinned to a commit, with read-only permissions.
+- CI's actions are pinned to a commit. Jobs get read-only permissions, except the one that publishes the installers to GitHub Pages.
 - gitleaks scans every commit, in CI and in the pre-commit hook.
 - Files only you should read are written with mode 0600 in one step (a temporary file renamed over the old one).
 - Child programs are started with argument lists, never a shell, and secrets in their arguments are kept out of logs.

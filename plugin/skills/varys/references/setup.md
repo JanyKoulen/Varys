@@ -4,11 +4,14 @@ When the user asks for help setting Varys up ("help me set up Varys", "add my ph
 kitchen speaker"), work through what they ask for, one step at a time, and run `varys doctor`
 at the end. It changes nothing, and each `!` line it prints comes with the fix.
 
-1. **First install.** In the Varys folder: `npm install`, `npm run build`, then
-   `npx varys setup` (`--local` for voices that run on the computer, without an OpenAI key).
-   Setup is safe to run again: it keeps the config, routines and profile, installs the hooks
-   and takes out the `claude` alias older versions added. Tell the user to restart open Claude
-   Code sessions (quit and reopen the desktop app) so they load the hooks.
+1. **First install.** If `varys` isn't installed yet, run
+   `curl -fsSL https://janykoulen.github.io/Varys/install.sh | sh` (on Windows, in PowerShell,
+   `irm https://janykoulen.github.io/Varys/install.ps1 | iex`), or `./install.sh` in a clone.
+   Then `varys setup` (`--local` for voices that run on the computer, without an OpenAI key).
+   Run by you, without a terminal, setup asks nothing. Setup is safe to run again: it keeps the
+   config, routines and profile. Tell the user to restart open Claude Code sessions (quit and
+   reopen the desktop app) so they load the plugin. docs/guide.md in the Varys folder has the
+   whole install, including what only the user can do.
 2. **Devices.** A phone is added from the console (Add a phone, then scan the QR code on the
    same Wi-Fi). Cast speakers (a Google Home, a Nest speaker) on the network are found by
    themselves and offered by their Google Home name, but used only once picked; while one
