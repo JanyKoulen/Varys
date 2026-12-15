@@ -44,8 +44,16 @@ while status is None:
     done, code = os.waitpid(pid, os.WNOHANG)
     if done:
         status = code
+# What the program wrote last. Once it has ended, macOS keeps saying there is more to read and
+# gives nothing, so an empty read ends this too.
 while master is not None and select.select([master], [], [], 0)[0]:
-    os.write(1, os.read(master, 65536))
+    try:
+        rest = os.read(master, 65536)
+    except OSError:
+        break
+    if not rest:
+        break
+    os.write(1, rest)
 try:
     lflag = termios.tcgetattr(slave)[3]
     terminal = "cooked" if lflag & termios.ICANON and lflag & termios.ECHO else "raw"
