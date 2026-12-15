@@ -268,7 +268,8 @@ describe.runIf(runnable)("install.ps1", () => {
       expect(run.code).toBe(0);
       const node = join(run.home, ".varys", "node", "node.exe");
       expect(await readFile(join(run.home, ".varys", "node-path"), "utf8")).toBe(`${node}\n`);
-      expect(firstLine(varys(run.home, "now"))).toBe(`ran ${realNode} now`);
+      // The downloaded node.exe is a copy of this Node on Windows, elsewhere a script that runs it.
+      expect(firstLine(varys(run.home, "now"))).toBe(`ran ${onWindows ? node : realNode} now`);
     },
     120_000,
   );

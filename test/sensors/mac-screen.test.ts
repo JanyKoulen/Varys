@@ -61,7 +61,18 @@ describe("createMacHands", () => {
     ]);
     // One helper for every move.
     expect(helper.starts()).toBe(1);
-    screen.close();
+    await screen.close();
+  });
+
+  it("stops its helper on close, and resolves once it has gone", async () => {
+    const helper = fakeHelper(() => ({ ok: true, how: "pressed" }));
+    const screen = createMacHands({ binDir: "/nowhere", start: helper.start });
+    await screen.press?.(1);
+    await screen.close();
+    expect(helper.kills()).toBe(1);
+    // Nothing was started, so nothing waits.
+    await createMacHands({ binDir: "/nowhere", start: helper.start }).close();
+    expect(helper.starts()).toBe(1);
   });
 
   it("says when macOS hasn't allowed Accessibility", async () => {
@@ -130,7 +141,7 @@ describe("createMacHands", () => {
       ["-g", "-a", "Notes"],
       ["-g", "https://example.com"],
     ]);
-    screen.close();
+    await screen.close();
   });
 
   it("says why an app couldn't be found, rather than starting it again", async () => {

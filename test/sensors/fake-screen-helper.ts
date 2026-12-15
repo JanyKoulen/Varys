@@ -8,6 +8,7 @@ export function fakeHelper(
 ) {
   const requests: Record<string, unknown>[] = [];
   let starts = 0;
+  let kills = 0;
   let current: (EventEmitter & { stdin: PassThrough; stdout: PassThrough }) | undefined;
   const start = async (): Promise<ChildProcess> => {
     starts += 1;
@@ -18,7 +19,15 @@ export function fakeHelper(
       stdout,
       exitCode: null,
       signalCode: null,
-      kill: () => true,
+      // Ends as a helper does when stopped: its exit, then its streams closed.
+      kill: () => {
+        kills += 1;
+        setImmediate(() => {
+          child.emit("exit", null, "SIGTERM");
+          child.emit("close", null, "SIGTERM");
+        });
+        return true;
+      },
     });
     stdin.on("data", (chunk: Buffer) => {
       for (const line of chunk
@@ -39,6 +48,7 @@ export function fakeHelper(
     start,
     requests,
     starts: () => starts,
+    kills: () => kills,
     exit: () => current?.emit("exit", 1),
     stdinError: (error: Error) => current?.stdin.emit("error", error),
   };

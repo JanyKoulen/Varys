@@ -320,8 +320,14 @@ describe("setup", () => {
       const claude = JSON.parse(
         await readFile(join(root, "user", ".claude", "settings.json"), "utf8"),
       );
-      expect(claude.hooks.Notification[0].hooks[0].command).toBe(
-        "node /opt/varys/cli/main.js notify --source claude-code",
+      // Windows runs a hook's program with its arguments; elsewhere a shell reads one line.
+      expect(claude.hooks.Notification[0].hooks[0]).toMatchObject(
+        platform === "win32"
+          ? {
+              command: "node",
+              args: ["/opt/varys/cli/main.js", "notify", "--source", "claude-code"],
+            }
+          : { command: "node /opt/varys/cli/main.js notify --source claude-code" },
       );
       expect(execs.filter(([, first]) => first === "mcp")).toEqual([
         ["claude", "mcp", "remove", "--scope", "user", "varys"],

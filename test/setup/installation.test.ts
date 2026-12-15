@@ -116,7 +116,26 @@ describe("how this copy of Varys was installed", () => {
     const npx = await copyAt(".npm", "_npx", "abc", "node_modules", "@janykoulen", "varys");
     expect((await findInstallation(home, { root: npx, env })).kind).toBe("npx");
     const inside = await copyAt("project", "node_modules", "@janykoulen", "varys");
-    expect((await findInstallation(home, { root: inside, env })).kind).toBe("elsewhere");
+    for (const platform of ["linux", "win32"] as const) {
+      expect((await findInstallation(home, { root: inside, env, platform })).kind).toBe(
+        "elsewhere",
+      );
+    }
+  });
+
+  it("knows npm's global packages on Windows by the command beside them", async () => {
+    const home = join(dir, ".varys");
+    const npm = await copyAt("AppData", "Roaming", "npm", "node_modules", "@janykoulen", "varys");
+    const prefix = join(dir, "AppData", "Roaming", "npm");
+    await writeFile(join(prefix, "varys.cmd"), "");
+    expect(await findInstallation(home, { root: npm, env, platform: "win32" })).toEqual({
+      kind: "npm",
+      root: npm,
+      prefix,
+    });
+    expect((await findInstallation(home, { root: npm, env, platform: "linux" })).kind).toBe(
+      "elsewhere",
+    );
   });
 
   it("reads the version a copy has now", async () => {
