@@ -76,7 +76,7 @@ export function createWebRtcCalls(): CallAnswerer {
         await connection.setRemoteDescription({ type: "offer", sdp: offerSdp });
         transceiver = connection.getTransceivers().find((entry) => entry.kind === "audio");
         if (transceiver === undefined) throw new Error("The call offer has no audio");
-        transceiver.sender.replaceTrack(outgoing);
+        await transceiver.sender.replaceTrack(outgoing);
         transceiver.setDirection("sendrecv");
         await connection.setLocalDescription(await connection.createAnswer());
         await gathered(connection);
