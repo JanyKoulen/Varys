@@ -59,11 +59,12 @@ export function createWebRtcCalls(): CallAnswerer {
   return {
     async answer(offerSdp) {
       // Phones call from the same network, so Varys offers only its own addresses. As an ICE lite
-      // peer it gathers no others: werift otherwise asks a public STUN server for the computer's
-      // public address, even with no servers listed.
+      // peer it gathers no others, and with werift's built-in STUN server turned off it doesn't
+      // even look one up: werift falls back to a public one when no servers are listed.
       const connection = new RTCPeerConnection({
         codecs: { audio: [useOPUS()] },
         iceServers: [],
+        iceUseDefaultStunServer: false,
         iceLite: true,
       });
       const outgoing = new MediaStreamTrack({ kind: "audio" });
