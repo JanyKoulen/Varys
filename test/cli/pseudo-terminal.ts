@@ -54,11 +54,18 @@ while master is not None and select.select([master], [], [], 0)[0]:
     if not rest:
         break
     os.write(1, rest)
+def mode(fd):
+    lflag = termios.tcgetattr(fd)[3]
+    return "cooked" if lflag & termios.ICANON and lflag & termios.ECHO else "raw"
 try:
-    lflag = termios.tcgetattr(slave)[3]
-    terminal = "cooked" if lflag & termios.ICANON and lflag & termios.ECHO else "raw"
+    terminal = mode(slave)
 except termios.error:
-    terminal = "closed"
+    # Once the program has ended, macOS takes its terminal back from every process, so the mode
+    # it left is read from the other side, which shares it there. With the window closed, none.
+    try:
+        terminal = "closed" if master is None else mode(master)
+    except termios.error:
+        terminal = "closed"
 ended = "code %d" % os.WEXITSTATUS(status) if os.WIFEXITED(status) else "signal %d" % os.WTERMSIG(status)
 sys.stderr.write("ended: %s\\nterminal: %s\\n" % (ended, terminal))
 `;
