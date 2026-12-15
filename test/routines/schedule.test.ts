@@ -1,8 +1,9 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ScheduleTick } from "../../src/core/events.js";
 import type { Routine, Schedule } from "../../src/routines/routine.js";
 import { createScheduler, nextFireTime } from "../../src/routines/schedule.js";
 import type { ScheduleBook } from "../../src/routines/schedule-book.js";
+import { useTimeZone } from "../time-zone.js";
 
 // Local-time dates, so the tests pass in any time zone. 18 Oct 2026 is a Sunday.
 const sunday0800 = new Date(2026, 9, 18, 8, 0);
@@ -49,14 +50,7 @@ describe("nextFireTime", () => {
 // Berlin's clock jumps from 02:00 to 03:00 on 28 Mar 2027 and back from 03:00 to 02:00 on
 // 31 Oct 2027. Node reads TZ again whenever it changes.
 describe("nextFireTime across clock changes", () => {
-  const zone = process.env.TZ;
-  beforeAll(() => {
-    process.env.TZ = "Europe/Berlin";
-  });
-  afterAll(() => {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
-  });
+  useTimeZone("Europe/Berlin");
 
   it("fires a skipped time once the clock has moved on, after earlier listed times", () => {
     const schedule = { at: ["02:30", "03:15"] };

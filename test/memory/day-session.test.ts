@@ -1,9 +1,10 @@
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { varysPaths } from "../../src/core/paths.js";
 import { createDayBook, dayBookFile } from "../../src/memory/day-session.js";
+import { useTimeZone } from "../time-zone.js";
 
 describe("day book", () => {
   let folder: string;
@@ -72,14 +73,7 @@ describe("day book", () => {
 // Berlin's clock jumps from 02:00 to 03:00 on 28 Mar 2027 and back from 03:00 to 02:00 on
 // 31 Oct 2027. Node reads TZ again whenever it changes.
 describe("day book across clock changes", () => {
-  const zone = process.env.TZ;
-  beforeAll(() => {
-    process.env.TZ = "Europe/Berlin";
-  });
-  afterAll(() => {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
-  });
+  useTimeZone("Europe/Berlin");
   const book = createDayBook({ file: join(tmpdir(), "varys-no-day-session.json") });
   const at = (iso: string) => new Date(iso).getTime();
 

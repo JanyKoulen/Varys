@@ -73,7 +73,8 @@ export interface ScreenHands {
   open(target: string, kind: "app" | "other", behind?: boolean): Promise<void>;
   /** Gets ready ahead of the first move, e.g. builds a helper; never throws. */
   prepare?(): Promise<void>;
-  close(): void;
+  /** Stops what it started; may resolve once that has gone. */
+  close(): void | Promise<void>;
 }
 
 const target = z.union([z.string().trim().min(1).max(200), z.number().int().min(1).max(999)]);
@@ -301,7 +302,8 @@ export interface ScreenControl {
   /** Whether keyboard or mouse input at `at` may have been Varys's own moves. */
   ownInput(at: number): boolean;
   prepare(): Promise<void>;
-  close(): void;
+  /** Resolves once what it started has gone. */
+  close(): Promise<void>;
 }
 
 export interface ScreenControlOptions {
@@ -569,6 +571,8 @@ export function createScreenControl(
     prepare: async () => {
       await hands.prepare?.();
     },
-    close: () => hands.close(),
+    close: async () => {
+      await hands.close();
+    },
   };
 }

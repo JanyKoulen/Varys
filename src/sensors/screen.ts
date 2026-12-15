@@ -77,6 +77,8 @@ export interface Screen {
   capture(): Promise<JpegBytes | undefined>;
   /** The name of the app in front, as the user knows it ("Mail", "Finder"), if Varys can tell. */
   frontApp(): Promise<string | undefined>;
+  /** Starts no more commands, and resolves once those still running have ended. */
+  close(): Promise<void>;
 }
 
 const maxDepth = 24;
@@ -162,13 +164,23 @@ export function createScreen(
     const helper = await windowsHelper();
     return helper === undefined ? undefined : tryRun(helper, args);
   };
+  /** The commands still running, which `close` waits for; once closed, none starts. */
+  const running = new Set<Promise<unknown>>();
+  let closed = false;
+  const tracked = <T>(started: Promise<T>): Promise<T> => {
+    running.add(started);
+    const done = () => running.delete(started);
+    started.then(done, done);
+    return started;
+  };
   /** Undefined where the command fails: a question Varys can't answer is "can't tell". */
-  const tryRun = (command: string, args: readonly string[]) =>
-    run(command, args).catch(() => undefined);
+  const tryRun = async (command: string, args: readonly string[]) =>
+    closed ? undefined : tracked(run(command, args)).catch(() => undefined);
   /** A step of taking a picture: undefined when its command isn't installed, else what it said. */
   const step = async (command: string, args: readonly string[]) => {
+    if (closed) return undefined;
     try {
-      return await runBytes(command, args);
+      return await tracked(runBytes(command, args));
     } catch (error) {
       if (errorCode(error) === "ENOENT") return undefined;
       throw new Error(`${command} failed: ${errorMessage(error)}`);
@@ -271,7 +283,7 @@ export function createScreen(
       const [info, list, table] = await Promise.all([
         tryRun("lsappinfo", ["info", "-only", "pid", asn]),
         tryRun("lsappinfo", ["list"]),
-        processes(),
+        closed ? undefined : tracked(processes()),
       ]);
       const front = info === undefined ? undefined : parseFrontPid(info);
       if (front === undefined || list === undefined || table === undefined) return undefined;
@@ -326,6 +338,10 @@ export function createScreen(
       }
       if (!linux || linuxDisplay(env) !== "x11") return undefined;
       return (await frontWindow(tryRun))?.app;
+    },
+    async close() {
+      closed = true;
+      await Promise.allSettled([...running]);
     },
   };
 }

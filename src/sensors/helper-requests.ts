@@ -18,8 +18,8 @@ export interface HelperRequests {
   ask(request: Record<string, unknown>): Promise<Answer>;
   /** Starts the helper ahead of the first request; never throws. */
   prepare(): Promise<void>;
-  /** Stops the helper; requests still waiting fail. */
-  close(): void;
+  /** Stops the helper, and resolves once it has gone; requests still waiting fail. */
+  close(): Promise<void>;
 }
 
 /** How long one request may take: listing a large page is the slowest. */
@@ -101,11 +101,16 @@ export function createHelperRequests(start: () => Promise<ChildProcess>): Helper
     async prepare() {
       await running().catch(() => {});
     },
-    close() {
+    async close() {
       const current = helper;
       helper = undefined;
       failAll(new ScreenError("failed", "Varys is stopping."));
-      void current?.then(stopProcess, () => {});
+      // One still being built or started is stopped once it is there.
+      const child = await current?.catch(() => undefined);
+      if (child === undefined || child.exitCode !== null || child.signalCode !== null) return;
+      const gone = new Promise<void>((resolve) => child.once("close", () => resolve()));
+      stopProcess(child);
+      await gone;
     },
   };
 }

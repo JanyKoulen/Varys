@@ -1,3 +1,5 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import {
   lstat,
   mkdir,
@@ -57,6 +59,31 @@ describe("writePrivateFile", () => {
     expect(await readFile(real, "utf8")).toBe("new\n");
     expect((await stat(real)).mode & 0o777).toBe(0o600);
     expect(await readdir(join(folder, "dotfiles"))).toEqual(["settings.json"]);
+  });
+
+  it.each([
+    ["writePrivateFile", writePrivateFile],
+    ["writePrivateFileSync", writePrivateFileSync],
+  ])("%s replaces a file another program has open, once it is done", async (_name, write) => {
+    const file = join(folder, "state.json");
+    await writeFile(file, "old");
+    // On Windows the rename fails while the other program has the file open.
+    const reader = spawn(
+      process.execPath,
+      [
+        "-e",
+        "const fs = require('node:fs'); const fd = fs.openSync(process.argv[1], 'r'); " +
+          "console.log('open'); setTimeout(() => fs.closeSync(fd), 200);",
+        file,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    );
+    const closed = once(reader, "exit");
+    await once(reader.stdout, "data");
+    await write(file, "new\n");
+    await closed;
+    expect(await readFile(file, "utf8")).toBe("new\n");
+    expect(await readdir(folder)).toEqual(["state.json"]);
   });
 
   it("puts the new contents on the disk before the file is replaced", async () => {

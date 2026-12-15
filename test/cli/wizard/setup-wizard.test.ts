@@ -127,6 +127,8 @@ describe("setup wizard", () => {
       varysCommand: async () => undefined,
       findSpeakers: async () => [],
       platform: "linux",
+      // Not the computer's own audio helper, built for real on a Mac or Windows.
+      buildMacAudio: async (binDir) => ({ ok: true, path: join(binDir, "varys-audio") }),
       buildWindowsAudio: async (binDir) => ({ ok: true, path: join(binDir, "varys-audio.exe") }),
       macSwitches: {
         check: async () => true,

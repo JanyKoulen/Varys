@@ -13,6 +13,7 @@ import { createScreen } from "../sensors/screen.js";
 import { createScreenContext, type ScreenContext } from "../sensors/screen-context.js";
 import { createScreenControl, type ScreenControl, ScreenError } from "../sensors/screen-control.js";
 import { computerScreenHands } from "../sensors/screen-hands.js";
+import { windowsScreenHelperPath } from "../sensors/windows-screen.js";
 import type { Places } from "../server/places.js";
 import { watchComputerUse } from "./at-computer.js";
 
@@ -42,14 +43,21 @@ export interface ComputerScreen {
   watched: ScreenParts;
   /** Does an agent's moves on the screen; a Mac that doesn't allow it yet says how to. */
   run(...request: Parameters<ScreenControl["run"]>): Promise<string>;
-  close(): void;
+  /** Resolves once the screen's helpers and commands, and any helper still being built, have gone. */
+  close(): Promise<void>;
 }
 
 export function startComputerScreen(parts: ComputerScreenParts): ComputerScreen {
   const { env, places } = parts;
+  // On Windows the screen's helper is built the first time it is asked for. A build under way
+  // when Varys stops goes on until it is done, so the stop waits for it.
+  const helperPath = windowsScreenHelperPath(parts.binDir, (line) => parts.log(line));
+  let built: Promise<string | undefined> | undefined;
   const screen = createScreen(undefined, undefined, {
-    binDir: parts.binDir,
-    log: (line) => parts.log(line),
+    windowsHelper: () => {
+      built ??= helperPath();
+      return built;
+    },
   });
   const context = createScreenContext({
     focus: () => screen.focus(),
@@ -102,9 +110,9 @@ export function startComputerScreen(parts: ComputerScreenParts): ComputerScreen 
         throw error;
       }
     },
-    close: () => {
+    close: async () => {
       stopWatchingUse();
-      hands.close();
+      await Promise.all([hands.close(), screen.close(), built]);
     },
   };
 }
