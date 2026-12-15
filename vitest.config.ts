@@ -1,5 +1,5 @@
 import { globSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 
 const tests = "test/**/*.test.ts";
@@ -8,9 +8,10 @@ const real = "test/real/**";
 // A file that replaces a module with `vi.mock` needs a fresh module graph, so it gets a worker
 // of its own. The rest share workers between files and load Varys's modules once per worker.
 const root = import.meta.dirname;
-const mocking = globSync(tests, { cwd: root }).filter((file) =>
-  /\bvi\.(mock|doMock)\(/.test(readFileSync(join(root, file), "utf8")),
-);
+// Vitest matches these with forward slashes, which globSync on Windows doesn't give.
+const mocking = globSync(tests, { cwd: root })
+  .filter((file) => /\bvi\.(mock|doMock)\(/.test(readFileSync(join(root, file), "utf8")))
+  .map((file) => file.split(sep).join("/"));
 
 export default defineConfig({
   test: {

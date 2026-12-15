@@ -157,12 +157,14 @@ describe("runCommand", () => {
     try {
       const file = join(dir, "not-a-folder");
       await writeFile(file, "");
+      // Windows names a working folder that is a file as missing.
+      const code = process.platform === "win32" ? "ENOENT" : "ENOTDIR";
       const result = await runCommand(node, script("console.log('ran')"), { ...base, cwd: file });
-      expect(result.spawnError?.code).toBe("ENOTDIR");
+      expect(result.spawnError?.code).toBe(code);
       // A session starts its program the same way, and hears of it as an event.
       const child = spawnProgram({ command: node, args: [] }, { cwd: file, env: process.env });
       const failed = await new Promise((resolve) => child.on("error", resolve));
-      expect(failed).toMatchObject({ code: "ENOTDIR" });
+      expect(failed).toMatchObject({ code });
       await endProgram(child, 200);
     } finally {
       await rm(dir, { recursive: true, force: true });
