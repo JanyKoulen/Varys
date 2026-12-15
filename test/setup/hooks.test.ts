@@ -164,7 +164,7 @@ describe("agent hooks", () => {
         hooks: [
           {
             type: "command",
-            ...claudeAllowedCommand(cli),
+            ...claudeAllowedCommand(cli, "linux"),
             timeout: 10,
           },
         ],
