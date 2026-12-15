@@ -1,3 +1,5 @@
+![Varys: your agent comes alive.](.github/assets/banner.png)
+
 # Varys
 
 **Your agent comes alive.**
