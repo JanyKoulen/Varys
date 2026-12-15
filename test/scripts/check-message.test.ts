@@ -28,6 +28,7 @@ describe("check-message", () => {
       "",
       "A worker thread reads the frames. See https://github.com/JanyKoulen/Varys/issues/1.",
       "curl -fsSL https://janykoulen.github.io/Varys/install.sh | sh installs it.",
+      "npm publishes it as @janykoulen/varys.",
       "",
       // GitHub adds this when it squashes a pull request.
       "Co-authored-by: Jany <JanyKoulen@users.noreply.github.com>",

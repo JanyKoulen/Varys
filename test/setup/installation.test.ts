@@ -1,6 +1,6 @@
 import { chmod, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, join, relative } from "node:path";
+import { delimiter, dirname, join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   type Capture,
@@ -28,7 +28,7 @@ describe("how this copy of Varys was installed", () => {
     await mkdir(root, { recursive: true });
     await writeFile(
       join(root, "package.json"),
-      JSON.stringify({ name: "varys", version: "1.2.3" }),
+      JSON.stringify({ name: "@janykoulen/varys", version: "1.2.3" }),
     );
     return root;
   }
@@ -58,8 +58,8 @@ describe("how this copy of Varys was installed", () => {
     const home = join(dir, ".varys");
     const checkout = await copyAt("Varys");
     await mkdir(join(checkout, ".git"));
-    await mkdir(join(home, "app", "lib", "node_modules"), { recursive: true });
-    const linked = join(home, "app", "lib", "node_modules", "varys");
+    const linked = installerFolders(home, env).package;
+    await mkdir(dirname(linked), { recursive: true });
     await symlink(checkout, linked);
     expect((await findInstallation(home, { root: checkout, env })).kind).toBe("checkout");
   });
@@ -93,12 +93,15 @@ describe("how this copy of Varys was installed", () => {
 
   it("knows npm's global packages, Homebrew's and npx's", async () => {
     const home = join(dir, ".varys");
-    const npm = await copyAt("usr", "lib", "node_modules", "varys");
-    expect(await findInstallation(home, { root: npm, env })).toEqual({
-      kind: "npm",
-      root: npm,
-      prefix: join(dir, "usr"),
-    });
+    // A scoped package sits a folder deeper than an unscoped one; both are under the prefix.
+    for (const name of [["@janykoulen", "varys"], ["varys"]]) {
+      const npm = await copyAt("usr", "lib", "node_modules", ...name);
+      expect(await findInstallation(home, { root: npm, env })).toEqual({
+        kind: "npm",
+        root: npm,
+        prefix: join(dir, "usr"),
+      });
+    }
     const brew = await copyAt(
       "Cellar",
       "varys",
@@ -106,12 +109,13 @@ describe("how this copy of Varys was installed", () => {
       "libexec",
       "lib",
       "node_modules",
+      "@janykoulen",
       "varys",
     );
     expect((await findInstallation(home, { root: brew, env })).kind).toBe("homebrew");
-    const npx = await copyAt(".npm", "_npx", "abc", "node_modules", "varys");
+    const npx = await copyAt(".npm", "_npx", "abc", "node_modules", "@janykoulen", "varys");
     expect((await findInstallation(home, { root: npx, env })).kind).toBe("npx");
-    const inside = await copyAt("project", "node_modules", "varys");
+    const inside = await copyAt("project", "node_modules", "@janykoulen", "varys");
     expect((await findInstallation(home, { root: inside, env })).kind).toBe("elsewhere");
   });
 
@@ -131,7 +135,9 @@ describe("how this copy of Varys was installed", () => {
 
   it("knows where install.ps1 puts Varys and its command on Windows", () => {
     const folders = installerFolders(join("h", ".varys"), { HOME: "h" }, "win32");
-    expect(folders.package).toBe(join("h", ".varys", "app", "node_modules", "varys"));
+    expect(folders.package).toBe(
+      join("h", ".varys", "app", "node_modules", "@janykoulen", "varys"),
+    );
     expect(folders.launcher).toBe(join("h", ".local", "bin", "varys.cmd"));
     // Git Bash runs the script beside it.
     expect(folders.launchers).toEqual([folders.launcher, join("h", ".local", "bin", "varys")]);
@@ -144,14 +150,16 @@ describe("the newest Varys on npm", () => {
     async () => ({ code, stdout });
 
   it("is the version npm has, when the package is this project's", async () => {
-    const npm = answering(
-      0,
-      JSON.stringify({
-        version: "1.4.0",
-        "repository.url": "git+https://github.com/JanyKoulen/Varys.git",
-      }),
-    );
+    const asked: string[][] = [];
+    const npm: Capture = async (command, args) => {
+      asked.push([command, ...args]);
+      const from = "git+https://github.com/JanyKoulen/Varys.git";
+      return { code: 0, stdout: JSON.stringify({ version: "1.4.0", "repository.url": from }) };
+    };
     expect(await newestPublished({}, npm)).toEqual({ version: "1.4.0" });
+    expect(asked).toEqual([
+      ["npm", "view", "@janykoulen/varys", "version", "repository.url", "--json"],
+    ]);
   });
 
   it("doesn't count a package of that name from someone else", async () => {

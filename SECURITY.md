@@ -91,7 +91,7 @@ Tapes are on for everyone: they let `npm run replay` check how a change to Varys
 ## Installing
 
 - **The one-line installers** are `install.sh` and `install.ps1` from this repository, served on GitHub Pages by a workflow each time they change on `main`. Read them before you run them: they're short and commented.
-- **What they install.** The `varys` package from the npm registry, after checking that the package says it comes from this repository. It ships with `npm-shrinkwrap.json`, which pins its dependencies to the versions tested here (npm 12 and later ignore that file). Run from a clone, the installer builds that clone instead, with its locked dependencies (`npm ci`).
+- **What they install.** The `@janykoulen/varys` package from the npm registry, after checking that the package says it comes from this repository. It ships with `npm-shrinkwrap.json`, which pins its dependencies to the versions tested here (npm 12 and later ignore that file). Run from a clone, the installer builds that clone instead, with its locked dependencies (`npm ci`).
 - **A cut-off download runs nothing.** `install.sh` does all its work from one function called on its last line, and `install.ps1` is one block, so a script cut short stops before doing anything.
 - **No admin rights.** Everything goes in your own folders: `~/.varys` (Varys and, if needed, Node) and the `varys` command in `~/.local/bin`. `install.sh` adds one line to your shell's startup file for the `PATH` unless you pass `--no-modify-path`; `install.ps1` adds the folder to your own `PATH` unless you pass `-NoModifyPath`.
 - **Node.js.** If Node 22 or newer isn't there, the installer downloads Node from nodejs.org and checks it against the SHA-256 list nodejs.org publishes before using it.

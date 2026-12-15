@@ -23,13 +23,13 @@ const rules = [
 ];
 
 /**
- * The repository's own addresses, on GitHub and on its Pages site, name the maintainer's account,
- * GitHub adds a co-author line with the maintainer's private noreply address when it squashes a
- * pull request, and the Claude Code footer links to claude.ai/code or a session there; all are
- * fine.
+ * The repository's own addresses, on GitHub and on its Pages site, and its package's name on npm
+ * name the maintainer's account, GitHub adds a co-author line with the maintainer's private
+ * noreply address when it squashes a pull request, and the Claude Code footer links to
+ * claude.ai/code or a session there; all are fine.
  */
 const allowed =
-  /github\.com\/janykoulen\/varys|janykoulen\.github\.io\/varys|janykoulen\/tap|^co-authored-by: [^<]*<[^>]*@users\.noreply\.github\.com>\s*$|claude\.ai\/code(\/session_\w+)?(?![\w/?])/gi;
+  /github\.com\/janykoulen\/varys|janykoulen\.github\.io\/varys|janykoulen\/tap|@janykoulen\/varys|^co-authored-by: [^<]*<[^>]*@users\.noreply\.github\.com>\s*$|claude\.ai\/code(\/session_\w+)?(?![\w/?])/gi;
 
 /** Each problem in `text`, as "line 3 has a claude.ai link". Git's comment lines are skipped. */
 function problems(text) {

@@ -42,13 +42,16 @@ try {
   $userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
   $varysHome = if ($env:VARYS_HOME) { $env:VARYS_HOME } else { Join-Path $userHome '.varys' }
   $app = Join-Path $varysHome 'app'
+  # The name Varys is published under on npm; the command it installs is still `varys`.
+  $npmPackage = '@janykoulen/varys'
   # npm puts a global package in <prefix>\node_modules on Windows, in <prefix>/lib/node_modules
   # elsewhere.
-  $package = if ($onWindows) {
-    [IO.Path]::Combine($app, 'node_modules', 'varys')
+  $modules = if ($onWindows) {
+    Join-Path $app 'node_modules'
   } else {
-    [IO.Path]::Combine($app, 'lib', 'node_modules', 'varys')
+    [IO.Path]::Combine($app, 'lib', 'node_modules')
   }
+  $package = Join-Path $modules ($npmPackage -replace '/', [IO.Path]::DirectorySeparatorChar)
   $main = [IO.Path]::Combine($package, 'dist', 'cli', 'main.js')
   $privateNode = Join-Path $varysHome 'node'
   $binDir = [IO.Path]::Combine($userHome, '.local', 'bin')
@@ -60,8 +63,8 @@ try {
   # The oldest Node Varys runs on, and the one it downloads when there is none.
   $nodeNeeded = 22
   $nodeDownloaded = 24
-  # The repository the npm package `varys` must come from, so a package of that name published by
-  # someone else is never installed.
+  # The repository the npm package must come from, so a package of that name published by someone
+  # else is never installed.
   $repository = 'github.com/JanyKoulen/Varys'
   # Marks what this script writes outside ~\.varys, so `varys uninstall` knows it is Varys's.
   $marker = 'Varys installer'
@@ -208,13 +211,12 @@ try {
     $folder
   }
 
-  # Stops unless the npm package `varys` says it comes from this project's repository, so a package
-  # of that name from somewhere else, such as another registry, is never installed. A package says
-  # that of itself, so this keeps out a package that is plainly another project's, not one that
-  # pretends.
+  # Stops unless the npm package says it comes from this project's repository, so a package of that
+  # name from somewhere else, such as another registry, is never installed. A package says that of
+  # itself, so this keeps out a package that is plainly another project's, not one that pretends.
   function Assert-Published {
     $program, $first = $found.Npm
-    $view = @($first | Where-Object { $_ }) + @('view', 'varys', 'repository.url')
+    $view = @($first | Where-Object { $_ }) + @('view', $npmPackage, 'repository.url')
     $where = (Quietly $program $view).Text
     if ($where.Contains($repository)) { return }
     $fromCopy = "install it from a copy: download https://$repository as a zip (Code, then " +
@@ -222,15 +224,15 @@ try {
     if (-not $where) {
       throw "couldn't find Varys on npm. Check the internet connection and run this again, or $fromCopy"
     }
-    throw "npm's package called varys isn't Varys from $repository, so nothing was installed. Instead, $fromCopy"
+    throw "npm's package called $npmPackage isn't Varys from $repository, so nothing was installed. Instead, $fromCopy"
   }
 
   # Whether the folder $folder is a copy of Varys's repository: its source, not a built package.
   function Test-Source([string]$folder) {
     (Test-Path -LiteralPath ([IO.Path]::Combine($folder, 'src', 'cli', 'main.ts'))) -and
     (Test-Path -LiteralPath (Join-Path $folder 'package-lock.json')) -and
-    (Select-String -LiteralPath (Join-Path $folder 'package.json') -Pattern '"name": "varys"' `
-        -SimpleMatch -Quiet)
+    (Select-String -LiteralPath (Join-Path $folder 'package.json') -SimpleMatch -Quiet `
+        -Pattern "`"name`": `"$npmPackage`"")
   }
 
   # The copy of the repository this script was run from; nothing when it came from irm, or from an
@@ -283,7 +285,7 @@ try {
     if (-not $source) { $source = Get-OwnCopy }
     if (-not $source) {
       Assert-Published
-      $source = 'varys'
+      $source = $npmPackage
     }
     $shown = Short $source
     $packed = ''
@@ -298,6 +300,12 @@ try {
         Say "  Installing Varys from $shown..."
       }
       New-Item -ItemType Directory -Path $app -Force | Out-Null
+      # Older installers put Varys here under the name varys, whose `varys` would stand in the way.
+      if (Test-Path -LiteralPath (Join-Path $modules 'varys')) {
+        $program, $first = $found.Npm
+        $old = @($first | Where-Object { $_ }) + @('uninstall', '--global', '--prefix', $app, 'varys')
+        Quietly $program $old | Out-Null
+      }
       $code = Npm install --global --prefix $app --no-fund --no-audit --loglevel=error $source
       if ($code -ne 0) {
         throw "npm couldn't install Varys; what it printed above says why"
