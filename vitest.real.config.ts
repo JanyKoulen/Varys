@@ -9,6 +9,10 @@ export default defineConfig({
     globalSetup: ["test/real/setup.ts"],
     expect: { requireAssertions: true },
     testTimeout: 300_000,
+    // Vitest 5.0 passes the global setup's cached modules to Vite as a Buffer, and Vite 8.3.5 and
+    // later crash on one when they map a stack trace, which the model downloads raise. Vitest 5.1.2
+    // reads them as text; drop this line once Varys is on it.
+    fsModuleCache: false,
     hookTimeout: 1_800_000,
   },
 });
