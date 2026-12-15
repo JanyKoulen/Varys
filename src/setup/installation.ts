@@ -12,6 +12,9 @@ import { packageRoot } from "./plugin.js";
 // and what `varys uninstall` may take away: a git checkout is the user's own folder, a copy the
 // installer made lives in ~/.varys, and npm or Homebrew keep track of their own.
 
+/** The name Varys is published under on npm; the command it installs is still `varys`. */
+export const npmPackage = "@janykoulen/varys";
+
 /** How this copy of Varys was installed. */
 export type Installation =
   /** A git checkout, such as a clone of the repository: updated with git, never deleted. */
@@ -21,7 +24,7 @@ export type Installation =
   /** By `npm install -g`, under that prefix. */
   | { kind: "npm"; root: string; prefix: string }
   | { kind: "homebrew"; root: string }
-  /** Run by `npx varys`, from npm's cache. */
+  /** Run by `npx @janykoulen/varys`, from npm's cache. */
   | { kind: "npx"; root: string }
   /** Anywhere else, e.g. as a package inside another project. */
   | { kind: "elsewhere"; root: string };
@@ -53,7 +56,7 @@ export function installerFolders(
     return {
       app,
       // npm puts a global package in <prefix>\node_modules on Windows.
-      package: join(app, "node_modules", "varys"),
+      package: join(app, "node_modules", npmPackage),
       node: join(varysHome, "node"),
       launcher: cmd,
       launchers: [cmd, script],
@@ -61,7 +64,7 @@ export function installerFolders(
   }
   return {
     app,
-    package: join(app, "lib", "node_modules", "varys"),
+    package: join(app, "lib", "node_modules", npmPackage),
     node: join(varysHome, "node"),
     launcher: script,
     launchers: [script],
@@ -86,8 +89,10 @@ export async function findInstallation(
   if (here === (await real(folders.package))) return { kind: "installer", root, folders };
   if (here.includes(`${sep}Cellar${sep}varys${sep}`)) return { kind: "homebrew", root };
   if (here.includes(`${sep}_npx${sep}`)) return { kind: "npx", root };
-  // npm puts a global package in <prefix>/lib/node_modules, or <prefix>/node_modules on Windows.
-  const modules = dirname(root);
+  // npm puts a global package in <prefix>/lib/node_modules, or <prefix>/node_modules on Windows,
+  // and a scoped one such as Varys a folder deeper, in node_modules/@scope.
+  const parent = dirname(root);
+  const modules = basename(parent).startsWith("@") ? dirname(parent) : parent;
   if (basename(modules) === "node_modules") {
     const lib = dirname(modules);
     if (basename(lib) === "lib") return { kind: "npm", root, prefix: dirname(lib) };
@@ -151,7 +156,7 @@ export async function versionAt(root: string): Promise<string | undefined> {
   }
 }
 
-/** The repository the npm package `varys` must come from to be this project's. */
+/** The repository the npm package must come from to be this project's. */
 const repository = "github.com/JanyKoulen/Varys";
 
 /** The newest Varys on npm, or why there is none to have. */
@@ -185,14 +190,14 @@ const capture: Capture = async (command, args, env) => {
 };
 
 /**
- * Asks npm for the newest Varys. A package called `varys` that comes from another repository,
+ * Asks npm for the newest Varys. A package of that name that comes from another repository,
  * such as one on another registry, doesn't count.
  */
 export async function newestPublished(
   env: NodeJS.ProcessEnv,
   run: Capture = capture,
 ): Promise<Newest> {
-  const asked = await run("npm", ["view", "varys", "version", "repository.url", "--json"], env);
+  const asked = await run("npm", ["view", npmPackage, "version", "repository.url", "--json"], env);
   if (asked.code !== 0) {
     return {
       problem: /E404|not in this registry/.test(asked.stdout) ? "not published" : "unreachable",

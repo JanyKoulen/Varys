@@ -8,6 +8,7 @@ import {
   findInstallation,
   type Installation,
   npmEnvironment,
+  npmPackage,
   type RunVisibly,
   runVisibly,
 } from "../setup/installation.js";
@@ -133,7 +134,7 @@ async function removeProgram(
         say,
       });
     case "npm": {
-      const args = ["uninstall", "--global", "--prefix", installation.prefix, "varys"];
+      const args = ["uninstall", "--global", "--prefix", installation.prefix, npmPackage];
       if ((await run("npm", args, npmEnvironment(env))) === 0) {
         say("Removed Varys with npm.");
         return 0;

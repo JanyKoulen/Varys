@@ -13,7 +13,7 @@ let root: string;
 
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), "varys-update-"));
-  root = join(dir, "app", "lib", "node_modules", "varys");
+  root = join(dir, "app", "lib", "node_modules", "@janykoulen", "varys");
   await mkdir(root, { recursive: true });
   await setVersion("1.0.0");
 });
@@ -23,7 +23,10 @@ afterEach(async () => {
 });
 
 function setVersion(version: string) {
-  return writeFile(join(root, "package.json"), JSON.stringify({ name: "varys", version }));
+  return writeFile(
+    join(root, "package.json"),
+    JSON.stringify({ name: "@janykoulen/varys", version }),
+  );
 }
 
 function notRunning(): Pick<ControlClient, "stop" | "sensors"> {
@@ -70,7 +73,14 @@ describe("varys update", () => {
       platform: "darwin",
     });
     expect(result.ran).toEqual([
-      ["sh", join(root, "install.sh"), "--no-setup", "--no-modify-path", "--from", "varys@1.1.0"],
+      [
+        "sh",
+        join(root, "install.sh"),
+        "--no-setup",
+        "--no-modify-path",
+        "--from",
+        "@janykoulen/varys@1.1.0",
+      ],
     ]);
     expect(result.out).toContain("Updated Varys from 1.0.0 to 1.1.0.");
     expect(result.code).toBe(0);
@@ -93,7 +103,7 @@ describe("varys update", () => {
         "-NoSetup",
         "-NoModifyPath",
         "-From",
-        "varys@1.1.0",
+        "@janykoulen/varys@1.1.0",
       ],
     ]);
   });
@@ -101,10 +111,18 @@ describe("varys update", () => {
   it("updates an npm copy under its own prefix", async () => {
     const result = await update({
       installation: { kind: "npm", root, prefix: "/usr/local" },
-      from: "/tmp/varys-1.1.0.tgz",
+      from: "/tmp/janykoulen-varys-1.1.0.tgz",
     });
     expect(result.ran).toEqual([
-      ["npm", "install", "--global", "--prefix", "/usr/local", "--no-fund", "/tmp/varys-1.1.0.tgz"],
+      [
+        "npm",
+        "install",
+        "--global",
+        "--prefix",
+        "/usr/local",
+        "--no-fund",
+        "/tmp/janykoulen-varys-1.1.0.tgz",
+      ],
     ]);
   });
 

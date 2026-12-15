@@ -65,7 +65,7 @@ async function makeStandIn(): Promise<string> {
   await mkdir(join(source, "plugin", "bin"), { recursive: true });
   await writeFile(
     join(source, "package.json"),
-    JSON.stringify({ name: "varys", version: "9.8.7", type: "module" }),
+    JSON.stringify({ name: "@janykoulen/varys", version: "9.8.7", type: "module" }),
   );
   await writeFile(join(source, "dist", "cli", "main.js"), ranCommand);
   await copyFile("plugin/bin/varys", join(source, "plugin", "bin", "varys"));
@@ -74,7 +74,7 @@ async function makeStandIn(): Promise<string> {
     stdio: "ignore",
     env: { ...process.env, PATH: `${dirname(realNode)}:${process.env.PATH ?? ""}` },
   });
-  return join(dir, "varys-9.8.7.tgz");
+  return join(dir, "janykoulen-varys-9.8.7.tgz");
 }
 
 /**
@@ -86,7 +86,7 @@ async function makeClone(): Promise<string> {
   await mkdir(join(clone, "src", "cli"), { recursive: true });
   await mkdir(join(clone, "plugin", "bin"), { recursive: true });
   const manifest = {
-    name: "varys",
+    name: "@janykoulen/varys",
     version: "9.8.8",
     type: "module",
     files: ["dist", "plugin"],
@@ -96,11 +96,11 @@ async function makeClone(): Promise<string> {
   await writeFile(
     join(clone, "package-lock.json"),
     JSON.stringify({
-      name: "varys",
+      name: "@janykoulen/varys",
       version: "9.8.8",
       lockfileVersion: 3,
       requires: true,
-      packages: { "": { name: "varys", version: "9.8.8" } },
+      packages: { "": { name: "@janykoulen/varys", version: "9.8.8" } },
     }),
   );
   await writeFile(join(clone, "src", "cli", "main.ts"), "");
@@ -210,7 +210,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
   });
 
   it("installs a packed Varys with the Node already here, and a varys command that runs it", async () => {
-    const run = await install(["--from", "./varys-9.8.7.tgz"]);
+    const run = await install(["--from", "./janykoulen-varys-9.8.7.tgz"]);
     expect(run.out).toContain("Varys 9.8.7 in ~/.varys/app");
     expect(run.code).toBe(0);
     expect(varys(run.home, "status")).toBe(`ran ${realNode} status\n`);
@@ -344,7 +344,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     }
   }, 60_000);
 
-  it("installs nothing from npm while the package called varys isn't this project's", async () => {
+  it("installs nothing from npm while the package called @janykoulen/varys isn't this project's", async () => {
     // Downloaded on its own, as with curl, rather than run in a clone.
     const downloaded = join(dir, "downloaded-install.sh");
     await copyFile(script, downloaded);
@@ -354,7 +354,7 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     });
     expect(run.code).toBe(1);
     expect(run.out).toContain(
-      "npm's package called varys isn't Varys from github.com/JanyKoulen/Varys",
+      "npm's package called @janykoulen/varys isn't Varys from github.com/JanyKoulen/Varys",
     );
     expect(run.out).toContain("git clone https://github.com/JanyKoulen/Varys.git");
     expect(existsSync(join(run.home, ".varys", "app"))).toBe(false);
@@ -377,9 +377,35 @@ describe.skipIf(process.platform === "win32")("install.sh", () => {
     expect(run.code).toBe(0);
     expect(varys(run.home, "status")).toBe(`ran ${realNode} status\n`);
     // A copy of its own: the clone can change, or go, without breaking the installed Varys.
-    expect(existsSync(join(run.home, ".varys", "app", "lib", "node_modules", "varys", "src"))).toBe(
-      false,
-    );
+    expect(
+      existsSync(
+        join(run.home, ".varys", "app", "lib", "node_modules", "@janykoulen", "varys", "src"),
+      ),
+    ).toBe(false);
+  }, 60_000);
+
+  it("replaces the copy an older installer put there under the name varys", async () => {
+    const home = await mkdtemp(join(dir, "home-"));
+    const app = join(home, ".varys", "app");
+    const old = await mkdtemp(join(dir, "old-"));
+    const manifest = { name: "varys", version: "9.8.6", bin: { varys: "main.js" } };
+    await writeFile(join(old, "package.json"), JSON.stringify(manifest));
+    await writeFile(join(old, "main.js"), ranCommand);
+    const env = { ...process.env, PATH: `${dirname(realNode)}:${process.env.PATH ?? ""}` };
+    execFileSync(realNpm, ["pack", "--pack-destination", old], { cwd: old, stdio: "ignore", env });
+    const packed = join(old, "varys-9.8.6.tgz");
+    execFileSync(realNpm, ["install", "--global", "--prefix", app, packed], {
+      stdio: "ignore",
+      env,
+    });
+    const run = spawnSync("sh", [script, "--no-setup", "--from", tarball], {
+      encoding: "utf8",
+      env: { HOME: home, PATH: `${dirname(realNode)}:${systemBin}`, SHELL: "/bin/zsh" },
+    });
+    expect(run.status).toBe(0);
+    expect(existsSync(join(app, "lib", "node_modules", "varys"))).toBe(false);
+    expect(existsSync(join(app, "bin", "varys"))).toBe(false);
+    expect(varys(home, "status")).toBe(`ran ${realNode} status\n`);
   }, 60_000);
 
   it("leaves a varys command it didn't make where it is", async () => {

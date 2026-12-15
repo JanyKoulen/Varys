@@ -61,11 +61,11 @@ async function makeStandIn(): Promise<string> {
   await mkdir(join(source, "dist", "cli"), { recursive: true });
   await writeFile(
     join(source, "package.json"),
-    JSON.stringify({ name: "varys", version: "9.8.7", type: "module" }),
+    JSON.stringify({ name: "@janykoulen/varys", version: "9.8.7", type: "module" }),
   );
   await writeFile(join(source, "dist", "cli", "main.js"), ranCommand);
   npm(["pack", "--pack-destination", dir], source);
-  return join(dir, "varys-9.8.7.tgz");
+  return join(dir, "janykoulen-varys-9.8.7.tgz");
 }
 
 /**
@@ -76,7 +76,7 @@ async function makeCopy(): Promise<string> {
   const copy = await mkdtemp(join(dir, "copy-"));
   await mkdir(join(copy, "src", "cli"), { recursive: true });
   const manifest = {
-    name: "varys",
+    name: "@janykoulen/varys",
     version: "9.8.8",
     type: "module",
     files: ["dist"],
@@ -86,11 +86,11 @@ async function makeCopy(): Promise<string> {
   await writeFile(
     join(copy, "package-lock.json"),
     JSON.stringify({
-      name: "varys",
+      name: "@janykoulen/varys",
       version: "9.8.8",
       lockfileVersion: 3,
       requires: true,
-      packages: { "": { name: "varys", version: "9.8.8" } },
+      packages: { "": { name: "@janykoulen/varys", version: "9.8.8" } },
     }),
   );
   await writeFile(join(copy, "src", "cli", "main.ts"), "");
@@ -218,7 +218,12 @@ describe.runIf(runnable)("install.ps1", () => {
   });
 
   it("installs a packed Varys with the Node already here, and a varys command that runs it", async () => {
-    const run = await install(["-From", "./varys-9.8.7.tgz", "-NoModifyPath", "-NoSetup"]);
+    const run = await install([
+      "-From",
+      "./janykoulen-varys-9.8.7.tgz",
+      "-NoModifyPath",
+      "-NoSetup",
+    ]);
     expect(run.out).toContain("Varys 9.8.7 in ~");
     expect(run.code).toBe(0);
     expect(firstLine(varys(run.home, "status"))).toBe(`ran ${realNode} status`);
@@ -226,6 +231,20 @@ describe.runIf(runnable)("install.ps1", () => {
     expect(existsSync(join(run.home, ".local", "bin", "varys"))).toBe(true);
     expect(await readFile(join(run.home, ".varys", "node-path"), "utf8")).toBe(`${realNode}\n`);
     expect(run.out).toContain("run this in a terminal: varys setup");
+  }, 60_000);
+
+  it("replaces the copy an older installer put there under the name varys", async () => {
+    const home = await mkdtemp(join(dir, "home-"));
+    const app = join(home, ".varys", "app");
+    const old = await mkdtemp(join(dir, "old-"));
+    await writeFile(join(old, "package.json"), JSON.stringify({ name: "varys", version: "9.8.6" }));
+    npm(["pack", "--pack-destination", old], old);
+    npm(["install", "--global", "--prefix", app, join(old, "varys-9.8.6.tgz")], old);
+    const run = await install(["-From", tarball, "-NoModifyPath", "-NoSetup"], { home });
+    expect(run.code).toBe(0);
+    const modules = onWindows ? join(app, "node_modules") : join(app, "lib", "node_modules");
+    expect(existsSync(join(modules, "varys"))).toBe(false);
+    expect(firstLine(varys(home, "status"))).toBe(`ran ${realNode} status`);
   }, 60_000);
 
   it("keeps the settings of a Varys set up before, and doesn't start setup again", async () => {
@@ -274,9 +293,9 @@ describe.runIf(runnable)("install.ps1", () => {
     expect(existsSync(join(run.home, ".varys", "node"))).toBe(false);
   }, 60_000);
 
-  it("installs nothing from npm while the package called varys isn't this project's, and leaves PowerShell open", async () => {
+  it("installs nothing from npm while the package called @janykoulen/varys isn't this project's, and leaves PowerShell open", async () => {
     const home = await mkdtemp(join(dir, "home-"));
-    // A Node for Varys whose npm says the package called varys is someone else's.
+    // A Node for Varys whose npm says the package called @janykoulen/varys is someone else's.
     await makeNode(
       join(home, ".varys", "node"),
       'console.log("git+https://github.com/someone-else/varys.git");\n',
@@ -292,7 +311,7 @@ describe.runIf(runnable)("install.ps1", () => {
       { cwd: dir, encoding: "utf8", env: environment(home, [], { VARYS_NO_MODIFY_PATH: "1" }) },
     );
     expect(result.stdout).toContain(
-      "npm's package called varys isn't Varys from github.com/JanyKoulen/Varys",
+      "npm's package called @janykoulen/varys isn't Varys from github.com/JanyKoulen/Varys",
     );
     expect(result.stdout).toContain("PowerShell is still open");
     expect(existsSync(join(home, ".varys", "app"))).toBe(false);

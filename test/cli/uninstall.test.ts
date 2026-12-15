@@ -124,11 +124,11 @@ describe("varys uninstall", () => {
       yes: true,
       installation: {
         kind: "npm",
-        root: "/usr/local/lib/node_modules/varys",
+        root: "/usr/local/lib/node_modules/@janykoulen/varys",
         prefix: "/usr/local",
       },
     });
-    expect(result.ran).toEqual(["npm uninstall --global --prefix /usr/local varys"]);
+    expect(result.ran).toEqual(["npm uninstall --global --prefix /usr/local @janykoulen/varys"]);
   });
 
   it("leaves a git checkout's folder to its owner", async () => {

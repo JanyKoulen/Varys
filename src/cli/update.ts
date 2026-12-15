@@ -7,6 +7,7 @@ import {
   type Newest,
   newestPublished,
   npmEnvironment,
+  npmPackage,
   type RunVisibly,
   runVisibly,
   versionAt,
@@ -40,7 +41,7 @@ export async function updateVarys(context: CommandContext, options: UpdateOption
       return updateCheckout(context, root);
     case "npx":
       output.out(
-        "`npx varys@latest` runs the newest Varys; `npx varys` may run the one npx keeps.",
+        `\`npx ${npmPackage}@latest\` runs the newest Varys; \`npx ${npmPackage}\` may run the one npx keeps.`,
       );
       return 0;
     case "elsewhere":
@@ -71,7 +72,7 @@ export async function updateVarys(context: CommandContext, options: UpdateOption
           output.out(`Varys ${before} is the newest.`);
           return 0;
         }
-        spec = `varys@${newest.version}`;
+        spec = `${npmPackage}@${newest.version}`;
       }
       const words =
         installation.kind === "installer"

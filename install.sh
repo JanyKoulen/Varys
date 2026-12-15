@@ -33,7 +33,9 @@ USAGE
 
 varys_home=${VARYS_HOME:-$HOME/.varys}
 app="$varys_home/app"
-package="$app/lib/node_modules/varys"
+# The name Varys is published under on npm; the command it installs is still `varys`.
+npm_package="@janykoulen/varys"
+package="$app/lib/node_modules/$npm_package"
 private_node="$varys_home/node"
 bin_dir=${VARYS_BIN_DIR:-$HOME/.local/bin}
 launcher="$bin_dir/varys"
@@ -46,8 +48,8 @@ modify_path=yes
 # The oldest Node Varys runs on, and the one it downloads when there is none.
 node_needed=22
 node_downloaded=24
-# The repository the npm package `varys` must come from, so a package of that name published by
-# someone else is never installed.
+# The repository the npm package must come from, so a package of that name published by someone
+# else is never installed.
 repository="github.com/JanyKoulen/Varys"
 # Marks what this script writes outside ~/.varys, so `varys uninstall` knows it is Varys's.
 marker="Varys installer"
@@ -69,7 +71,7 @@ fail() {
 while [ $# -gt 0 ]; do
   case $1 in
     --from)
-      [ $# -ge 2 ] || fail "--from needs a package, such as ./varys-0.1.0.tgz"
+      [ $# -ge 2 ] || fail "--from needs a package, such as ./janykoulen-varys-0.1.0.tgz"
       from=$2
       shift 2
       ;;
@@ -182,24 +184,23 @@ download_node() {
   ticked "Node $("$node" -v | cut -c 2-), only for Varys, in $(short "$private_node")"
 }
 
-# Stops unless the npm package `varys` says it comes from this project's repository, so a package
-# of that name from somewhere else, such as another registry, is never installed. A package says
-# that of itself, so this keeps out a package that is plainly another project's, not one that
-# pretends.
+# Stops unless the npm package says it comes from this project's repository, so a package of that
+# name from somewhere else, such as another registry, is never installed. A package says that of
+# itself, so this keeps out a package that is plainly another project's, not one that pretends.
 check_published() {
-  where=$(npm view varys repository.url 2>/dev/null || true)
+  where=$(npm view "$npm_package" repository.url 2>/dev/null || true)
   from_clone="install it from a clone: \`git clone https://$repository.git\`, then run ./install.sh in the Varys folder it makes"
   case $where in
     *"$repository"*) ;;
     "") fail "couldn't find Varys on npm. Check the internet connection and run this again, or $from_clone" ;;
-    *) fail "npm's package called varys isn't Varys from $repository, so nothing was installed. Instead, $from_clone" ;;
+    *) fail "npm's package called $npm_package isn't Varys from $repository, so nothing was installed. Instead, $from_clone" ;;
   esac
 }
 
 # Whether the folder $1 is a clone of Varys's repository: its source, not a built package.
 is_source() {
   [ -f "$1/src/cli/main.ts" ] && [ -f "$1/package-lock.json" ] &&
-    grep -qs '"name": "varys"' "$1/package.json"
+    grep -qs "\"name\": \"$npm_package\"" "$1/package.json"
 }
 
 # The clone this script was run from, as `./install.sh` in it; nothing when it came from curl,
@@ -249,7 +250,7 @@ install_varys() {
   [ -n "$from" ] || from=$(own_clone)
   if [ -z "$from" ]; then
     check_published
-    from=varys
+    from=$npm_package
   fi
   shown=$(short "$from")
   if [ -d "$from" ] && is_source "$from"; then
@@ -261,6 +262,10 @@ install_varys() {
   mkdir -p "$varys_home"
   chmod 700 "$varys_home"
   mkdir -p "$app"
+  # Older installers put Varys here under the name varys, whose `varys` would stand in the way.
+  if [ -d "$app/lib/node_modules/varys" ]; then
+    npm uninstall --global --prefix "$app" --loglevel=error varys >/dev/null 2>&1 || true
+  fi
   # onnxruntime-node would download 236 MB of NVIDIA GPU libraries on Linux that Varys never uses.
   ONNXRUNTIME_NODE_INSTALL=skip npm install --global --prefix "$app" --no-fund --no-audit \
     --loglevel=error "$from" >/dev/null ||
