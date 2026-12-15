@@ -63,8 +63,12 @@ function normalize(text: string): string {
     .trim();
 }
 
-/** A path as it is compared: a Windows one ("C:\…") in any case, as Windows reads it. */
-const comparable = (path: string) => (/^[A-Za-z]:/.test(path) ? path.toLowerCase() : path);
+/**
+ * A path as it is compared: a Windows one ("C:\…") in any case and with either slash, as Windows
+ * reads it, so "~/code/site" in projects.md is the folder Claude Code names C:\…\code\site.
+ */
+const comparable = (path: string) =>
+  /^[A-Za-z]:/.test(path) ? path.toLowerCase().replaceAll("/", "\\") : path;
 
 /** Whether two paths name the same folder. */
 const same = (a: string, b: string) => comparable(a) === comparable(b);
@@ -80,11 +84,19 @@ export function tilde(folder: string, home: string): string {
   return same(folder, home) || inside(folder, home) ? `~${folder.slice(home.length)}` : folder;
 }
 
-/** A folder from projects.md as it is on the computer. */
+/**
+ * A folder from projects.md as it is on the computer: on Windows with backslashes, as Claude Code
+ * and the hooks name it, whichever slash the user wrote.
+ */
 export function untilde(folder: string, home: string): string {
   // Not join or resolve: they would drop a space at the end of the name.
-  if (folder === "~" || inside(folder, "~")) return `${home}${folder.slice(1)}`;
-  return isAbsolute(folder) ? folder : resolve(folder);
+  const path =
+    folder === "~" || inside(folder, "~")
+      ? `${home}${folder.slice(1)}`
+      : isAbsolute(folder)
+        ? folder
+        : resolve(folder);
+  return /^[A-Za-z]:/.test(path) ? path.replaceAll("/", "\\") : path;
 }
 
 /**
@@ -106,8 +118,8 @@ export function notAProject(folder: string, home: string, exclude: readonly stri
   );
 }
 
-/** The same folder, whatever spaces its name was written with at the end. */
-const sameFolder = (a: string, b: string) => a.trimEnd() === b.trimEnd();
+/** The same folder, whatever spaces its name ends with and, on Windows, its case and slashes. */
+const sameFolder = (a: string, b: string) => same(a.trimEnd(), b.trimEnd());
 
 /** The projects in projects.md: a "## name" section each, with folder, words and about lines. */
 export function parseProjects(text: string, home = homedir()): Project[] {

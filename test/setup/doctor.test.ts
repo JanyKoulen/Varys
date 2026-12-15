@@ -122,7 +122,7 @@ describe("doctor", () => {
       platform: "linux",
     });
     await writeFile(moreAgentFiles(user()).openCodePlugin, "// someone else's\n");
-    const problems = await doctor(deps({ packageRoot: "/opt/varys" }));
+    const problems = await doctor(deps({ packageRoot: "/opt/varys", platform: "linux" }));
     expect(lines).toContain("✓ Gemini CLI connected");
     expect(lines).toContain("✓ Cursor connected");
     expect(errors).toContain(
@@ -408,7 +408,7 @@ describe("doctor", () => {
     const elsewhere = { enabled: true, installPath: "/c", readFromFolder: "/old/varys/plugin" };
     await doctor(withPlugin(elsewhere, { oldServer: true }));
     expect(errors).toEqual([
-      "! Claude Code's Varys plugin comes from /old/varys/plugin, not this copy (/opt/varys/plugin).",
+      `! Claude Code's Varys plugin comes from /old/varys/plugin, not this copy (${join("/opt/varys", "plugin")}).`,
       "  Fix: run `varys setup --skip-models` to point it here.",
       "! Claude Code also has the varys MCP server an earlier setup added, so Varys's tools are there twice.",
       "  Fix: run `varys setup --skip-models` to take it out.",

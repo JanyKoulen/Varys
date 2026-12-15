@@ -98,7 +98,10 @@ describe("downloadFetch", () => {
         "sent the download on to an insecure address",
       );
     } finally {
-      globalAgent.options.ca = trusted;
+      // The agent's options override each request's, so an `undefined` left here would replace
+      // the `ca` of every later request in this worker with Node's default authorities.
+      if (trusted === undefined) delete globalAgent.options.ca;
+      else globalAgent.options.ca = trusted;
     }
   });
 

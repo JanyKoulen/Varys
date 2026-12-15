@@ -220,7 +220,7 @@ export async function connectAgents(options: ConnectOptions): Promise<Connected>
       cli,
       say,
       agents: hooked,
-      ...defined({ trustCodex: options.trustCodex }),
+      ...defined({ platform: options.platform, trustCodex: options.trustCodex }),
     });
     problems += hookProblems;
     if (hookProblems > 0) {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { createSensorHub } from "../../src/sensors/hub.js";
 import {
   createPlaces,
@@ -15,6 +15,16 @@ const computer = { id: "computer", name: "This computer" };
 const phone = { id: "p1", name: "Sam's iPhone" };
 const webcam = { id: "w1", name: "Garage webcam" };
 
+/**
+ * The calls' players, each on a timer that runs until its call closes. Stopped after each test:
+ * left running in a worker the test files share, they slow down every file after this one.
+ */
+const players = new Set<ReturnType<typeof setInterval>>();
+afterEach(() => {
+  for (const player of players) clearInterval(player);
+  players.clear();
+});
+
 /** The real sensor hub with devices whose calls play faster than real time. */
 function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
   const hub = createSensorHub();
@@ -30,6 +40,7 @@ function pool(devices: PoolDevice[] = [computer, phone, webcam]) {
       else if (peer.pull(10).some((value) => value !== 0)) played.push(id);
     }, 2);
     call.unref();
+    players.add(call);
     attached.set(id, sensor);
     // The device's microphone hears `value` for 100 ms.
     const audio = (value: number) => peer.hear(new Int16Array(4800).fill(value));

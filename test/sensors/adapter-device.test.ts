@@ -34,10 +34,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
 
 describe("a device that joins through an adapter", () => {
   let dir: string;
+  /** The adapter programs a test started: Windows keeps their folder until they have exited. */
+  let programs: ChildProcess[];
   beforeEach(async () => {
     dir = await mkdtemp(join(tmpdir(), "varys-adapter-device-"));
+    programs = [];
   });
   afterEach(async () => {
+    await Promise.all(programs.map(exited));
     await rm(dir, { recursive: true, force: true });
   });
 
@@ -74,6 +78,11 @@ describe("a device that joins through an adapter", () => {
         adapterFolders: [dir],
         retryMs: 20,
         helloMs: 300,
+        spawn: ((...args: Parameters<typeof spawnProcess>) => {
+          const program = spawnProcess(...args);
+          programs.push(program);
+          return program;
+        }) as typeof spawnProcess,
         ...tools,
       },
       [adapterDeviceKind],
@@ -222,4 +231,12 @@ async function until(ready: () => boolean): Promise<void> {
   const by = performance.now() + 5000;
   while (!ready() && performance.now() < by) await new Promise((done) => setImmediate(done));
   expect(ready()).toBe(true);
+}
+
+/** Resolves once a program has exited, at once for one that never started. */
+function exited(program: ChildProcess): Promise<void> {
+  if (program.pid === undefined || program.exitCode !== null || program.signalCode !== null) {
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => program.once("exit", () => resolve()));
 }

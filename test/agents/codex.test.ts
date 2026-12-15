@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { askFirstMatcher } from "../../src/agents/ask-first.js";
 import { createCodexAgent } from "../../src/agents/codex.js";
@@ -386,7 +386,7 @@ process.stdin.on("end", () => {
     await writeFile(
       broken,
       `if (process.argv.includes("app-server")) process.exit(1);
-await import(${JSON.stringify(fakeCodex)});
+await import(${JSON.stringify(pathToFileURL(fakeCodex).href)});
 `,
     );
     const codex = (script: string) =>
