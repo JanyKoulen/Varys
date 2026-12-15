@@ -27,10 +27,14 @@ const requestMs = 8000;
 
 /**
  * Requests to the helper `start` starts. A helper that can't be built or started fails the
- * request with why, and is tried again on the next.
+ * request with why, and is tried again on the next. `signal` aborts as the requests close, so a
+ * helper still being built (the Mac's takes half a minute the first time) doesn't hold up a stop.
  */
-export function createHelperRequests(start: () => Promise<ChildProcess>): HelperRequests {
+export function createHelperRequests(
+  start: (signal: AbortSignal) => Promise<ChildProcess>,
+): HelperRequests {
   let helper: Promise<ChildProcess> | undefined;
+  let closing = new AbortController();
   let nextId = 1;
   const waiting = new Map<
     number,
@@ -44,7 +48,7 @@ export function createHelperRequests(start: () => Promise<ChildProcess>): Helper
 
   const running = (): Promise<ChildProcess> => {
     if (helper !== undefined) return helper;
-    const starting = start().then((child) => {
+    const starting = start(closing.signal).then((child) => {
       eachLine(child.stdout, (line) => {
         let answer: unknown;
         try {
@@ -105,7 +109,9 @@ export function createHelperRequests(start: () => Promise<ChildProcess>): Helper
       const current = helper;
       helper = undefined;
       failAll(new ScreenError("failed", "Varys is stopping."));
-      // One still being built or started is stopped once it is there.
+      // A build under way stops; one already started is stopped once it is there.
+      closing.abort();
+      closing = new AbortController();
       const child = await current?.catch(() => undefined);
       if (child === undefined || child.exitCode !== null || child.signalCode !== null) return;
       const gone = new Promise<void>((resolve) => child.once("close", () => resolve()));
