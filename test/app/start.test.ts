@@ -53,8 +53,9 @@ describe("varys start", () => {
     await mkdir(join(home, ".varys"), { recursive: true });
     await writeFile(
       join(home, ".varys", "config.json"),
-      // Not the Mac's own speakers and microphone or the network's, whatever computer runs the tests.
-      `${JSON.stringify({ sounds: { enabled: false }, macAudio: false, findSpeakers: false, findCameras: false })}\n`,
+      // Not the computer's own speakers and microphone or the network's, whatever computer runs
+      // the tests.
+      `${JSON.stringify({ sounds: { enabled: false }, macAudio: false, computerAudio: false, findSpeakers: false, findCameras: false })}\n`,
     );
     lines = [];
     running = undefined;

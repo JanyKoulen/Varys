@@ -296,11 +296,11 @@ describe("Windows' hands", () => {
     await expect(hands.open("spotify", "app")).rejects.toMatchObject({ code: "unsupported" });
   });
 
-  it("are the hands Windows gets", () => {
+  it("are the hands Windows gets", async () => {
     const hands = computerScreenHands({ binDir: "/nowhere", platform: "win32" });
     expect(hands.elements).toBeDefined();
     expect(hands.press).toBeDefined();
     expect(hands.copy).toBeDefined();
-    hands.close();
+    await hands.close();
   });
 });

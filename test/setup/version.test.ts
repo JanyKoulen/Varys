@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { shellQuote } from "../../src/agents/process.js";
 import {
   behindWarning,
   type CheckoutVersion,
@@ -67,7 +68,7 @@ describe("which Varys a checkout runs", () => {
     const version = await checkoutVersion({ env, fetch: true }, copy);
     expect(version).toMatchObject({ behind: 2, fetched: true, detached: true });
     expect(behindWarning(version)).toBe(
-      `YOU ARE 2 CHANGES BEHIND the newest Varys. Update, then start again: cd ${copy} && git fetch origin && git checkout -f --detach origin/main && npm ci && npm run build`,
+      `YOU ARE 2 CHANGES BEHIND the newest Varys. Update, then start again: cd ${shellQuote(copy)} && git fetch origin && git checkout -f --detach origin/main && npm ci && npm run build`,
     );
   });
 
@@ -93,7 +94,7 @@ describe("which Varys a checkout runs", () => {
     expect(stale).toMatchObject({ behind: 0, builtFrom: old.slice(0, stale?.commit.length) });
     expect(versionWords(stale as CheckoutVersion)).toContain(`, built from ${old.slice(0, 7)}`);
     expect(staleBuildWarning(stale)).toBe(
-      `THIS COPY STILL RUNS ${stale?.builtFrom}, AN OLDER BUILD than its code at ${stale?.commit}. Build it, then start again: cd ${copy} && npm run build`,
+      `THIS COPY STILL RUNS ${stale?.builtFrom}, AN OLDER BUILD than its code at ${stale?.commit}. Build it, then start again: cd ${shellQuote(copy)} && npm run build`,
     );
 
     // Behind as well: the update, which builds too, is what is said.

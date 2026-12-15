@@ -539,6 +539,7 @@ export async function startServer(options: StartOptions = {}): Promise<RunningSe
     // E.g. the port is taken. This computer's audio, ready now or later, is closed: its recorder
     // would keep the microphone on and the process from exiting.
     stopped = true;
+    search.close();
     closeSockets();
     castSpeakers.close();
     dlnaSpeakers?.close();
