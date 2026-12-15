@@ -39,7 +39,7 @@ Varys listens on port 8443 on every network interface, so phones and other devic
 
 On first run, Varys makes a certificate authority of its own, like mkcert does, and keeps it in `~/.varys/certs`, readable only by you. Every installation has its own; none is shared or shipped.
 
-It may vouch only for `localhost`, `.local` names and private, loopback, link-local and carrier-grade NAT addresses (critical name constraints), and only for servers (path length 0). If its key leaked, a device that trusts it could be fooled about devices on your home network, never about a site on the internet. On a Mac it is trusted for TLS only. `varys trust --remove` takes it out of this computer's trust store.
+It may vouch only for `localhost`, `.local` names and private, loopback, link-local and carrier-grade NAT addresses (critical name constraints), and only for servers (path length 0). If its key leaked, a device that trusts it could be fooled about devices on your home network, never about a site on the internet. On a Mac it is trusted for TLS only. `varys trust --remove` takes it out of this computer's trust store, and so does `varys uninstall --all`. A phone keeps trusting it until you remove it in the phone's settings.
 
 ## Agents and approvals
 
