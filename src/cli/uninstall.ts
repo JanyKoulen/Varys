@@ -13,6 +13,7 @@ import {
   runVisibly,
 } from "../setup/installation.js";
 import type { Exec } from "../setup/plugin.js";
+import { readAuthority, type TrustTools, trustState, untrustHere } from "../setup/trust.js";
 import { disconnectAllAgents, removeInstallerFiles } from "../setup/uninstall.js";
 import { askYesNo } from "./ask-yes-no.js";
 import type { CommandContext } from "./command.js";
@@ -30,6 +31,8 @@ export interface UninstallOptions {
   run?: RunVisibly;
   /** Asks the person at the terminal; resolves with whether they said yes. */
   confirm?: (question: string) => Promise<boolean>;
+  /** How this computer's trust in Varys's certificate is checked and taken away, for tests. */
+  trust?: TrustTools;
 }
 
 /**
@@ -80,6 +83,7 @@ export async function uninstallVarys(context: CommandContext, options: Uninstall
   problems += await removeProgram(context, options, installation, userHome);
 
   if (options.all) {
+    problems += await forgetCertificate(paths.home, say, options.trust);
     await removeVarysHome(paths);
     say(`Removed ${paths.home}: settings, keys, models and logs.`);
   }
@@ -93,6 +97,29 @@ export async function uninstallVarys(context: CommandContext, options: Uninstall
   ];
   say(`Kept ${kept.join(", and ")}. Delete them yourself if you don't need them.`);
   return problems === 0 ? 0 : 1;
+}
+
+/**
+ * Takes Varys's certificate out of this computer's trust before the certificate itself is
+ * deleted, since afterwards nothing names what to take out. Phones that trust it keep it: only
+ * their own settings remove it. Resolves with the number of problems.
+ */
+async function forgetCertificate(
+  home: string,
+  say: (line: string) => void,
+  tools?: TrustTools,
+): Promise<number> {
+  if ((await readAuthority(home).catch(() => undefined)) === undefined) return 0;
+  let problems = 0;
+  if ((await trustState(home, tools)) === "trusted") {
+    const outcome = await untrustHere(home, tools);
+    say(outcome.message);
+    if (!outcome.ok) problems = 1;
+  }
+  say(
+    "A phone that trusts Varys's certificate keeps it until you remove it in the phone's settings.",
+  );
+  return problems;
 }
 
 /**
