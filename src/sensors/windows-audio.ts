@@ -34,8 +34,9 @@ export async function windowsBackend(
   binDir: string,
   log: (line: string) => void,
   deps: BackendDeps = {},
+  build = buildWindowsAudio,
 ): Promise<AudioBackend | { reason: string }> {
-  const built = await buildWindowsAudio(binDir, log);
+  const built = await build(binDir, log);
   if (!built.ok) return { reason: built.reason };
   const start = deps.spawn ?? defaultSpawn;
   // The ones config.json names, else Windows' default ones, which it follows as they change.

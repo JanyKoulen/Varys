@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 import { rename } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { KNOWN_DEVICES_FILE } from "../../app/new-devices.js";
 import type { ControlClient } from "../../control/control-client.js";
 import { defined } from "../../core/defined.js";
@@ -115,9 +115,11 @@ export interface WizardResult {
   /** The Varys the wizard started, still running, for the live view to keep. */
   varys?: ChildProcess;
 }
-/** A folder in the user's home as ~/…, the way they'd type it. */
+/** A folder in the user's home as ~/… (~\… on Windows), the way they'd type it. */
 function shortPath(folder: string, userHome: string): string {
-  return folder.startsWith(`${userHome}/`) ? `~/${folder.slice(userHome.length + 1)}` : folder;
+  return folder.startsWith(`${userHome}${sep}`)
+    ? join("~", folder.slice(userHome.length + 1))
+    : folder;
 }
 
 /**

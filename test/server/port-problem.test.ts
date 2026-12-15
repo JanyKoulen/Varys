@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { portProblem } from "../../src/server/port-problem.js";
 import { startTestServer } from "./helpers.js";
 
@@ -20,6 +20,22 @@ describe("when Varys can't open its port", () => {
       await expect(started).rejects.toThrow(finder);
       await expect(started).rejects.toThrow("`varys start --port 8444`");
     } finally {
+      other.close();
+    }
+  });
+
+  it("stops what it started, so nothing goes on looking for devices", async () => {
+    const other = createServer();
+    await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+    const address = other.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    // Only the repeating timers, which a search for devices runs on, are counted.
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      await expect(startTestServer({ port })).rejects.toThrow("Another program already uses port");
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
       other.close();
     }
   });

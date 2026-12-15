@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { access, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { errorCode } from "./unknown.js";
 
 // Varys's own files hold the user's settings, keys, voice, face and chats. Each is written whole
 // to a temporary file beside it and then renamed over it, so a crash or a second Varys never
@@ -12,6 +14,45 @@ import { join } from "node:path";
 /** A temporary name beside `path`, unique to this process and this write. */
 function temporaryFor(path: string): string {
   return `${path}.${process.pid}-${randomBytes(4).toString("hex")}.tmp`;
+}
+
+// On Windows a file that is open anywhere, even only to be read, can't be replaced: the rename
+// fails with EPERM until the reader is done, a moment later. So it is tried again for a while.
+const busyFor = 2000;
+
+/** Whether a rename failed only because the file is open elsewhere for now. */
+function busy(error: unknown): boolean {
+  return (
+    process.platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes(errorCode(error) ?? "")
+  );
+}
+
+/** Moves `temporary` over `target`, waiting while the target is open elsewhere. */
+async function replace(temporary: string, target: string): Promise<void> {
+  const until = Date.now() + busyFor;
+  for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
+    try {
+      await rename(temporary, target);
+      return;
+    } catch (error) {
+      if (!busy(error) || Date.now() >= until) throw error;
+      await sleep(wait);
+    }
+  }
+}
+
+/** {@link replace}, blocking the thread while it waits. */
+function replaceSync(temporary: string, target: string): void {
+  const until = Date.now() + busyFor;
+  for (let wait = 5; ; wait = Math.min(wait * 2, 100)) {
+    try {
+      renameSync(temporary, target);
+      return;
+    } catch (error) {
+      if (!busy(error) || Date.now() >= until) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+    }
+  }
 }
 
 /** Where `path` really is, following links; `path` itself while nothing is there yet. */
@@ -42,7 +83,7 @@ export async function writePrivateFile(
     } finally {
       await file.close();
     }
-    await rename(temporary, target);
+    await replace(temporary, target);
   } catch (error) {
     await rm(temporary, { force: true });
     throw error;
@@ -55,7 +96,7 @@ export function writePrivateFileSync(path: string, contents: string): void {
   const temporary = temporaryFor(target);
   try {
     writeFileSync(temporary, contents, { mode: 0o600 });
-    renameSync(temporary, target);
+    replaceSync(temporary, target);
   } catch (error) {
     rmSync(temporary, { force: true });
     throw error;

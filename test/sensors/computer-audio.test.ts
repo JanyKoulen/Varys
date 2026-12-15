@@ -236,18 +236,17 @@ describe("new default devices", () => {
 describe("starting the computer's audio", () => {
   it("says why it is off when Windows has no compiler", async () => {
     const lines: string[] = [];
-    // A folder without the helper built in it, on a computer without the C# compiler.
+    const reason = "the C# compiler that comes with .NET Framework 4 is missing";
     const peer = await startComputerAudio({
       binDir: "/nonexistent/varys-bin",
       settings: {},
       log: (line) => lines.push(line),
       platform: "win32",
+      buildWindowsAudio: async () => ({ ok: false, reason }),
     });
-    if (process.platform === "win32") {
-      peer?.close();
-      return;
-    }
     expect(peer).toBeUndefined();
-    expect(lines.at(-1)).toMatch(/^Computer audio is off \(.*C# compiler.*\); using the console/);
+    expect(lines.at(-1)).toBe(
+      `Computer audio is off (${reason}); using the console page in the browser instead`,
+    );
   });
 });

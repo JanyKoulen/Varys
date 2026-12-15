@@ -15,7 +15,8 @@ describe.runIf(process.platform === "win32")("the Windows helpers on Windows", (
     binDir = await mkdtemp(join(tmpdir(), "varys-bin-"));
   });
   afterAll(async () => {
-    await rm(binDir, { recursive: true, force: true });
+    // A helper that was just told to stop can hold its file for a moment longer.
+    await rm(binDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it("build with the C# compiler that comes with Windows", { timeout: 180_000 }, async () => {
@@ -45,7 +46,7 @@ describe.runIf(process.platform === "win32")("the Windows helpers on Windows", (
       expect(await hands.front()).toEqual(expect.any(Object));
       await expect(hands.press?.(1)).rejects.toThrow("No such element.");
     } finally {
-      hands.close();
+      await hands.close();
     }
   });
 });
