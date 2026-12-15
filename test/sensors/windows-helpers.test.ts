@@ -45,7 +45,7 @@ describe.runIf(process.platform === "win32")("the Windows helpers on Windows", (
       expect(await hands.front()).toEqual(expect.any(Object));
       await expect(hands.press?.(1)).rejects.toThrow("No such element.");
     } finally {
-      hands.close();
+      await hands.close();
     }
   });
 });
