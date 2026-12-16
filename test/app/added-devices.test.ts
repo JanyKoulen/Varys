@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,11 +13,16 @@ afterEach(async () => {
   await rm(folder, { recursive: true, force: true });
 });
 
-/** Writes config.json and makes sure its time stamp moves on, as a later edit's would. */
+/**
+ * Writes config.json and makes sure its time stamp moves on, as a later edit's would. The file is
+ * replaced in one step, so a check between the write's truncate and its data never sees it empty.
+ */
 let edits = 0;
 async function write(path: string, config: unknown) {
   edits += 1;
-  await writeFile(path, `${JSON.stringify(config)}\n${" ".repeat(edits)}`);
+  const next = `${path}.next`;
+  await writeFile(next, `${JSON.stringify(config)}\n${" ".repeat(edits)}`);
+  await rename(next, path);
 }
 
 describe("following the devices config.json adds", () => {
