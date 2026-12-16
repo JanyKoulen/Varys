@@ -13,7 +13,8 @@ export const command: Command = {
       name: "pair",
       summary:
         "Show a one-time code to pair a device that has no browser, such as a small board, and where it connects",
-      details: "docs/devices.md describes what the device sends.",
+      details:
+        "docs/devices.md describes what the device sends. To add a phone, press p in the Varys view or use Add a phone in `varys console`.",
     },
   ],
   run: async (_args, { output, client, paths, now }) => {
@@ -42,6 +43,9 @@ export const command: Command = {
         // No certificate yet; Varys makes one when it starts.
       }
       output.out("How a device pairs and talks to Varys: docs/devices.md in the Varys folder.");
+      output.out(
+        "To add a phone, press p in the Varys view or use Add a phone in `varys console`.",
+      );
       return 0;
     } catch (error) {
       return fail(output, error);
