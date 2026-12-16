@@ -483,6 +483,7 @@ describe("varys commands", () => {
       `  A phone opens: https://192.168.1.50:8443/sensor/#pair=${"c".repeat(43)}`,
       "  A device connects to: wss://192.168.1.50:8443/ws/sensor",
       "How a device pairs and talks to Varys: docs/devices.md in the Varys folder.",
+      "To add a phone, press p in the Varys view or use Add a phone in `varys console`.",
     ]);
   });
 

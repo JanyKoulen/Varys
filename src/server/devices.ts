@@ -90,7 +90,7 @@ async function readStore(path: string, log: (line: string) => void): Promise<Sto
   const aside = damagedPath(path);
   await rename(path, aside);
   log(
-    `couldn't read the paired devices, so they are kept aside in ${aside}; pair phones again with \`varys pair\``,
+    `couldn't read the paired devices, so they are kept aside in ${aside}; pair phones again with p in the Varys view`,
   );
   return [];
 }
