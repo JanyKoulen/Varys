@@ -14,7 +14,14 @@ import { mediaProblem } from "./media-problem";
 import { anotherWay, keptOrigins, movedAddress, takeHandedToken } from "./other-ways";
 import { type PageFetch, whereToPair } from "./stable-name";
 import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
-import { authorityName, guideSteps, phoneKind, untrustedHint } from "./trust-guide";
+import {
+  authorityName,
+  BY_ADDRESS_NOTE,
+  guideSteps,
+  phoneKind,
+  rememberGuided,
+  wasGuided,
+} from "./trust-guide";
 
 // The page a phone opens to become one of Varys's cameras, microphones and speakers. It pairs with
 // the code from the QR code, helps the phone trust the computer's certificate, then streams its
@@ -238,10 +245,13 @@ const pairingToken = takePairingToken();
 const deviceToken = storedDeviceToken();
 
 /** Shows the form that names this phone, then pairs it. */
-function showPairForm(pairingToken: string): void {
+function showPairForm(
+  pairingToken: string,
+  note = "Give this phone a name so you can recognize it in the console.",
+): void {
   nameInput.value = defaultName();
   pairForm.hidden = false;
-  status.textContent = "Give this phone a name so you can recognize it in the console.";
+  status.textContent = note;
   pairForm.addEventListener("submit", (event) => {
     event.preventDefault();
     const name = nameInput.value.trim();
@@ -292,12 +302,12 @@ async function guideTrust(pairingToken: string): Promise<void> {
     trustDone.disabled = true;
     showError(undefined);
     void moveToStableName(pairingToken).then((moved) => {
-      trustDone.disabled = false;
-      if (!moved) {
-        showError(untrustedHint(kind));
-        // Done is at the bottom of the steps, the message above them.
-        errorLine.scrollIntoView({ behavior: "smooth", block: "center" });
-      }
+      if (moved) return;
+      // The phone may trust the certificate and still not find the computer by name. Pairing
+      // by address works the same; the page moves to the name later if the phone reaches it.
+      rememberGuided(localStorage);
+      trustGuide.hidden = true;
+      showPairForm(pairingToken, BY_ADDRESS_NOTE);
     });
   });
 }
@@ -307,7 +317,9 @@ if (pairingToken !== undefined) {
   // address, so a new address later doesn't unpair it. The one-time code goes along unused.
   status.textContent = "Looking for your computer…";
   void moveToStableName(pairingToken).then((moved) => {
-    if (!moved) void guideTrust(pairingToken);
+    if (moved) return;
+    if (wasGuided(localStorage)) showPairForm(pairingToken, BY_ADDRESS_NOTE);
+    else void guideTrust(pairingToken);
   });
 } else if (deviceToken !== undefined) {
   connect({ deviceToken });

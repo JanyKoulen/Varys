@@ -5,7 +5,8 @@ import {
   CERTIFICATE_PATH,
   guideSteps,
   phoneKind,
-  untrustedHint,
+  rememberGuided,
+  wasGuided,
 } from "../../src/sensors/page/trust-guide.js";
 import { AUTHORITY_PATH } from "../../src/server/https-server.js";
 
@@ -51,12 +52,28 @@ describe("guiding a phone to trust Varys's certificate", () => {
     expect(guideSteps("android").join("\n")).toContain("CA certificate");
   });
 
-  it("names the switch to check on an iPhone, and a new tab as the way out", () => {
-    expect(untrustedHint("iphone")).toContain("Certificate Trust Settings");
-    expect(untrustedHint("android")).not.toContain("Certificate Trust Settings");
-    for (const kind of ["iphone", "android", "other"] as const) {
-      expect(untrustedHint(kind)).toContain("close this tab and scan the QR code again");
-    }
+  it("remembers that this phone went through the steps", () => {
+    const kept = new Map<string, string>();
+    const storage = {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+    };
+    expect(wasGuided(storage)).toBe(false);
+    rememberGuided(storage);
+    expect(wasGuided(storage)).toBe(true);
+  });
+
+  it("still answers when the browser refuses its storage", () => {
+    const refusing = {
+      getItem: (): string | null => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+    };
+    expect(() => rememberGuided(refusing)).not.toThrow();
+    expect(wasGuided(refusing)).toBe(false);
   });
 
   it("asks the computer for the certificate's name", async () => {

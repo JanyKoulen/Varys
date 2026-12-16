@@ -59,16 +59,35 @@ function iphoneSettingsSteps(authority: string): string[] {
 }
 
 /**
- * What the page says when Done finds the phone doesn't reach Varys by name with a trusted
- * certificate yet. A tab that tried before the certificate was trusted can keep failing after,
- * while a new tab succeeds, so that is the way out once the steps are done.
+ * Said when the phone can't reach the computer by its name, so it pairs by address. Some Wi-Fi
+ * networks don't pass the name lookup (Bonjour) between devices, which a web page can't tell
+ * from a certificate the phone doesn't trust yet. Pairing by address works the same, until the
+ * computer's address changes.
  */
-export function untrustedHint(kind: PhoneKind): string {
-  const check =
-    kind === "iphone" || kind === "iphone-other-browser"
-      ? "Check that the switch in Certificate Trust Settings is on. If it is,"
-      : "Check the steps above. If they're done,";
-  return `${check} close this tab and scan the QR code again, or tap Skip to pair without it.`;
+export const BY_ADDRESS_NOTE =
+  "This phone can't reach your computer by its name on this network, so it pairs by address. Give this phone a name so you can recognize it in the console.";
+
+const GUIDED_KEY = "varys.trustGuided";
+
+/** The part of the browser's storage this needs. */
+type PageStorage = Pick<Storage, "getItem" | "setItem">;
+
+/** Remembers that this phone went through the steps, so a later pairing doesn't ask again. */
+export function rememberGuided(storage: PageStorage): void {
+  try {
+    storage.setItem(GUIDED_KEY, "1");
+  } catch {
+    // Private browsing may refuse; the steps then show again next time.
+  }
+}
+
+/** Whether this phone already went through the steps on this address. */
+export function wasGuided(storage: PageStorage): boolean {
+  try {
+    return storage.getItem(GUIDED_KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 /** Where the page asks the computer about itself (the server's WHERE_PATH). */
