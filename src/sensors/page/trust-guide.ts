@@ -16,29 +16,28 @@ export function phoneKind(userAgent: string, maxTouchPoints = 0): PhoneKind {
 }
 
 /**
- * The steps that make this phone trust Varys's certificate, in the words its Settings use.
- * Apple and Google allow no shortcut: a web page can only offer the file.
+ * The steps that make this phone trust Varys's certificate, in the order the phone shows them
+ * and in the words its Settings use. Apple and Google allow no shortcut: a web page can only
+ * offer the file.
  */
 export function guideSteps(kind: PhoneKind, authority = "Varys"): string[] {
   switch (kind) {
     case "iphone":
       return [
-        "Tap Get certificate, then Allow.",
-        "Open Settings, tap Profile Downloaded, then Install.",
-        `In Settings › General › About › Certificate Trust Settings, turn on “${authority}”.`,
+        "Tap Get certificate, then Allow, then Close.",
+        ...iphoneSettingsSteps(authority),
         "Come back here and tap Done.",
       ];
     case "iphone-other-browser":
       return [
         "Open this page in Safari: only Safari can install the certificate.",
-        "Tap Get certificate there, then Allow.",
-        "Open Settings, tap Profile Downloaded, then Install.",
-        `In Settings › General › About › Certificate Trust Settings, turn on “${authority}”.`,
+        "Tap Get certificate there, then Allow, then Close.",
+        ...iphoneSettingsSteps(authority),
       ];
     case "android":
       return [
-        "Tap Get certificate; Chrome saves Varys.crt.",
-        "Open Settings, search for CA certificate, tap Install anyway, and pick Varys.crt.",
+        "Tap Get certificate. Chrome saves Varys.crt; if the phone says it can't install it here, tap Close.",
+        "Open Settings and search for CA certificate. Tap it, then Install anyway, unlock the phone, and pick Varys.crt.",
         "Come back here and tap Done.",
       ];
     default:
@@ -48,6 +47,28 @@ export function guideSteps(kind: PhoneKind, authority = "Varys"): string[] {
         "Come back here and tap Done.",
       ];
   }
+}
+
+/** What an iPhone asks for in Settings once the profile is downloaded. */
+function iphoneSettingsSteps(authority: string): string[] {
+  return [
+    "Open Settings and tap Profile Downloaded, near the top above Airplane Mode. Not there? It's in General › VPN & Device Management.",
+    "Tap Install, enter your passcode, tap Install twice more, then Done.",
+    `Go to General › About › Certificate Trust Settings, at the bottom. Turn on “${authority}” and tap Continue.`,
+  ];
+}
+
+/**
+ * What the page says when Done finds the phone doesn't reach Varys by name with a trusted
+ * certificate yet. A tab that tried before the certificate was trusted can keep failing after,
+ * while a new tab succeeds, so that is the way out once the steps are done.
+ */
+export function untrustedHint(kind: PhoneKind): string {
+  const check =
+    kind === "iphone" || kind === "iphone-other-browser"
+      ? "Check that the switch in Certificate Trust Settings is on. If it is,"
+      : "Check the steps above. If they're done,";
+  return `${check} close this tab and scan the QR code again, or tap Skip to pair without it.`;
 }
 
 /** Where the page asks the computer about itself (the server's WHERE_PATH). */

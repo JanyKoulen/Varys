@@ -5,6 +5,7 @@ import {
   CERTIFICATE_PATH,
   guideSteps,
   phoneKind,
+  untrustedHint,
 } from "../../src/sensors/page/trust-guide.js";
 import { AUTHORITY_PATH } from "../../src/server/https-server.js";
 
@@ -30,10 +31,16 @@ describe("guiding a phone to trust Varys's certificate", () => {
     expect(phoneKind(ANDROID, 5)).toBe("android");
   });
 
-  it("gives an iPhone Apple's three steps, with the certificate's name to turn on", () => {
+  it("walks an iPhone through Settings in the order it shows each screen", () => {
     const steps = guideSteps("iphone", "Varys on Anns-Mac");
-    expect(steps.join("\n")).toContain("Profile Downloaded");
-    expect(steps.join("\n")).toContain("Certificate Trust Settings, turn on “Varys on Anns-Mac”");
+    const at = (words: string) => steps.findIndex((step) => step.includes(words));
+    expect(at("Get certificate")).toBe(0);
+    expect(at("Profile Downloaded")).toBeGreaterThan(at("Get certificate"));
+    expect(at("VPN & Device Management")).toBe(at("Profile Downloaded"));
+    expect(at("passcode")).toBeGreaterThan(at("Profile Downloaded"));
+    expect(at("Certificate Trust Settings")).toBeGreaterThan(at("passcode"));
+    expect(steps[at("Certificate Trust Settings")]).toContain("Turn on “Varys on Anns-Mac”");
+    expect(steps.at(-1)).toContain("tap Done");
   });
 
   it("sends another iPhone browser to Safari, which alone installs profiles", () => {
@@ -42,6 +49,14 @@ describe("guiding a phone to trust Varys's certificate", () => {
 
   it("gives Android its Settings search", () => {
     expect(guideSteps("android").join("\n")).toContain("CA certificate");
+  });
+
+  it("names the switch to check on an iPhone, and a new tab as the way out", () => {
+    expect(untrustedHint("iphone")).toContain("Certificate Trust Settings");
+    expect(untrustedHint("android")).not.toContain("Certificate Trust Settings");
+    for (const kind of ["iphone", "android", "other"] as const) {
+      expect(untrustedHint(kind)).toContain("close this tab and scan the QR code again");
+    }
   });
 
   it("asks the computer for the certificate's name", async () => {

@@ -14,7 +14,7 @@ import { mediaProblem } from "./media-problem";
 import { anotherWay, keptOrigins, movedAddress, takeHandedToken } from "./other-ways";
 import { type PageFetch, whereToPair } from "./stable-name";
 import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
-import { authorityName, guideSteps, phoneKind } from "./trust-guide";
+import { authorityName, guideSteps, phoneKind, untrustedHint } from "./trust-guide";
 
 // The page a phone opens to become one of Varys's cameras, microphones and speakers. It pairs with
 // the code from the QR code, helps the phone trust the computer's certificate, then streams its
@@ -294,9 +294,7 @@ async function guideTrust(pairingToken: string): Promise<void> {
     void moveToStableName(pairingToken).then((moved) => {
       trustDone.disabled = false;
       if (!moved) {
-        showError(
-          "This phone doesn't reach your computer by name with the certificate yet. Check the steps, or tap Skip to pair by address.",
-        );
+        showError(untrustedHint(kind));
       }
     });
   });

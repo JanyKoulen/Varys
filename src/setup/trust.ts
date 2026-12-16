@@ -226,9 +226,10 @@ export function phoneSteps(url: string, authority: X509Certificate): string[] {
   const name = authorityLabel(authority);
   return [
     "iPhone or iPad:",
-    `  1. Open ${url} in Safari, go past the warning this one time, and tap Allow.`,
-    "  2. In Settings, tap Profile Downloaded, then Install.",
-    `  3. In Settings > General > About > Certificate Trust Settings, turn on "${name}".`,
+    `  1. Open ${url} in Safari, go past the warning this one time, and tap Allow, then Close.`,
+    "  2. In Settings, tap Profile Downloaded near the top (or General > VPN & Device Management).",
+    "  3. Tap Install, enter the passcode, tap Install twice more, then Done.",
+    `  4. In Settings > General > About > Certificate Trust Settings, turn on "${name}".`,
     "Android:",
     `  1. Open ${url} in Chrome and go past the warning this one time; it saves Varys.crt.`,
     "  2. In Settings, search for CA certificate, tap Install anyway, and pick Varys.crt.",
