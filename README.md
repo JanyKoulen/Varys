@@ -6,7 +6,7 @@
 
 Varys is a new way to use the AI agent you already have. Not in a terminal, not in a chat window, not in a desktop app, but out loud, in your home, on everything you own.
 
-Control your Mac just by speaking. "Scroll down for me." "Open the paper this post is about." "Speak from the TV." Hold up a sticky note that says "send hello to my sister" and say "Look at this note and do it." Your agent reads your handwriting, asks before it sends, and sends it, with the apps and accounts it already has.
+Talk to your agent from anywhere in the room. Ask Varys "What's this paper about? Open it." Say to Varys "Tell my session to rerun the tests." Say to Varys "Use the TV as your speaker." Hold a sticky note that says "send hello to my sister" up to a camera connected to Varys, and say to Varys "Look at this note and do it." Your agent reads your handwriting, asks before it sends, and sends it, with the apps and accounts it already has.
 
 Set things off without saying a word. Clap, show your face or walk into the room, and Varys does what you told it that means. Your playlist when you come in. Your show when you walk into the living room. A hello to your mom when you walk in wearing the red shirt.
 
@@ -117,7 +117,7 @@ Varys has no account, no cloud service and no telemetry. It never records audio 
 
 ## Where it stands
 
-Varys is well tested on macOS with Claude Code running it. That's the best experience today, and how I use it 7 to 8 hours a day. Codex, Windows and Linux work and have had limited testing. OpenCode, Gemini CLI and Cursor are untested. Speakers, TVs and cameras on the network vary from home to home.
+Varys is well tested on macOS with Claude Code running it. That's the best experience today, and how I use it 7 to 8 hours a day. I've been building it since October 2026. Codex, Windows and Linux work and have had limited testing. OpenCode, Gemini CLI and Cursor are untested. Speakers, TVs and cameras on the network vary from home to home.
 
 Try it with whatever agent and devices you have. If something doesn't work, [open an issue](https://github.com/JanyKoulen/Varys/issues).
 
