@@ -14,7 +14,7 @@ Varys listens to a microphone, watches cameras and hands what you say to a codin
 
 ## Reporting a vulnerability
 
-Please report it privately through GitHub: the **Security** tab of this repository, then **Report a vulnerability**. Don't open a public issue for it.
+Please report it privately through GitHub: the **Security** tab of this repository, then **Report a vulnerability**. If you can't use GitHub, email [varys@janykoulen.com](mailto:varys@janykoulen.com). Don't open a public issue for it.
 
 Say what you found, how to reproduce it, and what someone could do with it. You'll get an answer within a few days, and a fix or a plan soon after. Fixes go into `main` and the next release; there are no older versions kept up to date. There is no bug bounty, but you'll be credited in the fix unless you'd rather not be.
 

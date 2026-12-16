@@ -89,11 +89,14 @@ describe("the server with a local name", () => {
     });
     try {
       name = "new-mac.local";
+      // A new certificate is written within a few checks; a busy Windows runner takes seconds.
       await expect
-        .poll(async () =>
-          new X509Certificate(await readFile(join(t.home, "certs", "server.crt"))).checkHost(
-            "new-mac.local",
-          ),
+        .poll(
+          async () =>
+            new X509Certificate(await readFile(join(t.home, "certs", "server.crt"))).checkHost(
+              "new-mac.local",
+            ),
+          { timeout: 5000 },
         )
         .toBe("new-mac.local");
       expect(lines).toContain("this computer is called new-mac.local on the network now");

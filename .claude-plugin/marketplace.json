@@ -1,6 +1,6 @@
 {
   "name": "varys",
-  "owner": { "name": "Jany Koulen" },
+  "owner": { "name": "Jany Koulen", "email": "varys@janykoulen.com" },
   "description": "Varys for Claude Code, from this copy of Varys.",
   "plugins": [
     {
