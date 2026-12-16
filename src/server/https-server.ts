@@ -94,6 +94,16 @@ function requestPath(request: IncomingMessage): string | undefined {
   return requestUrl(request)?.pathname;
 }
 
+/**
+ * What a phone may fetch over plain HTTP: the phone page and Varys's certificate. The pairing
+ * link opens the page there, so the phone shows the steps to trust the certificate before any
+ * warning and checks that it trusts it, then moves to HTTPS (sensors/page/main.ts). Over plain
+ * HTTP the page can't use the camera or microphone, and its sockets are refused.
+ */
+function startsPairing(path: string | undefined): boolean {
+  return path === AUTHORITY_PATH || path?.startsWith("/sensor/") === true;
+}
+
 function redirect(response: ServerResponse, location: string): void {
   response.writeHead(302, { ...SECURITY_HEADERS, Location: location });
   response.end();
@@ -133,9 +143,9 @@ async function handleRequest(
   secure: boolean,
 ): Promise<void> {
   const local = isLocal(request);
-  if (!secure && !local) {
-    // Plain HTTP is only for this computer, which browsers trust for the camera and microphone
-    // without a certificate. Phones and other computers are sent to HTTPS.
+  if (!secure && !local && !startsPairing(requestPath(request))) {
+    // Plain HTTP is for this computer, which browsers trust for the camera and microphone without
+    // a certificate, and for the start of pairing. Everything else is sent to HTTPS.
     const host = request.headers.host;
     if (hostnameOf(host) === undefined) {
       sendText(response, 400, "Bad request");

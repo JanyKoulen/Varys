@@ -93,7 +93,8 @@ export function createDevicePicker(
     }
   };
 
-  navigator.mediaDevices.addEventListener("devicechange", () => {
+  // A page on plain HTTP, where pairing starts, has no media devices.
+  navigator.mediaDevices?.addEventListener("devicechange", () => {
     // A failed refresh leaves the previous list in place, which is still usable.
     refresh().catch(() => undefined);
   });

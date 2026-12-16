@@ -85,7 +85,7 @@ describe("the computer's network changes while Varys runs", () => {
     network.interfaces = wifi("192.168.1.20");
     await vi.waitFor(async () => {
       expect(server?.pairingLinks().links).toEqual([
-        expect.stringMatching(`^https://192.168.1.20:${port}/sensor/#pair=`),
+        expect.stringMatching(`^http://192.168.1.20:${port}/sensor/#pair=`),
       ]);
       expect(await servedCertificateCovers(port, "192.168.1.20")).toBe(true);
     });
@@ -94,7 +94,7 @@ describe("the computer's network changes while Varys runs", () => {
     network.interfaces = wifi("10.0.0.7");
     await vi.waitFor(async () => {
       expect(server?.pairingLinks().links).toEqual([
-        expect.stringMatching(`^https://10.0.0.7:${port}/sensor/#pair=`),
+        expect.stringMatching(`^http://10.0.0.7:${port}/sensor/#pair=`),
       ]);
       expect(await servedCertificateCovers(port, "10.0.0.7")).toBe(true);
     });

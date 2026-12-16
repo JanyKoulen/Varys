@@ -226,11 +226,11 @@ describe("plain http on the same port", () => {
   });
 
   it("sends requests for other host names to https", async () => {
-    const res = await httpGet(`http://localhost:${t.server.port}/sensor/?x=1`, {
+    const res = await httpGet(`http://localhost:${t.server.port}/where?x=1`, {
       headers: { Host: `192.168.1.50:${t.server.port}` },
     });
     expect(res.status).toBe(302);
-    expect(res.headers.location).toBe(`https://192.168.1.50:${t.server.port}/sensor/?x=1`);
+    expect(res.headers.location).toBe(`https://192.168.1.50:${t.server.port}/where?x=1`);
     const bad = await httpGet(`http://localhost:${t.server.port}/`, {
       headers: { Host: "a b" },
     });
@@ -263,6 +263,20 @@ describe("plain http on the same port", () => {
         protocols: t.protocols,
       }),
     ).rejects.toThrow("403");
+  });
+
+  it("serves a phone the start of pairing over plain http, and nothing more", async () => {
+    const headers = { Host: `192.168.1.50:${t.server.port}` };
+    const page = await httpGet(`http://localhost:${t.server.port}/sensor/`, { headers });
+    expect(page.status).toBe(200);
+    // The page checks that the phone trusts the certificate at the https address.
+    expect(page.headers["content-security-policy"]).toContain("connect-src 'self'");
+    const certificate = await httpGet(`http://localhost:${t.server.port}/varys.crt`, { headers });
+    expect(certificate.status).toBe(200);
+    for (const path of ["/", "/console/", "/where"]) {
+      const other = await httpGet(`http://localhost:${t.server.port}${path}`, { headers });
+      expect(other.status).toBe(302);
+    }
   });
 
   it("refuses plain sensor sockets for other host names", async () => {

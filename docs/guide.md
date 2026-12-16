@@ -199,7 +199,7 @@ Everything here runs on your computer, with small models, and uses no tokens whi
 
 **The camera.** `varys camera on` uses the computer's camera without a browser (on Linux and Windows it needs `ffmpeg`), and `varys camera off` stops it. The console page can turn a camera on instead.
 
-**A phone.** Press `p` in the view, or Add a phone in the console, and scan the code with a phone on the same Wi-Fi. No app. `varys trust` trusts Varys's certificate on this computer and lists the few taps that trust it on a phone, so its page opens without a warning. After that it joins by itself whenever it's on the Wi-Fi.
+**A phone.** Press `p` in the view, or Add a phone in the console, and scan the code with a phone on the same Wi-Fi. No app. The phone first shows the few taps that trust Varys's certificate, so its page opens without a warning, and `varys trust` lists them too and trusts the certificate on this computer. After that it joins by itself whenever it's on the Wi-Fi.
 
 **Speakers and TVs.** Google, Nest and Chromecast speakers, Sonos and DLNA TVs on your Wi-Fi are found by themselves. Pick one with `d` in the view, in the console, or by saying "speak from the TV".
 

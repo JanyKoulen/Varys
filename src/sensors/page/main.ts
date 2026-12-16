@@ -14,7 +14,17 @@ import { mediaProblem } from "./media-problem";
 import { anotherWay, keptOrigins, movedAddress, takeHandedToken } from "./other-ways";
 import { type PageFetch, whereToPair } from "./stable-name";
 import { type CaptureStatus, type Streaming, startStreaming } from "./streaming";
-import { authorityName, guideSteps, phoneKind } from "./trust-guide";
+import {
+  authorityName,
+  BY_ADDRESS_NOTE,
+  GUIDED_MARK,
+  guideSteps,
+  notTrustedYet,
+  phoneKind,
+  rememberGuided,
+  trustsCertificate,
+  wasGuided,
+} from "./trust-guide";
 
 // The page a phone opens to become one of Varys's cameras, microphones and speakers. It pairs with
 // the code from the QR code, helps the phone trust the computer's certificate, then streams its
@@ -68,7 +78,12 @@ const picker = createDevicePicker(
     begin();
   },
 );
-picker.refresh().catch(showPickerError);
+/**
+ * Over plain HTTP, where the pairing link opens, the page can't use the camera or microphone: it
+ * only checks that this phone trusts Varys's certificate, then moves to HTTPS to pair.
+ */
+const startingOnPlainHttp = !window.isSecureContext;
+if (!startingOnPlainHttp) picker.refresh().catch(showPickerError);
 
 function defaultName(): string {
   const agent = navigator.userAgent;
@@ -234,14 +249,19 @@ stopButton.addEventListener("click", stopStreaming);
 // A page that moved here from another way to the computer brought this phone's pairing along.
 const handed = takeHandedToken(location, history);
 if (handed !== undefined) storeDeviceToken(handed);
+// The page on plain HTTP showed the steps, or found them done: they aren't shown again.
+if (location.hash.endsWith(GUIDED_MARK)) rememberGuided(localStorage);
 const pairingToken = takePairingToken();
 const deviceToken = storedDeviceToken();
 
 /** Shows the form that names this phone, then pairs it. */
-function showPairForm(pairingToken: string): void {
+function showPairForm(
+  pairingToken: string,
+  note = "Give this phone a name so you can recognize it in the console.",
+): void {
   nameInput.value = defaultName();
   pairForm.hidden = false;
-  status.textContent = "Give this phone a name so you can recognize it in the console.";
+  status.textContent = note;
   pairForm.addEventListener("submit", (event) => {
     event.preventDefault();
     const name = nameInput.value.trim();
@@ -269,46 +289,96 @@ async function moveToStableName(pairingToken: string): Promise<boolean> {
   return true;
 }
 
+const phone = phoneKind(navigator.userAgent, navigator.maxTouchPoints);
+
 /**
  * Walks the phone through trusting Varys's certificate, once, before it pairs: then the page
- * has no warning, and the phone stays paired when the computer's address changes. Skipping
- * pairs on the address, as before.
+ * has no warning, and the phone stays paired when the computer's address changes. `done` runs
+ * when the user says the steps are done; `skip` pairs without them.
  */
-async function guideTrust(pairingToken: string): Promise<void> {
-  const kind = phoneKind(navigator.userAgent, navigator.maxTouchPoints);
-  const steps = guideSteps(kind, await authorityName(pageFetch));
+async function guideTrust(actions: { done(): Promise<void>; skip(): void }): Promise<void> {
+  const steps = guideSteps(phone, await authorityName(pageFetch));
   trustSteps.replaceChildren(
     ...steps.map((step) => Object.assign(document.createElement("li"), { textContent: step })),
   );
   status.textContent = "One more thing, once for this phone.";
   trustGuide.hidden = false;
-  const skip = () => {
+  trustSkip.addEventListener("click", () => {
     trustGuide.hidden = true;
     showError(undefined);
-    showPairForm(pairingToken);
-  };
-  trustSkip.addEventListener("click", skip);
+    actions.skip();
+  });
   trustDone.addEventListener("click", () => {
     trustDone.disabled = true;
     showError(undefined);
-    void moveToStableName(pairingToken).then((moved) => {
+    void actions.done().finally(() => {
       trustDone.disabled = false;
-      if (!moved) {
-        showError(
-          "This phone doesn't reach your computer by name with the certificate yet. Check the steps, or tap Skip to pair by address.",
-        );
-      }
     });
   });
 }
 
-if (pairingToken !== undefined) {
+/** Pairs on the computer's HTTPS address, as the page on plain HTTP hands over to it. */
+function pairSecurely(pairingToken: string): void {
+  forgetPairingToken();
+  location.replace(`https://${location.host}/sensor/#pair=${pairingToken}${GUIDED_MARK}`);
+}
+
+/**
+ * The start of pairing, on plain HTTP: a phone that trusts the certificate goes straight on;
+ * another first sees how to trust it, instead of a warning, and Done checks that it does.
+ */
+async function startPairing(pairingToken: string): Promise<void> {
+  const secureOrigin = `https://${location.host}`;
+  status.textContent = "Looking for your computer…";
+  if (await trustsCertificate(secureOrigin, pageFetch)) {
+    pairSecurely(pairingToken);
+    return;
+  }
+  await guideTrust({
+    done: async () => {
+      if (await trustsCertificate(secureOrigin, pageFetch)) {
+        pairSecurely(pairingToken);
+        return;
+      }
+      showError(notTrustedYet(phone));
+      // Done is at the bottom of the steps, the message above them.
+      errorLine.scrollIntoView({ behavior: "smooth", block: "center" });
+    },
+    skip: () => pairSecurely(pairingToken),
+  });
+}
+
+/**
+ * Pairs on HTTPS: on the computer's name when this phone reaches it there with a trusted
+ * certificate, otherwise on the address, after the steps if this phone hasn't seen them.
+ */
+async function pair(pairingToken: string): Promise<void> {
+  status.textContent = "Looking for your computer…";
+  if (await moveToStableName(pairingToken)) return;
+  if (wasGuided(localStorage)) {
+    showPairForm(pairingToken);
+    return;
+  }
+  await guideTrust({
+    done: async () => {
+      if (await moveToStableName(pairingToken)) return;
+      // The phone may trust the certificate and still not find the computer by name. Pairing
+      // by address works the same; the page moves to the name later if the phone reaches it.
+      rememberGuided(localStorage);
+      trustGuide.hidden = true;
+      showPairForm(pairingToken, BY_ADDRESS_NOTE);
+    },
+    skip: () => showPairForm(pairingToken),
+  });
+}
+
+if (startingOnPlainHttp) {
+  if (pairingToken === undefined) location.replace(`https://${location.host}${location.pathname}`);
+  else void startPairing(pairingToken);
+} else if (pairingToken !== undefined) {
   // A phone that trusts Varys's certificate pairs on the computer's name instead of its
   // address, so a new address later doesn't unpair it. The one-time code goes along unused.
-  status.textContent = "Looking for your computer…";
-  void moveToStableName(pairingToken).then((moved) => {
-    if (!moved) void guideTrust(pairingToken);
-  });
+  void pair(pairingToken);
 } else if (deviceToken !== undefined) {
   connect({ deviceToken });
 } else {

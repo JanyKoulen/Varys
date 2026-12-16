@@ -79,7 +79,7 @@ describe("varys trust", () => {
     ]);
     expect(runs[1]?.[1]).toBe("add-trusted-cert");
     expect(out.join("\n")).toContain("This Mac trusts Varys's certificate.");
-    expect(out.join("\n")).toContain("https://192.168.1.50:9443/varys.crt");
+    expect(out.join("\n")).toContain("http://192.168.1.50:9443/varys.crt");
   });
 
   it("changes nothing when the user says no", async () => {
