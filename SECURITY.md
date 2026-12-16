@@ -33,7 +33,7 @@ Varys listens on port 8443 on every network interface, so phones and other devic
 - **The console.** It is served only to this computer: the connection must come from loopback, the `Host` header must be `localhost` or a loopback address (so a website can't reach it by rebinding its own name), and a request that went through a proxy is refused. Its link carries a key (kept in `~/.varys/console-key`), so another account or program on the computer can't use it. The page keeps the key in its own storage, which browsers keep apart for each port, and its sockets carry it.
 - **Sockets from browsers.** Their `Origin` must match the page Varys served, so a website can't open them. Devices that aren't browsers connect only over TLS.
 
-**Devices Varys can't authenticate.** Wyoming satellites have no authentication by the design of their protocol. Cast speakers can prove who they are, but Varys doesn't check that proof, and anyone on your network can send a Cast speaker something to play. Someone else on your network could pose as either, and what Varys says on a Cast or DLNA speaker crosses the network unencrypted, at an address nobody can guess. Add only the ones you own, on a network you trust.
+**Unauthenticated devices.** The Wyoming protocol has no authentication. Cast devices support device authentication, which Varys does not perform, and accept media from any device on the network. Another device on your network could impersonate a satellite or a speaker. Audio for Cast and DLNA speakers is served over plain HTTP at an unguessable address. Add only devices you own, on a network you trust.
 
 ## Certificates
 
