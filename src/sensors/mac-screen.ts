@@ -29,7 +29,8 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 /** Builds the helper the first time and again when its source changes. */
 async function buildMacScreen(
   binDir: string,
-  log: (line: string) => void = () => {},
+  log: (line: string) => void,
+  signal: AbortSignal,
 ): Promise<{ ok: true; path: string } | { ok: false; reason: string }> {
   const path = await swiftHelperPath(binDir, "mac-screen.swift", "varys-screen");
   if (existsSync(path)) return { ok: true, path };
@@ -39,14 +40,14 @@ async function buildMacScreen(
   await mkdir(binDir, { recursive: true });
   const plistPath = join(binDir, "varys-screen.plist");
   await writeFile(plistPath, plist);
-  const failed = await compileSwift("mac-screen.swift", plistPath, path);
+  const failed = await compileSwift("mac-screen.swift", plistPath, path, [], signal);
   return failed === undefined
     ? { ok: true, path }
     : { ok: false, reason: `building it failed: ${failed}` };
 }
 
-/** Starts the helper; a stand-in in tests. */
-export type StartHelper = () => Promise<ChildProcess>;
+/** Starts the helper, and stops building it once `signal` aborts; a stand-in in tests. */
+export type StartHelper = (signal: AbortSignal) => Promise<ChildProcess>;
 
 /** Runs `open`; a stand-in in tests. */
 export type OpenCommand = (args: readonly string[]) => Promise<void>;
@@ -70,8 +71,8 @@ export function createMacHands(options: MacHandsOptions): ScreenHands {
   const open = options.open ?? openCommand;
   const startHelper: StartHelper =
     options.start ??
-    (async () => {
-      const built = await buildMacScreen(options.binDir, log);
+    (async (signal) => {
+      const built = await buildMacScreen(options.binDir, log, signal);
       if (!built.ok) throw new ScreenError("unsupported", `The Mac screen helper: ${built.reason}`);
       return spawn(built.path, [], { stdio: ["pipe", "pipe", "ignore"] });
     });

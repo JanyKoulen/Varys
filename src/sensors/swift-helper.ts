@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { defined } from "../core/defined.js";
 import { ProgramError, runProgram } from "../core/run.js";
 import { errorMessage } from "../core/unknown.js";
 
@@ -33,13 +34,15 @@ export async function swiftCompilerMissing(): Promise<string | undefined> {
 
 /**
  * Compiles a helper to `path`, with `plist` as its Info.plist: a command line program needs one
- * to be allowed the microphone or the camera. Returns why it failed, if it did.
+ * to be allowed the microphone or the camera. Returns why it failed, if it did, or was stopped
+ * by `signal`.
  */
 export async function compileSwift(
   file: string,
   plist: string,
   path: string,
   flags: readonly string[] = [],
+  signal?: AbortSignal,
 ): Promise<string | undefined> {
   // Its own name, so a setup and a start building at once don't write into one file.
   const building = `${path}.${process.pid}.building`;
@@ -62,7 +65,7 @@ export async function compileSwift(
         "-Xlinker",
         plist,
       ],
-      { timeout: 300_000 },
+      { timeout: 300_000, ...defined({ signal }) },
     );
     await rename(building, path);
     return undefined;

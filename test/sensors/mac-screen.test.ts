@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseElements } from "../../src/sensors/helper-requests.js";
 import { createMacHands } from "../../src/sensors/mac-screen.js";
 import { fakeHelper } from "./fake-screen-helper.js";
@@ -73,6 +73,25 @@ describe("createMacHands", () => {
     // Nothing was started, so nothing waits.
     await createMacHands({ binDir: "/nowhere", start: helper.start }).close();
     expect(helper.starts()).toBe(1);
+  });
+
+  it("stops building its helper on close, rather than waiting for the build", async () => {
+    let building: AbortSignal | undefined;
+    const screen = createMacHands({
+      binDir: "/nowhere",
+      // A first build takes half a minute; this one only ends when it is stopped.
+      start: (signal) => {
+        building = signal;
+        return new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(new Error("stopped")));
+        });
+      },
+    });
+    const pressed = screen.press?.(1);
+    await vi.waitFor(() => expect(building).toBeDefined());
+    await screen.close();
+    expect(building?.aborted).toBe(true);
+    await expect(pressed).rejects.toThrow("stopped");
   });
 
   it("says when macOS hasn't allowed Accessibility", async () => {

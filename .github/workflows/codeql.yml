@@ -1,0 +1,88 @@
+name: CodeQL
+
+# Replaces CodeQL's default setup, which scans C# and Swift without building them. The Windows
+# and Mac helpers in native/ use libraries only their own systems have (WPF's UI Automation,
+# System.Web, AVFoundation), so here each is compiled the way Varys compiles it on that system,
+# and CodeQL sees every call. Default setup must be off for these results to be accepted.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: ${{ matrix.language }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            os: ubuntu-latest
+            build-mode: none
+          - language: javascript-typescript
+            os: ubuntu-latest
+            build-mode: none
+          - language: ruby
+            os: ubuntu-latest
+            build-mode: none
+          - language: csharp
+            os: windows-latest
+            build-mode: manual
+          - language: swift
+            os: macos-latest
+            build-mode: manual
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      # The same compiler and libraries as src/sensors/windows-helper.ts and windows-screen.ts.
+      - name: Build the Windows helpers
+        if: matrix.language == 'csharp'
+        shell: pwsh
+        run: |
+          $framework = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319"
+          $csc = "$framework\csc.exe"
+          $out = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\helpers"
+          & $csc /nologo /target:exe "/out:$out\varys-audio.exe" native\windows-audio.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $references = @(
+            'System.Drawing.dll',
+            'System.Web.Extensions.dll',
+            'WPF\UIAutomationClient.dll',
+            'WPF\UIAutomationTypes.dll',
+            'WPF\WindowsBase.dll',
+            'Microsoft.CSharp.dll'
+          ) | ForEach-Object { "/reference:$framework\$_" }
+          & $csc /nologo /target:exe @references "/out:$out\varys-screen.exe" native\windows-screen.cs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # As src/sensors/swift-helper.ts compiles them; the audio helper's Mac-sound part included.
+      - name: Build the Mac helpers
+        if: matrix.language == 'swift'
+        run: |
+          out="$RUNNER_TEMP/helpers"
+          mkdir -p "$out"
+          xcrun swiftc -D VARYS_MAC_SOUND native/mac-audio.swift -o "$out/varys-audio"
+          xcrun swiftc native/mac-camera.swift -o "$out/varys-camera"
+          xcrun swiftc native/mac-screen.swift -o "$out/varys-screen"
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
