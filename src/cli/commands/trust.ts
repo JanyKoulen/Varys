@@ -76,7 +76,7 @@ export async function trust(context: CommandContext, options: TrustOptions): Pro
     output.out("Phones: Varys found no network address for them to reach it on.");
     return code;
   }
-  const url = `https://${address}:${await servedPort(client)}/varys.crt`;
+  const url = `http://${address}:${await servedPort(client)}/varys.crt`;
   output.out("");
   output.out("To stop the warning on a phone, trust it there too:");
   for (const line of phoneSteps(url, authority)) output.out(`  ${line}`);

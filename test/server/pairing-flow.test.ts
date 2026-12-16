@@ -30,7 +30,7 @@ describe("phone pairing", () => {
     );
     expect(pairing.links).toHaveLength(1);
     const link = new URL(pairing.links[0] ?? "");
-    expect(link.origin).toBe(`https://192.168.1.50:${t.server.port}`);
+    expect(link.origin).toBe(`http://192.168.1.50:${t.server.port}`);
     expect(link.pathname).toBe("/sensor/");
     expect(pairing.expiresAt - Date.now()).toBeGreaterThan(9 * 60 * 1000);
     return link.hash.replace("#pair=", "");

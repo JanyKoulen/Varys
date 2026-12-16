@@ -225,10 +225,8 @@ describe("trusting Varys's certificate on this computer", () => {
 
   it("tells a phone where to get it, what to tap, and how to check it is Varys's", async () => {
     const authority = await withCertificate();
-    const steps = phoneSteps("https://192.168.1.50:8443/varys.crt", authority).join("\n");
-    expect(steps).toContain(
-      "Open https://192.168.1.50:8443/varys.crt in Safari, go past the warning",
-    );
+    const steps = phoneSteps("http://192.168.1.50:8443/varys.crt", authority).join("\n");
+    expect(steps).toContain("Open http://192.168.1.50:8443/varys.crt in Safari, tap Allow");
     expect(steps).toContain("Certificate Trust Settings");
     expect(steps).toContain("CA certificate");
     expect(steps).toContain(authority.fingerprint256.slice(0, 23));

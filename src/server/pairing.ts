@@ -10,10 +10,12 @@ interface PairingCode {
 
 /**
  * The link a phone opens to pair: the sensor page with the one-time token after `#pair=`. In the
- * fragment, the token never reaches the server's request line or a Referer header.
+ * fragment, the token never reaches the server's request line or a Referer header. It opens on
+ * plain HTTP, where a phone that doesn't trust Varys's certificate yet sees how to trust it
+ * instead of a warning; the page moves to HTTPS before it pairs.
  */
 export function pairingLink(sensorUrl: string, token: string): string {
-  return `${sensorUrl}#pair=${token}`;
+  return `${sensorUrl.replace(/^https:/, "http:")}#pair=${token}`;
 }
 
 export interface PairingTokens {

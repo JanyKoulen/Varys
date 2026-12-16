@@ -93,6 +93,45 @@ export function wasGuided(storage: PageStorage): boolean {
 /** Where the page asks the computer about itself (the server's WHERE_PATH). */
 const WHERE_PATH = "/where";
 
+/**
+ * Whether this phone trusts Varys's certificate at `origin`, the computer's HTTPS address: a
+ * request there succeeds only then. Asked from the page on plain HTTP, where the pairing link
+ * opens, so no warning the user went past can vouch for the address instead.
+ */
+export async function trustsCertificate(
+  origin: string,
+  fetcher: (
+    input: string,
+    init: { mode: "no-cors"; cache: "no-store"; credentials: "omit"; signal: AbortSignal },
+  ) => Promise<unknown>,
+  timeoutMs = 2_500,
+): Promise<boolean> {
+  try {
+    await fetcher(`${origin}${WHERE_PATH}`, {
+      mode: "no-cors",
+      cache: "no-store",
+      credentials: "omit",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Ends the pairing link the page on plain HTTP moves to, after it has shown the steps or found
+ * them done: the page on HTTPS doesn't show them again.
+ */
+export const GUIDED_MARK = "&guided";
+
+/** Said when Done finds that the phone doesn't trust the certificate yet. */
+export function notTrustedYet(kind: PhoneKind): string {
+  return kind === "iphone" || kind === "iphone-other-browser"
+    ? "This phone doesn't trust Varys yet. Check that the switch in Certificate Trust Settings is on, then tap Done again."
+    : "This phone doesn't trust Varys yet. Check the steps above, then tap Done again.";
+}
+
 /** The part of fetch this needs, as stable-name.ts's PageFetch. */
 type AskComputer = (
   input: string,

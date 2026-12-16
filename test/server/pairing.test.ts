@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createPairingTokens, PAIRING_TTL_MS } from "../../src/server/pairing.js";
+import { createPairingTokens, PAIRING_TTL_MS, pairingLink } from "../../src/server/pairing.js";
 import { digestsEqual, hashToken, newToken } from "../../src/server/tokens.js";
 
 describe("tokens", () => {
@@ -16,6 +16,14 @@ describe("tokens", () => {
     expect(digestsEqual(hash, hashToken("sam"))).toBe(false);
     expect(digestsEqual(hash, "")).toBe(false);
     expect(digestsEqual("", "")).toBe(false);
+  });
+});
+
+describe("pairing links", () => {
+  it("open the phone page on plain http, with the code in the fragment", () => {
+    expect(pairingLink("https://192.168.1.50:8443/sensor/", "abc")).toBe(
+      "http://192.168.1.50:8443/sensor/#pair=abc",
+    );
   });
 });
 

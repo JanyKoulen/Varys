@@ -65,7 +65,8 @@ const PAIRING_KEPT_MS = 10 * 60 * 1000;
  * Varys's certificate, and the browser may load the page again when it comes back.
  */
 export function takePairingToken(): string | undefined {
-  const match = /^#pair=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  // The page on plain HTTP hands the code over with GUIDED_MARK (trust-guide.ts) after it.
+  const match = /^#pair=([A-Za-z0-9_-]+)(?:&guided)?$/.exec(location.hash);
   if (match !== null) {
     history.replaceState(null, "", location.pathname + location.search);
     try {
