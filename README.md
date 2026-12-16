@@ -95,7 +95,7 @@ flowchart TB
 
 A computer alone is enough: its microphone, speakers, camera and screen, and the Bluetooth headphones it uses.
 
-Add a phone by scanning a code and opening the link. No app. Trust Varys's certificate once, and from then on it joins whenever it's on the same Wi-Fi. An old phone on the kitchen shelf gives the kitchen a camera, a microphone and a speaker.
+Add a phone by pressing P in the Varys view and scanning the code with it. No app. Trust Varys's certificate once (`varys trust` shows how), and from then on it joins whenever it's on the same Wi-Fi. An old phone on the kitchen shelf gives the kitchen a camera, a microphone and a speaker.
 
 Google, Nest and Chromecast speakers, Sonos and DLNA TVs are found on your Wi-Fi by themselves. Cameras indoors or at the front door join by their address or through Home Assistant. Wyoming voice satellites become more rooms.
 
