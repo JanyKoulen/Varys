@@ -23,7 +23,8 @@ describe("Claude Code session", () => {
 
   afterEach(async () => {
     await session?.close();
-    await rm(scratch, { recursive: true, force: true });
+    // Windows can keep a file in the folder open for a moment after the session has stopped.
+    await rm(scratch, { recursive: true, force: true, maxRetries: 5 });
   });
 
   function open(

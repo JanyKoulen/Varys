@@ -115,8 +115,11 @@ describe("writePrivateFile", () => {
     const file = join(folder, "state.json");
     // A folder in the file's place can't be replaced by a file.
     await mkdir(file);
+    const began = Date.now();
     await expect(writePrivateFile(file, "x")).rejects.toThrow();
     expect(() => writePrivateFileSync(file, "x")).toThrow();
+    // At once: on Windows a folder refuses the rename as a file open elsewhere does, but it stays.
+    expect(Date.now() - began).toBeLessThan(1000);
     expect(await readdir(folder)).toEqual(["state.json"]);
   });
 

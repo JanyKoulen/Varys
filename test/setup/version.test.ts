@@ -32,7 +32,8 @@ async function commit(cwd: string, name: string) {
   git(cwd, "commit", "--quiet", "-m", name);
 }
 
-describe("which Varys a checkout runs", () => {
+// Each test runs a dozen or more git commands, and on Windows each one takes a moment to start.
+describe("which Varys a checkout runs", { timeout: 30_000 }, () => {
   let dir: string;
   let upstream: string;
   let copy: string;
@@ -48,7 +49,8 @@ describe("which Varys a checkout runs", () => {
   });
 
   afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
+    // Windows may still hold a file git just used for a moment.
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   });
 
   it("says the commit and that it is the newest after fetching", async () => {
