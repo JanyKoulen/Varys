@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { access, open, readFile, realpath, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -20,10 +20,15 @@ function temporaryFor(path: string): string {
 // fails with EPERM until the reader is done, a moment later. So it is tried again for a while.
 const busyFor = 2000;
 
-/** Whether a rename failed only because the file is open elsewhere for now. */
-function busy(error: unknown): boolean {
+/**
+ * Whether a rename failed only because the file is open elsewhere for now. A folder in the
+ * file's place gives the same error, and never goes away.
+ */
+function busy(error: unknown, target: string): boolean {
   return (
-    process.platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes(errorCode(error) ?? "")
+    process.platform === "win32" &&
+    ["EPERM", "EACCES", "EBUSY"].includes(errorCode(error) ?? "") &&
+    statSync(target, { throwIfNoEntry: false })?.isDirectory() !== true
   );
 }
 
@@ -35,7 +40,7 @@ async function replace(temporary: string, target: string): Promise<void> {
       await rename(temporary, target);
       return;
     } catch (error) {
-      if (!busy(error) || Date.now() >= until) throw error;
+      if (!busy(error, target) || Date.now() >= until) throw error;
       await sleep(wait);
     }
   }
@@ -49,7 +54,7 @@ function replaceSync(temporary: string, target: string): void {
       renameSync(temporary, target);
       return;
     } catch (error) {
-      if (!busy(error) || Date.now() >= until) throw error;
+      if (!busy(error, target) || Date.now() >= until) throw error;
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
     }
   }
