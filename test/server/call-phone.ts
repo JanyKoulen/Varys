@@ -8,7 +8,12 @@ const frameSamples = 960;
  * nothing but keeps what Varys sends (decoded, 48 kHz), and can talk into its microphone.
  */
 export async function dialVarys(exchange: (offer: string) => Promise<string>) {
-  const connection = new RTCPeerConnection({ codecs: { audio: [useOPUS()] } });
+  // No STUN server, as on the phone's own network: the test then reaches nothing outside.
+  const connection = new RTCPeerConnection({
+    codecs: { audio: [useOPUS()] },
+    iceServers: [],
+    iceUseDefaultStunServer: false,
+  });
   const microphone = new MediaStreamTrack({ kind: "audio" });
   connection.addTransceiver(microphone, { direction: "sendrecv" });
   const decoder = new OpusScript(48_000, 1);

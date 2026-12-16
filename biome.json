@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -59,13 +59,15 @@
         "noSelfImport": "error",
         "noUnsafePlusOperands": "error",
         "noUselessTypeConversion": "error",
-        "useArraySome": "error",
         "useExhaustiveSwitchCases": "error",
         "useIncludes": "error",
-        "useMathMinMax": "error",
         "usePromiseRejectErrors": "error",
-        "useRegexpTest": "error",
         "useStringStartsEndsWith": "error"
+      },
+      "complexity": {
+        "useArraySome": "error",
+        "useMathMinMax": "error",
+        "useRegexpTest": "error"
       }
     }
   },
@@ -82,5 +84,10 @@
       }
     }
   },
-  "plugins": ["./lint/no-error-casts.grit"]
+  "plugins": ["./lint/no-error-casts.grit"],
+  "markdown": {
+    "formatter": {
+      "enabled": false
+    }
+  }
 }

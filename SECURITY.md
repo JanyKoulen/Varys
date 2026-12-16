@@ -33,13 +33,13 @@ Varys listens on port 8443 on every network interface, so phones and other devic
 - **The console.** It is served only to this computer: the connection must come from loopback, the `Host` header must be `localhost` or a loopback address (so a website can't reach it by rebinding its own name), and a request that went through a proxy is refused. Its link carries a key (kept in `~/.varys/console-key`), so another account or program on the computer can't use it. The page keeps the key in its own storage, which browsers keep apart for each port, and its sockets carry it.
 - **Sockets from browsers.** Their `Origin` must match the page Varys served, so a website can't open them. Devices that aren't browsers connect only over TLS.
 
-**Devices with no authentication of their own.** Wyoming satellites and Cast speakers have none by the design of those protocols. Someone else on your network could pose as one, or send a Cast speaker something to play. Add only the ones you own, on a network you trust.
+**Unauthenticated devices.** The Wyoming protocol has no authentication. Cast devices support device authentication, which Varys does not perform, and accept media from any device on the network. Another device on your network could impersonate a satellite or a speaker. Audio for Cast and DLNA speakers is served over plain HTTP at an unguessable address. Add only devices you own, on a network you trust.
 
 ## Certificates
 
 On first run, Varys makes a certificate authority of its own, like mkcert does, and keeps it in `~/.varys/certs`, readable only by you. Every installation has its own; none is shared or shipped.
 
-It may vouch only for `localhost`, `.local` names and private, loopback, link-local and carrier-grade NAT addresses (critical name constraints), and only for servers (path length 0). If its key leaked, a device that trusts it could be fooled about devices on your home network, never about a site on the internet. On a Mac it is trusted for TLS only. `varys trust --remove` takes it out of this computer's trust store.
+It may vouch only for `localhost`, `.local` names and private, loopback, link-local and carrier-grade NAT addresses (critical name constraints), and only for servers (path length 0). If its key leaked, a device that trusts it could be fooled about devices on your home network, never about a site on the internet. On a Mac it is trusted for TLS only. `varys trust --remove` takes it out of this computer's trust store, and so does `varys uninstall --all`. A phone keeps trusting it until you remove it in the phone's settings.
 
 ## Agents and approvals
 

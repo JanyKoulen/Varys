@@ -52,7 +52,7 @@ To pass an option through the pipe: `curl -fsSL https://janykoulen.github.io/Var
 
 **Update** with `varys update`. It updates Varys the way it was installed and keeps your settings. Running the installer again does the same.
 
-**Uninstall** with `varys uninstall`. It takes Varys out of your agents and off the computer. Your settings in `~/.varys` stay unless you add `--all`, and your routines and profile in `~/Varys General` always stay.
+**Uninstall** with `varys uninstall`. It takes Varys out of your agents and off the computer. Your settings in `~/.varys` stay unless you add `--all`, which also deletes the models and stops the computer trusting Varys's certificate. Your routines and profile in `~/Varys General` always stay, and a phone that trusts the certificate keeps it until you remove it in the phone's settings.
 
 ### Installing for someone else
 

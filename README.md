@@ -1,3 +1,5 @@
+![Varys: your agent comes alive.](.github/assets/banner.png)
+
 # Varys
 
 **Your agent comes alive.**
@@ -40,7 +42,7 @@ Install Varys from https://github.com/JanyKoulen/Varys and set it up with me.
 
 It does most of the work. You click a few Mac prompts and read a few sentences so Varys learns your voice.
 
-The installer is [a short script](install.sh) that installs Varys for you alone, with no admin password. `varys uninstall` takes it out.
+The installer is [a short script](install.sh) that installs Varys for you alone, with no admin password. `varys update` gets the latest version, and `varys uninstall` takes it out.
 
 ## Your computer, by voice
 

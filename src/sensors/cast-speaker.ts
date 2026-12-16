@@ -140,7 +140,8 @@ export function createCastSpeaker(options: {
     const socket = connect({
       host: where.address,
       port: where.port,
-      // A Cast device's certificate is its own; Google's apps don't check it either.
+      // Cast devices present self-signed certificates, so there is no CA to verify against.
+      // Cast device authentication is not implemented; see SECURITY.md.
       rejectUnauthorized: false,
       timeout: connectMs,
     });
