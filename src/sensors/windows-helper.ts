@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { defined } from "../core/defined.js";
 import { ProgramError, runProgram } from "../core/run.js";
 import { errorMessage } from "../core/unknown.js";
 
@@ -59,17 +60,19 @@ const underWay = new Map<string, Promise<Built>>();
 
 /**
  * Builds a helper the first time, and again whenever its source changes. Nothing is downloaded
- * and nothing needs signing. Returns its path, or why it can't.
+ * and nothing needs signing. Returns its path, or why it can't. `signal` stops the build, for
+ * every caller sharing it.
  */
 export async function buildWindowsHelper(
   helper: WindowsHelper,
   binDir: string,
   log: (line: string) => void,
   compiler = findWindowsCompiler(),
+  signal?: AbortSignal,
 ): Promise<Built> {
   const path = await windowsHelperPath(binDir, helper.file, helper.name);
   if (existsSync(path)) return { ok: true, path };
-  const building = underWay.get(path) ?? compile(helper, path, binDir, log, compiler);
+  const building = underWay.get(path) ?? compile(helper, path, binDir, log, compiler, signal);
   underWay.set(path, building);
   try {
     return await building;
@@ -84,6 +87,7 @@ async function compile(
   binDir: string,
   log: (line: string) => void,
   compiler: string | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<Built> {
   if (compiler === undefined) {
     return { ok: false, reason: "the C# compiler that comes with .NET Framework 4 is missing" };
@@ -106,7 +110,7 @@ async function compile(
         `/out:${building}`,
         windowsSource(helper.file),
       ],
-      { timeout: 120_000, windowsHide: true },
+      { timeout: 120_000, windowsHide: true, ...defined({ signal }) },
     );
     await rename(building, path);
     return { ok: true, path };

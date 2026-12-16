@@ -1,7 +1,7 @@
-import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createScreen, type RunBytes, type RunCommand } from "../../src/sensors/screen.js";
 import { ScreenError } from "../../src/sensors/screen-control.js";
 import { computerScreenHands } from "../../src/sensors/screen-hands.js";
@@ -186,6 +186,36 @@ describe.skipIf(process.platform === "win32")("building a Windows helper", () =>
       expect(await buildWindowsHelper(windowsScreenHelper, binDir, () => {}, compiler)).toEqual(
         built,
       );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("stops a build under way, and leaves nothing half built", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "varys-csc-"));
+    try {
+      // Starts writing the program, then takes far longer than the stop allows.
+      const compiler = join(dir, "csc.exe");
+      await writeFile(
+        compiler,
+        `#!/bin/sh\nfor a; do case "$a" in /out:*) : > "\${a#/out:}";; esac; done\nexec sleep 30\n`,
+      );
+      await chmod(compiler, 0o755);
+      const binDir = join(dir, "bin");
+      const stopping = new AbortController();
+      const building = buildWindowsHelper(
+        windowsScreenHelper,
+        binDir,
+        () => {},
+        compiler,
+        stopping.signal,
+      );
+      await vi.waitFor(async () => expect(await readdir(binDir)).toHaveLength(1));
+      const began = Date.now();
+      stopping.abort();
+      expect(await building).toMatchObject({ ok: false });
+      expect(Date.now() - began).toBeLessThan(5000);
+      expect(await readdir(binDir)).toEqual([]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

@@ -36,18 +36,19 @@ export const windowsScreenHelper: WindowsHelper = {
 
 /**
  * The helper's path, built the first time it is asked for; undefined where it can't be built,
- * which is logged once. Every later ask shares the first.
+ * which is logged once. Every later ask shares the first. `signal` stops a build under way.
  */
 export function windowsScreenHelperPath(
   binDir: string,
   log: (line: string) => void = () => {},
+  signal?: AbortSignal,
 ): () => Promise<string | undefined> {
   let built: Promise<string | undefined> | undefined;
   return () => {
-    built ??= buildWindowsHelper(windowsScreenHelper, binDir, log).then(
+    built ??= buildWindowsHelper(windowsScreenHelper, binDir, log, undefined, signal).then(
       (result) => {
         if (result.ok) return result.path;
-        log(`Varys can't read the screen: ${result.reason}`);
+        if (!signal?.aborted) log(`Varys can't read the screen: ${result.reason}`);
         return undefined;
       },
       () => undefined,
@@ -134,18 +135,20 @@ export function windowsModifiers(mods: readonly Modifier[]): string[] {
 export interface WindowsHandsOptions {
   binDir: string;
   log?: (line: string) => void;
-  /** Starts the helper; a stand-in in tests. */
-  start?: () => Promise<ChildProcess>;
+  /** Starts the helper, and stops building it once `signal` aborts; a stand-in in tests. */
+  start?: (signal: AbortSignal) => Promise<ChildProcess>;
 }
 
 export function createWindowsHands(options: WindowsHandsOptions): ScreenHands {
   const start =
     options.start ??
-    (async () => {
+    (async (signal: AbortSignal) => {
       const built = await buildWindowsHelper(
         windowsScreenHelper,
         options.binDir,
         options.log ?? (() => {}),
+        undefined,
+        signal,
       );
       if (!built.ok) {
         throw new ScreenError("unsupported", `The Windows screen helper: ${built.reason}`);

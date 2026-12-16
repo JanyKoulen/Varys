@@ -1,4 +1,4 @@
-import { type ExecFileException, execFile } from "node:child_process";
+import { type ChildProcess, type ExecFileException, execFile } from "node:child_process";
 import { defined } from "./defined.js";
 
 // Running a short program to its end and reading what it printed, e.g. `ps`, `osascript` or
@@ -12,7 +12,7 @@ export interface RunOptions {
   timeout?: number;
   /** The most it may print, in bytes: Node's 1 MiB without one. */
   maxBuffer?: number;
-  /** Stops the program, which then rejects with Node's own AbortError. */
+  /** Stops the program, which then rejects with Node's own AbortError once it has exited. */
   signal?: AbortSignal;
   /** Opens no console window for it on Windows. */
   windowsHide?: boolean;
@@ -62,6 +62,18 @@ function failure(program: string, error: ExecFileException, stdout: string, stde
   return error.name === "AbortError" ? error : new ProgramError(program, error, stdout, stderr);
 }
 
+/**
+ * Calls `settle` once the program has gone. Node answers an abort as soon as it has sent the
+ * signal, while the program may still be running and holding its files open.
+ */
+function onceGone(child: ChildProcess, error: ExecFileException | null, settle: () => void) {
+  if (error?.name !== "AbortError" || child.exitCode !== null || child.signalCode !== null) {
+    settle();
+  } else {
+    child.once("exit", settle);
+  }
+}
+
 /** Runs `program` to its end and resolves with what it printed; rejects with a ProgramError. */
 export function runProgram(
   program: string,
@@ -69,8 +81,10 @@ export function runProgram(
   options: RunOptions = {},
 ): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(program, [...args], defined(options), (error, stdout, stderr) =>
-      error === null ? resolve(stdout) : reject(failure(program, error, stdout, stderr)),
+    const child = execFile(program, [...args], defined(options), (error, stdout, stderr) =>
+      onceGone(child, error, () =>
+        error === null ? resolve(stdout) : reject(failure(program, error, stdout, stderr)),
+      ),
     );
   });
 }
@@ -82,14 +96,16 @@ export function runProgramBytes(
   options: RunOptions = {},
 ): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       program,
       [...args],
       { ...defined(options), encoding: "buffer" },
       (error, stdout, stderr) =>
-        error === null
-          ? resolve(stdout)
-          : reject(failure(program, error, stdout.toString(), stderr.toString())),
+        onceGone(child, error, () =>
+          error === null
+            ? resolve(stdout)
+            : reject(failure(program, error, stdout.toString(), stderr.toString())),
+        ),
     );
   });
 }

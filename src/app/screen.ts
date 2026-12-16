@@ -50,8 +50,13 @@ export interface ComputerScreen {
 export function startComputerScreen(parts: ComputerScreenParts): ComputerScreen {
   const { env, places } = parts;
   // On Windows the screen's helper is built the first time it is asked for. A build under way
-  // when Varys stops goes on until it is done, so the stop waits for it.
-  const helperPath = windowsScreenHelperPath(parts.binDir, (line) => parts.log(line));
+  // when Varys stops is stopped, and the stop waits until the compiler has exited.
+  const stopping = new AbortController();
+  const helperPath = windowsScreenHelperPath(
+    parts.binDir,
+    (line) => parts.log(line),
+    stopping.signal,
+  );
   let built: Promise<string | undefined> | undefined;
   const screen = createScreen(undefined, undefined, {
     windowsHelper: () => {
@@ -112,6 +117,7 @@ export function startComputerScreen(parts: ComputerScreenParts): ComputerScreen 
     },
     close: async () => {
       stopWatchingUse();
+      stopping.abort();
       await Promise.all([hands.close(), screen.close(), built]);
     },
   };

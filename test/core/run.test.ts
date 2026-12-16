@@ -1,4 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it, vi } from "vitest";
 import { ProgramError, runProgram, runProgramBytes } from "../../src/core/run.js";
 import { errorCode } from "../../src/core/unknown.js";
 
@@ -53,6 +56,27 @@ describe("runProgram", () => {
     });
     controller.abort();
     await expect(running).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("rejects only once a program it stopped has exited", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "varys-run-"));
+    const pidFile = join(folder, "pid");
+    try {
+      const controller = new AbortController();
+      const running = runProgram(
+        node,
+        script(
+          `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 10_000)`,
+        ),
+        { signal: controller.signal },
+      );
+      const pid = await vi.waitFor(async () => Number(await readFile(pidFile, "utf8")));
+      controller.abort();
+      await expect(running).rejects.toMatchObject({ name: "AbortError" });
+      expect(() => process.kill(pid, 0)).toThrow();
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   it("fails rather than keep more output than it may", async () => {
