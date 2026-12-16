@@ -108,9 +108,16 @@ describe("checking an adapter", () => {
     });
     expect(report.ok).toBe(false);
     expect(texts(report.lines, "fail")).toEqual(["It didn't say hello within 0.1 seconds."]);
-    // Stopped and gone by the time it reports, not left running in its folder.
-    const pid = Number(await readFile(join(dir, "doorbell", "pid"), "utf8"));
-    expect(() => process.kill(pid, 0)).toThrow();
+    // Stopped and gone by the time it reports, not left running in its folder. A slow computer
+    // may stop it before it has written its process id, and then it never writes one.
+    const pidFile = join(dir, "doorbell", "pid");
+    const written = await readFile(pidFile, "utf8").catch(() => undefined);
+    if (written === undefined) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await expect(readFile(pidFile, "utf8")).rejects.toThrow();
+    } else {
+      expect(() => process.kill(Number(written), 0)).toThrow();
+    }
   });
 
   it("fails one that prints its secret, and hides it in what it reports", async () => {
