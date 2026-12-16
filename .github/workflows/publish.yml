@@ -1,0 +1,57 @@
+name: Publish
+
+# Publishes the package to npm when a release is published on GitHub. npm trusts this workflow
+# (trusted publishing): the run proves who it is with a short-lived GitHub token, so no npm token
+# is stored anywhere, and npm adds a provenance statement that links the package to this commit.
+#
+# To release: raise "version" in package.json on main, then publish a GitHub release whose tag is
+# that version with a "v" in front (v1.2.3). A pre-release goes to npm's "next" tag, the rest to
+# "latest", which the installers and `varys update` install.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+# Releases publish one after another, never side by side.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+jobs:
+  npm:
+    if: ${{ github.repository == 'JanyKoulen/Varys' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # As in CI: Varys runs on the CPU and needs none of onnxruntime-node's GPU libraries.
+      ONNXRUNTIME_NODE_INSTALL: skip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # Trusted publishing needs npm 11.5.1 or newer. npm 12 no longer reads npm-shrinkwrap.json,
+      # which pins the installed dependencies to package-lock.json, so the package is made with 11.
+      - run: npm install --global npm@11.21.3
+      - name: Check the tag matches the version
+        run: |
+          version="$(node -p 'require("./package.json").version')"
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The release tag is $TAG, but package.json says $version: tag it v$version."
+            exit 1
+          fi
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+      - run: npm ci
+      - run: npm run check
+      - name: Publish
+        run: npm publish --provenance --tag "$DIST_TAG"
+        env:
+          DIST_TAG: ${{ github.event.release.prerelease && 'next' || 'latest' }}
