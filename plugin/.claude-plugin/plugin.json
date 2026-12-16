@@ -3,7 +3,8 @@
   "displayName": "Varys",
   "description": "Eyes, ears and a voice for Claude Code: tools to look through the camera, speak, ask out loud and wait for something to happen, hooks that keep Varys up to date on every session and ask permission prompts, and steps auto mode stopped, out loud, and the Varys skill.",
   "author": {
-    "name": "Jany Koulen"
+    "name": "Jany Koulen",
+    "email": "varys@janykoulen.com"
   },
   "repository": "https://github.com/JanyKoulen/Varys",
   "license": "MIT",
