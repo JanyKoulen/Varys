@@ -295,6 +295,8 @@ async function guideTrust(pairingToken: string): Promise<void> {
       trustDone.disabled = false;
       if (!moved) {
         showError(untrustedHint(kind));
+        // Done is at the bottom of the steps, the message above them.
+        errorLine.scrollIntoView({ behavior: "smooth", block: "center" });
       }
     });
   });
